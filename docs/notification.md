@@ -6,10 +6,13 @@ Inbox, announcements, delivery channels and per-event preferences.
 
 | Channel | Behavior |
 |---|---|
-| `IN_APP` | Always written to the user's notification inbox |
-| `EMAIL` | Sent through SMTP (default extra channel) |
-| `SMS` | Inert until an SMS provider is configured; skipped events are logged |
-| `PUSH` | Inert until a push provider is configured; skipped events are logged |
+| `IN_APP` | Default channel; domain events always write an idempotent row to the user's inbox |
+| `EMAIL` | Sent through SMTP when selected by an explicit `channel` or preference |
+| `SMS` | Inert until an SMS provider is configured; delivery status is `SKIPPED` |
+| `PUSH` | Inert until a push provider is configured; delivery status is `SKIPPED` |
+
+Supported channels are `IN_APP`, `EMAIL`, `SMS` and `PUSH`; unsupported channel values are rejected
+with `400`. The default channel for new users and an unresolved preference is `IN_APP`.
 
 Domain events currently dispatched: `ORDER_PLACED`, `ORDER_<STATUS>` (shipped/delivered/canceled),
 `PAYMENT_COMPLETED`, `BACK_IN_STOCK`, `REFUND_<STATUS>`, `RMA_<STATUS>`, `USER_REGISTERED`.
@@ -22,7 +25,7 @@ Domain events currently dispatched: `ORDER_PLACED`, `ORDER_<STATUS>` (shipped/de
 | <span class="method-badge put">PUT</span> | `/api/v1/notifications/preferences` | Set default channel |
 
 ```json
-{ "channel": "EMAIL" }
+{ "channel": "IN_APP" }
 ```
 
 ## Per-event preference
@@ -32,9 +35,11 @@ Domain events currently dispatched: `ORDER_PLACED`, `ORDER_<STATUS>` (shipped/de
 | <span class="method-badge get">GET</span> | `/api/v1/notifications/preferences/{eventType}` | Resolve channel for an event |
 | <span class="method-badge put">PUT</span> | `/api/v1/notifications/preferences/{eventType}` | Override channel for an event |
 
-Example: `PUT /api/v1/notifications/preferences/REFUND_APPROVED` with
-`{ "channel": "SMS" }`. The in-app notification is always recorded; the
-override controls the additional delivery channel.
+Example: `PUT /api/v1/notifications/preferences/refund_approved` with
+`{ "channel": "SMS" }`. Preferences are stored in the dedicated `notification_preference` table with
+uppercase event types/channels (the global default uses the `DEFAULT` pseudo-event). The in-app
+notification is always recorded for domain events; the override controls the additional delivery
+channel. An explicit `channel` on `POST /notifications/send` overrides preferences for that send.
 
 ## Inbox
 
@@ -49,7 +54,10 @@ override controls the additional delivery channel.
 | <span class="method-badge post">POST</span> | `/api/v1/seller/notifications/send` | Seller: notify one of my customers |
 
 Sellers/admins can send announcements with `POST /api/v1/notifications/send`
-(sellers may only target customers who ordered from their shop).
+(sellers may only target customers who ordered from their shop). Send responses include
+`deliveryStatus` (`DELIVERED`, `SKIPPED` when the provider is unavailable, or `FAILED`).
+In-app rows carry a per-recipient `eventKey`; retries of the same event are deduplicated so
+notification subscribers remain at-least-once while the inbox is idempotent.
 ## Endpoint Details
 
 ### 1. Get global notification channel

@@ -14,6 +14,7 @@ import io.ktor.util.*
 
 private val UserIdKey = AttributeKey<String>("UserId")
 private val CurrentUserKey = AttributeKey<JwtTokenRequest>("CurrentUser")
+internal val ShopIdAttributeKey = AttributeKey<String>("CurrentShopId")
 
 fun ApplicationCall.currentUser(): JwtTokenRequest {
     return attributes.getOrNull(CurrentUserKey)
@@ -31,6 +32,11 @@ val ApplicationCall.currentUserId: String
     get() =
         attributes.getOrNull(UserIdKey)
             ?: currentUser().userId.also { attributes.put(UserIdKey, it) }
+
+/** Explicit shop context selected by ShopMemberAuthorizationPlugin (X-Shop-Id header). */
+fun ApplicationCall.currentShopIdOrNull(): String? = attributes.getOrNull(ShopIdAttributeKey)
+
+fun ApplicationCall.requireCurrentShopId(): String = currentShopIdOrNull() ?: throw UnauthorizedException("Shop context is required")
 
 // ============================================================================
 //  ROLE / PERMISSION HELPERS

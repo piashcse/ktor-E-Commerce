@@ -20,6 +20,7 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.or
 import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.UUID
@@ -172,10 +173,19 @@ class DigitalDeliveryService(
                 if (subscriptionIds.isEmpty()) {
                     emptySet()
                 } else {
+                    val now = currentUtc()
                     SubscriptionDAO.find {
                         (com.piashcse.database.entities.SubscriptionTable.id inList subscriptionIds) and
-                            (com.piashcse.database.entities.SubscriptionTable.status eq SubscriptionStatus.ACTIVE) and
-                            (com.piashcse.database.entities.SubscriptionTable.currentPeriodEnd greater currentUtc())
+                            (
+                                (
+                                    (com.piashcse.database.entities.SubscriptionTable.status eq SubscriptionStatus.ACTIVE) and
+                                        (com.piashcse.database.entities.SubscriptionTable.currentPeriodEnd greater now)
+                                ) or
+                                    (
+                                        (com.piashcse.database.entities.SubscriptionTable.status eq SubscriptionStatus.PAST_DUE) and
+                                            (com.piashcse.database.entities.SubscriptionTable.graceUntil greater now)
+                                    )
+                            )
                     }.map { it.id.value }.toSet()
                 }
             entitlements.map {

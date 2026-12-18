@@ -98,6 +98,16 @@ class CouponRulesTest {
     }
 
     @Test
+    fun `split order usages are checked against the whole reservation`() {
+        val oneLeft = coupon(usageLimit = 2, usageCount = 1)
+        assertNull(CouponRules.rejection(oneLeft, now, usages = 1))
+        assertEquals(
+            Message.Orders.COUPON_LIMIT_REACHED,
+            CouponRules.rejection(oneLeft, now, usages = 2),
+        )
+    }
+
+    @Test
     fun `eligibility error reports empty scope and minimum spend`() {
         assertEquals(
             "Coupon is not valid for the products in this order",

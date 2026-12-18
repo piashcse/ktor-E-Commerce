@@ -36,15 +36,18 @@ import com.piashcse.feature.seller.SellerLedger
 import com.piashcse.feature.tax.TaxService
 import com.piashcse.mapper.toOrderResponse
 import com.piashcse.model.response.OrderResponse
+import com.piashcse.service.CatalogCache
 import com.piashcse.service.DigitalDeliveryService
 import com.piashcse.service.PricingService
 import com.piashcse.utils.common.Money
 import com.piashcse.utils.common.PaginatedResponse
+import com.piashcse.utils.db.isUniqueViolation
 import com.piashcse.utils.extension.entityID
 import com.piashcse.utils.extension.query
 import com.piashcse.utils.extension.readQuery
 import com.piashcse.utils.extension.requireSellerByUserId
 import com.piashcse.utils.extension.throwNotFound
+import com.piashcse.utils.validator.ConflictException
 import com.piashcse.utils.validator.ForbiddenException
 import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.SortOrder
@@ -69,20 +72,61 @@ class PosSaleService(
     suspend fun posSale(
         sellerUserId: String,
         request: PosSaleRequest,
-    ): OrderResponse =
+    ): OrderResponse {
+        val result =
+            try {
+                query {
+                    val seller = requireSellerByUserId(sellerUserId)
+                    val shopId = seller.shopId ?: throw ValidationException("Seller has no shop")
+                    requireOperationalShop(shopId.value)
+                    if (request.paymentMethod in listOf(PaymentMethod.CREDIT_CARD, PaymentMethod.PAYPAL)) {
+                        throw ValidationException("POS card/PayPal processing is not configured; use COD or bank transfer")
+                    }
+                    posIdempotencyKey(shopId.value, request.idempotencyKey)?.let { key ->
+                        findIdempotentPosSale(shopId.value, request.idempotencyKey)?.let {
+                            return@query it.toOrderResponse(includeSensitive = false)
+                        }
+                        if (key.length > 100) throw ValidationException("idempotencyKey cannot exceed 100 characters")
+                    }
+                    val session = resolvePosSession(shopId.value, request.posSessionId)
+                    val requestedWarehouseId = request.warehouseId
+                    val sessionWarehouseId = session?.warehouseId?.value
+                    if (sessionWarehouseId != null &&
+                        !requestedWarehouseId.isNullOrBlank() &&
+                        sessionWarehouseId != requestedWarehouseId
+                    ) {
+                        throw ValidationException("Warehouse does not match the open POS session")
+                    }
+                    val warehouse = resolvePosWarehouse(shopId.value, request.warehouseId, session)
+                    val catalog = loadPosCatalog(shopId.value, request.items)
+                    val customer = resolvePosCustomer(request.customerEmail)
+                    completePosSale(sellerUserId, shopId.value, request, session, warehouse, catalog, customer)
+                }
+            } catch (error: Exception) {
+                if (error.isUniqueViolation()) {
+                    val key = request.idempotencyKey?.takeIf { it.isNotBlank() }
+                    if (key != null) {
+                        replayPosSale(sellerUserId, key)?.let {
+                            CatalogCache.invalidate()
+                            return it
+                        }
+                    }
+                    throw ConflictException("POS sale conflict; retry with the same idempotencyKey")
+                }
+                throw error
+            }
+        CatalogCache.invalidate()
+        return result
+    }
+
+    private suspend fun replayPosSale(
+        sellerUserId: String,
+        key: String,
+    ): OrderResponse? =
         query {
             val seller = requireSellerByUserId(sellerUserId)
-            val shopId = seller.shopId ?: throw ValidationException("Seller has no shop")
-            requireOperationalShop(shopId.value)
-            if (request.paymentMethod in listOf(PaymentMethod.CREDIT_CARD, PaymentMethod.PAYPAL)) {
-                throw ValidationException("POS card/PayPal processing is not configured; use COD or bank transfer")
-            }
-            findIdempotentPosSale(shopId.value, request.idempotencyKey)?.let { return@query it.toOrderResponse(includeSensitive = false) }
-            val session = resolvePosSession(shopId.value, request.posSessionId)
-            val warehouse = resolvePosWarehouse(shopId.value, request.warehouseId, session)
-            val catalog = loadPosCatalog(shopId.value, request.items)
-            val customer = resolvePosCustomer(request.customerEmail)
-            completePosSale(shopId.value, request, session, warehouse, catalog, customer)
+            val shopId = seller.shopId?.value ?: return@query null
+            findIdempotentPosSale(shopId, key)?.toOrderResponse(includeSensitive = false)
         }
 
     private data class PosCatalog(
@@ -93,7 +137,12 @@ class PosSaleService(
     private fun posIdempotencyKey(
         shopId: String,
         key: String?,
-    ): String? = key?.takeIf { it.isNotBlank() }?.let { "pos:$shopId:$it" }
+    ): String? =
+        key?.takeIf { it.isNotBlank() }?.trim()?.let { cleaned ->
+            val namespaced = "pos:$shopId:$cleaned"
+            if (namespaced.length > 100) throw ValidationException("idempotencyKey cannot exceed ${100 - shopId.length - 5} characters")
+            namespaced
+        }
 
     private fun findIdempotentPosSale(
         shopId: String,
@@ -110,16 +159,24 @@ class PosSaleService(
     private fun resolvePosSession(
         shopId: String,
         sessionId: String?,
-    ): PosSessionDAO? =
-        sessionId?.takeIf { it.isNotBlank() }?.let {
-            val row =
+    ): PosSessionDAO? {
+        val requestedId = sessionId?.takeIf { it.isNotBlank() }
+        val row =
+            if (requestedId != null) {
                 PosSessionDAO.find {
-                    (PosSessionTable.id eq it.entityID(PosSessionTable)) and
+                    (PosSessionTable.id eq requestedId.entityID(PosSessionTable)) and
                         (PosSessionTable.shopId eq shopId.entityID(ShopTable))
                 }.forUpdate().firstOrNull() ?: throw ValidationException("POS session not found")
-            if (row.status != PosSessionStatus.OPEN) throw ValidationException("POS session is closed")
-            row
-        }
+            } else {
+                // Auto-link the sale to the shop's open drawer session when one exists.
+                PosSessionDAO.find {
+                    (PosSessionTable.shopId eq shopId.entityID(ShopTable)) and
+                        (PosSessionTable.status eq PosSessionStatus.OPEN)
+                }.forUpdate().firstOrNull()
+            }
+        if (row != null && row.status != PosSessionStatus.OPEN) throw ValidationException("POS session is closed")
+        return row
+    }
 
     private fun resolvePosWarehouse(
         shopId: String,
@@ -130,6 +187,7 @@ class PosSaleService(
         return resolvedId?.let { id ->
             val row = WarehouseDAO.findById(id) ?: throw ValidationException("Warehouse not found")
             if (row.shopId.value != shopId) throw ForbiddenException("Warehouse belongs to another shop")
+            if (!row.isActive) throw ValidationException("Warehouse is inactive")
             if (!row.supportsPos) throw ValidationException("Warehouse does not support POS")
             row
         }
@@ -200,7 +258,9 @@ class PosSaleService(
         }
     }
 
+    @Suppress("LongMethod")
     private fun completePosSale(
+        sellerUserId: String,
         shopId: String,
         request: PosSaleRequest,
         session: PosSessionDAO?,
@@ -243,11 +303,32 @@ class PosSaleService(
             val lineTotal = Money.scale2(unit.multiply(BigDecimal(item.quantity)))
             if (!product.isDigital) {
                 if (warehouse != null) {
-                    product.decrementStockAt(warehouse.id.value, variant?.id?.value, item.quantity)
+                    product.decrementStockAt(
+                        warehouse.id.value,
+                        variant?.id?.value,
+                        item.quantity,
+                        reason = "POS_SALE",
+                        actorUserId = sellerUserId,
+                        referenceType = "ORDER",
+                        referenceId = order.id.value,
+                    )
                 } else if (variant == null) {
-                    product.decrementStock(item.quantity)
+                    product.decrementStock(
+                        item.quantity,
+                        reason = "POS_SALE",
+                        actorUserId = sellerUserId,
+                        referenceType = "ORDER",
+                        referenceId = order.id.value,
+                    )
                 } else {
-                    product.decrementStockFor(variant.id.value, item.quantity)
+                    product.decrementStockFor(
+                        variant.id.value,
+                        item.quantity,
+                        reason = "POS_SALE",
+                        actorUserId = sellerUserId,
+                        referenceType = "ORDER",
+                        referenceId = order.id.value,
+                    )
                 }
             }
             product.addSales(item.quantity)

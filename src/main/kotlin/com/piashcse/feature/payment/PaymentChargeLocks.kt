@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.core.less
 import org.jetbrains.exposed.v1.jdbc.update
 import java.util.concurrent.ConcurrentHashMap
@@ -15,10 +16,11 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Process-local per-order serialization plus DB-backed charge leases. */
 internal object PaymentChargeLocks {
+    private const val LEASE_MINUTES = 5L
+
     /**
      * Serializes payment creation per order inside this process. The database
-     * re-validation still protects against cross-instance races; a distributed
-     * lock/advisory lock is the next step for multi-instance deployments.
+     * lease + fencing check still protects against cross-instance races.
      */
     private val orderLocks = ConcurrentHashMap<String, Mutex>()
     private val orderLockRefs = ConcurrentHashMap<String, AtomicInteger>()
@@ -50,7 +52,7 @@ internal object PaymentChargeLocks {
                     PaymentChargeLockDAO.new {
                         this.orderId = orderId.entityID(OrderTable)
                         this.owner = owner
-                        this.lockedUntil = currentUtc().plusMinutes(5)
+                        this.lockedUntil = currentUtc().plusMinutes(LEASE_MINUTES)
                     }
                 }
                 true
@@ -67,10 +69,42 @@ internal object PaymentChargeLocks {
                 },
             ) {
                 it[PaymentChargeLockTable.owner] = owner
-                it[PaymentChargeLockTable.lockedUntil] = currentUtc().plusMinutes(5)
+                it[PaymentChargeLockTable.lockedUntil] = currentUtc().plusMinutes(LEASE_MINUTES)
             } > 0
         }
     }
+
+    /**
+     * Fencing check executed inside the payment-persist transaction. A stale owner
+     * whose lease expired/was reclaimed must not commit a payment (or complete an
+     * order); its captured charge is compensated instead.
+     */
+    fun isLeaseOwnerTx(
+        orderId: String,
+        owner: String,
+    ): Boolean {
+        val lock =
+            PaymentChargeLockDAO.find { PaymentChargeLockTable.orderId eq orderId.entityID(OrderTable) }
+                .forUpdate()
+                .firstOrNull() ?: return false
+        return lock.owner == owner && lock.lockedUntil.isAfter(currentUtc())
+    }
+
+    suspend fun renew(
+        orderId: String,
+        owner: String,
+    ): Boolean =
+        query {
+            PaymentChargeLockTable.update(
+                {
+                    (PaymentChargeLockTable.orderId eq orderId.entityID(OrderTable)) and
+                        (PaymentChargeLockTable.owner eq owner) and
+                        (PaymentChargeLockTable.lockedUntil greater currentUtc())
+                },
+            ) {
+                it[PaymentChargeLockTable.lockedUntil] = currentUtc().plusMinutes(LEASE_MINUTES)
+            } > 0
+        }
 
     suspend fun release(
         orderId: String,

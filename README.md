@@ -31,9 +31,9 @@
 
 ### Highlights
 
-- **Secure by default**: JWT access/refresh tokens, scoped RBAC, API keys, rate limiting, account lockout and password policy.
+- **Secure by default**: JWT access/refresh tokens, scoped RBAC, bearer API keys, rate limiting, request body limits, account lockout and password policy.
 - **Commerce core**: multi-seller catalog, cart, tax/shipping quotes, coupons/promotions, wallet/loyalty, idempotent checkout and transactional outbox events.
-- **Operations ready**: Flyway migrations, health/readiness probes, Prometheus metrics, graceful shutdown, optional Redis cache/shared rate limits and worker leader election.
+- **Operations ready**: Flyway migrations with per-connection timeouts, health/readiness probes (database/Redis/workers), Prometheus metrics, request body limits/redaction, graceful shutdown, optional typed-JSON Redis cache/shared rate limits with local fallback, and runtime-reconciled worker leader election.
 - **Quality gates**: route/unit tests, PostgreSQL integration tests, JaCoCo coverage, ktlint, detekt and architecture tests.
 
 ## 🧱 Architecture
@@ -78,6 +78,7 @@ DB_NAME=ktor-ecommerce
 DB_USER=postgres
 DB_PASSWORD=change-me
 JWT_SECRET=<openssl rand -base64 48>
+APP_ENV=development
 ```
 
 See [.env.example](.env.example) for every supported setting (email, payments, shipping, uploads, Redis, rate limits).
@@ -95,8 +96,8 @@ PostgreSQL integration tests use `DB_*` when provided and otherwise reuse a Test
 
 - Success responses return the payload directly; list endpoints use `{ "data": [...], "metadata": {...} }`.
 - Errors use the `ApiError` envelope with `message`, `code`, `errors`, `requestId` and RFC 9457 aliases.
-- Mutating endpoints accept `Idempotency-Key` where retries matter (checkout, payments, refunds, payouts).
-- Collection endpoints prefer `page`/`perPage`; `limit`/`offset` remain supported.
+- Mutating endpoints accept `Idempotency-Key` where retries matter (checkout/order placement, payment creation, seller payouts, POS sales, shipment labels).
+- Collection endpoints accept `page`/`perPage` (preferred when present) and `limit`/`offset`; malformed values return `400` and out-of-range values are clamped.
 
 See [API Contracts](docs/api-contracts.md) and [Errors](docs/errors.md).
 
@@ -15643,7 +15644,7 @@ http://localhost:8080/health/live
 <summary> <code>GET</code> <code>/health/ready</code></summary>
 
 ### Description
-Checks database connectivity
+Checks database connectivity, optional read replica, Redis cache health and worker leadership
 
 ### Curl
 ```bash
@@ -15660,7 +15661,13 @@ http://localhost:8080/health/ready
 ### Response
 ```json
 {
-  "message": "READY"
+  "message": "READY",
+  "checks": {
+    "database": "UP",
+    "replica": "DISABLED",
+    "redis": "DISABLED",
+    "workers": "async-worker=UP; leaders=outbox-poller; standby=none"
+  }
 }
 ```
 </details>

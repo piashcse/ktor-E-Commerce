@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import java.nio.file.Files
 import java.util.*
 
 /**
@@ -46,6 +47,8 @@ object UploadService {
     const val ROUTE_IMAGE_MAX_BYTES = 5L * 1024 * 1024 // 5 MB
 
     private val INVALID_FILENAME_REGEX = Regex("""[^\w.\-]""")
+
+    private val allowedDirectories = UploadPurpose.entries.map { it.directory }.toSet()
 
     init {
         // Create all upload directories on startup
@@ -197,17 +200,23 @@ object UploadService {
             // Generate secure filename
             val fileName = "${UUID.randomUUID()}.$extension"
 
-            // Validate path and storage quota
+            // Validate canonical path and storage quota. Checking the parent
+            // exactly (not a string prefix) prevents sibling-directory escapes.
             val targetDir = getDirectory(directory)
-            val targetFile = File(targetDir, fileName)
-
-            if (!targetFile.canonicalPath.startsWith(targetDir.canonicalPath)) {
+            val targetDirPath = targetDir.toPath()
+            ensureDirectoryExists(directory)
+            val targetPath = targetDirPath.resolve(fileName).normalize()
+            val targetFile = targetPath.toFile()
+            if (targetPath.parent != targetDirPath || !targetPath.startsWith(targetDirPath) || Files.isSymbolicLink(targetPath)) {
                 throw ValidationException(Message.Upload.INVALID_FILE_PATH)
             }
 
-            val lock = directoryLocks.computeIfAbsent(targetDir.canonicalPath) { Any() }
+            val lock = directoryLocks.computeIfAbsent(targetDirPath.toString()) { Any() }
             synchronized(lock) {
-                val dirSize = targetDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                val dirSize =
+                    targetDir.walkTopDown()
+                        .filter { it.isFile && !Files.isSymbolicLink(it.toPath()) }
+                        .sumOf { it.length() }
                 if (dirSize + bytes.size > MAX_STORAGE_PER_DIR) {
                     throw ValidationException(Message.Upload.storageQuotaExceeded(purpose))
                 }
@@ -216,8 +225,6 @@ object UploadService {
             AsyncWorker.enqueue(BackgroundTask.ProcessImage(targetFile.absolutePath))
             fileName
         }
-
-    private val allowedDirectories = UploadPurpose.entries.map { it.directory }.toSet()
 
     /**
      * Deletes a file from the specified upload directory.
@@ -232,10 +239,12 @@ object UploadService {
 
         return try {
             val targetDir = getDirectory(directory)
-            val targetFile = File(targetDir, fileName)
+            val targetDirPath = targetDir.toPath()
+            val targetPath = targetDirPath.resolve(fileName).normalize()
+            val targetFile = targetPath.toFile()
 
-            // Verify path is within upload directory
-            if (!targetFile.canonicalPath.startsWith(targetDir.canonicalPath)) {
+            // Verify path is within the upload directory and not a symlink escape.
+            if (targetPath.parent != targetDirPath || !targetPath.startsWith(targetDirPath) || Files.isSymbolicLink(targetPath)) {
                 return false
             }
 
@@ -268,10 +277,13 @@ object UploadService {
      * Gets the upload directory with path traversal prevention.
      */
     private fun getDirectory(subDirectory: String): File {
-        val base = File(uploadBaseDir, subDirectory).canonicalFile
+        if (subDirectory !in allowedDirectories) {
+            throw ValidationException(Message.Upload.INVALID_DIR_CONFIG)
+        }
         val root = File(uploadBaseDir).canonicalFile
+        val base = File(root, subDirectory).canonicalFile
 
-        if (!base.canonicalPath.startsWith(root.canonicalPath)) {
+        if (base == root || !base.toPath().startsWith(root.toPath())) {
             throw ValidationException(Message.Upload.INVALID_DIR_CONFIG)
         }
 
@@ -283,6 +295,12 @@ object UploadService {
      */
     private fun ensureDirectoryExists(subDirectory: String) {
         val dir = getDirectory(subDirectory)
-        if (!dir.exists()) dir.mkdirs()
+        if (dir.exists()) {
+            if (!dir.isDirectory) throw ValidationException(Message.Upload.INVALID_DIR_CONFIG)
+            return
+        }
+        if (!dir.mkdirs() && !dir.isDirectory) {
+            throw ValidationException(Message.Upload.INVALID_DIR_CONFIG)
+        }
     }
 }

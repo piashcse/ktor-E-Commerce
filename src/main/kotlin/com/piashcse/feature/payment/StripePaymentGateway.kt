@@ -40,6 +40,9 @@ class StripePaymentGateway(
 
     override fun supports(paymentMethod: PaymentMethod): Boolean = paymentMethod == PaymentMethod.CREDIT_CARD
 
+    override fun ownsProviderReference(providerReference: String): Boolean =
+        providerReference.startsWith("pi_") || providerReference.startsWith("ch_")
+
     override suspend fun charge(
         orderId: String,
         amount: BigDecimal,
@@ -67,7 +70,7 @@ class StripePaymentGateway(
                     },
                 form =
                     buildMap {
-                        put("amount", amountToMinorUnits(amount))
+                        put("amount", amountToMinorUnits(amount, currency))
                         put("currency", currency.lowercase())
                         put("automatic_payment_methods[enabled]", "true")
                         put("metadata[order_id]", orderId)
@@ -170,7 +173,7 @@ class StripePaymentGateway(
                 form =
                     mapOf(
                         "payment_intent" to providerReference,
-                        "amount" to amountToMinorUnits(amount),
+                        "amount" to amountToMinorUnits(amount, currency),
                     ),
             )
         val body = runCatching { json.parseToJsonElement(response.body).jsonObject }.getOrNull()
@@ -210,7 +213,7 @@ class StripePaymentGateway(
                     ),
                 form =
                     buildMap {
-                        put("amount", amountToMinorUnits(amount))
+                        put("amount", amountToMinorUnits(amount, currency))
                         put("currency", currency.lowercase())
                         put("payment_method", paymentMethodReference)
                         put("off_session", "true")
@@ -300,6 +303,40 @@ class StripePaymentGateway(
         val type = root.string("type") ?: "unknown"
         val obj = root["data"]?.jsonObject?.get("object")?.jsonObject
 
+        if (type.startsWith("charge.dispute.")) {
+            val disputeId = obj?.string("id")
+            val disputeCurrency = obj?.string("currency")?.uppercase(java.util.Locale.ROOT)
+            val dueBy =
+                obj?.get("evidence_details")
+                    ?.jsonObject
+                    ?.get("due_by")
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    ?.toLongOrNull()
+                    ?.let { java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochSecond(it), java.time.ZoneOffset.UTC) }
+            val paymentRef = obj?.string("payment_intent") ?: obj?.string("charge")
+            return GatewayWebhookEvent(
+                eventId = eventId,
+                provider = provider,
+                type = GatewayEventType.DISPUTE_UPDATED,
+                providerReference = paymentRef,
+                amount = obj?.minorUnits("amount", disputeCurrency),
+                currency = disputeCurrency,
+                dispute =
+                    disputeId?.let {
+                        GatewayDisputeUpdate(
+                            providerDisputeId = it,
+                            paymentReference = paymentRef,
+                            status = obj.string("status") ?: "needs_response",
+                            amount = obj.minorUnits("amount", disputeCurrency),
+                            currency = disputeCurrency,
+                            reason = obj.string("reason"),
+                            evidenceDueAt = dueBy,
+                        )
+                    },
+            )
+        }
+
         if (type.startsWith("refund.") || type == "charge.refunded") {
             val refundObject =
                 if (type == "charge.refunded") {
@@ -310,19 +347,21 @@ class StripePaymentGateway(
                     obj
                 }
             val refundId = refundObject?.string("id")
+            val refundCurrency = refundObject?.string("currency") ?: obj?.string("currency")
+            val refundAmount = refundObject?.minorUnits("amount", refundCurrency)
             return GatewayWebhookEvent(
                 eventId = eventId,
                 provider = provider,
                 type = GatewayEventType.REFUND_UPDATED,
                 providerReference = refundObject?.string("payment_intent"),
-                amount = refundObject?.minorUnits("amount"),
-                currency = refundObject?.string("currency"),
+                amount = refundAmount,
+                currency = refundCurrency,
                 refund =
                     refundId?.let {
                         GatewayRefundUpdate(
                             providerRefundId = it,
                             status = refundObject.string("status") ?: "unknown",
-                            amount = refundObject.minorUnits("amount"),
+                            amount = refundAmount,
                         )
                     },
             )
@@ -330,8 +369,10 @@ class StripePaymentGateway(
 
         val intentId = obj?.string("id")
         val intentStatus = obj?.string("status")
-        val amount = obj?.minorUnits("amount_received")?.takeIf { it > BigDecimal.ZERO } ?: obj?.minorUnits("amount")
         val currency = obj?.string("currency")
+        val amount =
+            obj?.minorUnits("amount_received", currency)?.takeIf { it > BigDecimal.ZERO }
+                ?: obj?.minorUnits("amount", currency)
         val eventType =
             when (type) {
                 "payment_intent.succeeded" -> GatewayEventType.PAYMENT_SUCCEEDED
@@ -375,12 +416,28 @@ class StripePaymentGateway(
 
     private fun JsonObject.string(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull
 
-    private fun JsonObject.minorUnits(key: String): BigDecimal? =
-        this[key]?.jsonPrimitive?.contentOrNull?.toLongOrNull()?.let {
-            BigDecimal(it).movePointLeft(2).setScale(2, RoundingMode.HALF_UP)
+    private fun JsonObject.minorUnits(
+        key: String,
+        currency: String?,
+    ): BigDecimal? {
+        val scale = currencyScale(currency)
+        return this[key]?.jsonPrimitive?.contentOrNull?.toLongOrNull()?.let {
+            BigDecimal(it).movePointLeft(scale).setScale(maxOf(2, scale), RoundingMode.HALF_UP)
         }
+    }
 
-    private fun amountToMinorUnits(amount: BigDecimal): String = amount.movePointRight(2).setScale(0, RoundingMode.HALF_UP).toPlainString()
+    private fun amountToMinorUnits(
+        amount: BigDecimal,
+        currency: String?,
+    ): String = amount.movePointRight(currencyScale(currency)).setScale(0, RoundingMode.HALF_UP).toPlainString()
+
+    /** Stripe expresses amounts in the currency's smallest unit, not always cents. */
+    private fun currencyScale(currency: String?): Int =
+        when (currency?.trim()?.uppercase(java.util.Locale.ROOT)) {
+            "BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF" -> 0
+            "BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND" -> 3
+            else -> 2
+        }
 
     companion object {
         fun hmacSha256(

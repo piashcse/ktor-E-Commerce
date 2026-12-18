@@ -24,7 +24,7 @@ reviewed by legal/accounting before production use.
 | Notification inbox | 1 year | User-deletable |
 | Cart, wishlist, browsing data | While active / 30 days idle | Deleted on erasure |
 | Passkeys and social identities | Until removed or account erased | Credentials are deleted on erasure |
-| Wallet ledger / gift-card redemptions | 7 years | Financial audit trail; account identifiers pseudonymized |
+| Wallet ledger / gift-card redemptions | 7 years | Retained on erasure linked to the pseudonymous user id; referral code rotated |
 | B2B accounts/quotes/POs | 7 years | Contract/tax records |
 | Seller reviews/disputes | 3 years after resolution | Anonymize author on erasure |
 | Audit logs | 2 years | Security/legal investigations |
@@ -40,15 +40,18 @@ in pseudonymous form where required:
 - fraud/security records required for investigations
 - records subject to a legal hold
 
-Support tickets, passkeys, wallet account/ledger, digital entitlements, analytics events and social
-identities are removed or anonymized. Order contact PII and delivery snapshots are cleared.
+Support tickets/messages/attachment files, passkeys, digital entitlements, analytics events and
+social identities are removed or anonymized. Profile images and KYC document files are deleted from
+disk. Order contact PII and delivery snapshots are cleared. Policy consent evidence and wallet
+ledger/account financial balances are retained pseudonymously; consent rows have IP/user-agent
+request identifiers cleared.
 
 ## Data-subject requests
 
 - Export endpoint returns account/profile, addresses, orders, payments, refunds, consents, reviews,
   notifications and additional wallet/subscription/support/passkey/B2B/analytics metadata.
 - Erasure requires the account password and revokes all refresh tokens.
-- Operators should record DSAR completion in the audit log.
+- Erasure writes a `DSAR_ERASURE` audit-log row in the same transaction as the anonymization.
 
 ## Operational jobs
 
@@ -71,6 +74,6 @@ Still recommended:
 ## Open decisions
 
 - Exact jurisdiction-specific financial retention periods.
-- Whether wallet ledgers must be retained after erasure (currently deleted).
+- Whether wallet ledgers must be retained after erasure (now retained pseudonymously; legal review still required).
 - Whether support transcripts must be retained for dispute/legal holds.
 - Backup restore procedures for re-applying erasure requests.

@@ -2,6 +2,7 @@ package com.piashcse.mapper
 
 import com.piashcse.constants.ProductStatus
 import com.piashcse.database.entities.ProductDAO
+import com.piashcse.feature.product.CatalogValidation
 import com.piashcse.model.response.ProductResponse
 import com.piashcse.model.response.ProductVariantResponse
 import com.piashcse.utils.common.Money
@@ -41,6 +42,12 @@ fun ProductDAO.toProductResponse(
     totalReviews = totalReviews,
     totalSales = totalSales,
     stockQuantity = stockQuantity ?: 0,
-    inStock = if (isDigital) status == ProductStatus.ACTIVE else (stockQuantity ?: 0) > 0 && status == ProductStatus.ACTIVE,
+    inStock =
+        when {
+            isDigital -> status == ProductStatus.ACTIVE
+            variants.isNotEmpty() -> status == ProductStatus.ACTIVE && variants.any { it.inStock }
+            else -> status == ProductStatus.ACTIVE && (stockQuantity ?: 0) > 0
+        },
     variants = variants,
+    slug = CatalogValidation.seoSlug(name, id.value),
 )

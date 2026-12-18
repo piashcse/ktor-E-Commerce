@@ -2,6 +2,8 @@ package com.piashcse.feature.seller
 
 import com.piashcse.database.entities.CommissionRuleDAO
 import com.piashcse.database.entities.CommissionRuleTable
+import com.piashcse.database.entities.CommissionRuleVersionDAO
+import com.piashcse.database.entities.CommissionRuleVersionTable
 import com.piashcse.database.entities.OrderDAO
 import com.piashcse.database.entities.OrderItemDAO
 import com.piashcse.database.entities.ProductCategoryTable
@@ -27,6 +29,7 @@ import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
 data class CommissionRuleRequest(
@@ -40,6 +43,7 @@ data class CommissionRuleRequest(
 ) {
     init {
         if (name.isBlank()) throw FieldValidationException(listOf(FieldViolation("name", "Name is required")))
+        if (name.length > 150) throw FieldValidationException(listOf(FieldViolation("name", "Name is too long")))
         if (rate < BigDecimal.ZERO || rate > BigDecimal("100")) {
             throw FieldValidationException(listOf(FieldViolation("rate", "Rate must be between 0 and 100")))
         }
@@ -56,12 +60,15 @@ data class CommissionRuleResponse(
     val rate: String,
     val priority: Int,
     val isActive: Boolean,
+    val version: Int = 1,
 )
 
 @Serializable
 data class EffectiveCommissionResponse(
     val rate: String,
     val source: String,
+    val ruleId: String? = null,
+    val version: Int? = null,
 )
 
 @Serializable
@@ -76,11 +83,30 @@ data class OrderCommissionPreview(
     val currency: String,
 )
 
+/** Per-line commission snapshot captured when an order is paid. */
+data class CommissionLineBreakdown(
+    val orderItemId: String,
+    val productId: String,
+    val quantity: Int,
+    val netAmount: BigDecimal,
+    val rate: BigDecimal,
+    val commissionAmount: BigDecimal,
+)
+
+data class OrderCommissionBreakdown(
+    val lines: List<CommissionLineBreakdown>,
+    val total: BigDecimal,
+    val netTotal: BigDecimal,
+)
+
 /**
  * Commission resolution: most specific active rule wins.
- * Specificity: seller (4) > shop (2) > category (1); ties break on priority.
+ * Specificity: seller (4) > shop (2) > category (1); ties break on priority,
+ * then the oldest rule, then rule id for deterministic ordering.
  */
 class CommissionService {
+    private val versionFallback = ConcurrentHashMap<String, Int>()
+
     fun resolveRateTx(
         seller: SellerDAO,
         categoryId: String? = null,
@@ -95,33 +121,46 @@ class CommissionService {
         seller: SellerDAO,
         categoryId: String?,
         rules: List<CommissionRuleDAO>,
-    ): BigDecimal {
-        val best =
-            rules
-                .asSequence()
-                .filter { rule ->
-                    val sellerOk = rule.sellerId == null || rule.sellerId?.value == seller.id.value
-                    val shopOk = rule.shopId == null || rule.shopId?.value == seller.shopId?.value
-                    val categoryOk = rule.categoryId == null || rule.categoryId?.value == categoryId
-                    sellerOk && shopOk && categoryOk
-                }
-                .maxWithOrNull(
-                    compareBy<CommissionRuleDAO> { specificity(it) }
-                        .thenBy { it.priority }
-                        .thenBy { it.createdAt },
-                )
-        return best?.rate ?: seller.commissionRate
-    }
+    ): BigDecimal = matchingRule(seller, categoryId, rules)?.rate ?: seller.commissionRate
+
+    private fun matchingRule(
+        seller: SellerDAO,
+        categoryId: String?,
+        rules: List<CommissionRuleDAO>,
+    ): CommissionRuleDAO? =
+        rules
+            .asSequence()
+            .filter { rule ->
+                val sellerOk = rule.sellerId == null || rule.sellerId?.value == seller.id.value
+                val shopOk = rule.shopId == null || rule.shopId?.value == seller.shopId?.value
+                val categoryOk = rule.categoryId == null || rule.categoryId?.value == categoryId
+                sellerOk && shopOk && categoryOk
+            }
+            .minWithOrNull(
+                compareByDescending<CommissionRuleDAO> { specificity(it) }
+                    .thenByDescending { it.priority }
+                    .thenBy { it.createdAt }
+                    .thenBy { it.id.value },
+            )
 
     /** Weighted commission across the order's lines, using each line's product category. */
     fun commissionForOrderTx(
         order: OrderDAO,
         seller: SellerDAO,
-    ): BigDecimal {
+    ): BigDecimal = breakdownForOrderTx(order, seller).total
+
+    /**
+     * Per-line breakdown used both for the order payout and for persisted
+     * snapshots. Discount allocation and tax stripping match [SellerTotals].
+     */
+    fun breakdownForOrderTx(
+        order: OrderDAO,
+        seller: SellerDAO,
+    ): OrderCommissionBreakdown {
         val items = OrderItemDAO.itemsForOrder(order.id)
-        if (items.isEmpty()) return BigDecimal.ZERO.setScale(2)
-        // Inclusive tax is already inside the line total; exclusive tax is not.
-        // Strip inclusive tax once so commission and payout share one base.
+        if (items.isEmpty()) {
+            return OrderCommissionBreakdown(emptyList(), BigDecimal.ZERO.setScale(2), BigDecimal.ZERO.setScale(2))
+        }
         val productIds = items.map { it.productId }.distinct()
         val products = ProductDAO.find { ProductTable.id inList productIds }.associateBy { it.id.value }
         val rules = CommissionRuleDAO.find { CommissionRuleTable.isActive eq true }.toList()
@@ -141,22 +180,33 @@ class CommissionService {
                 .subtract(sellerFundedDiscount)
                 .subtract(inclusiveTax)
                 .max(BigDecimal.ZERO)
-        val commission =
-            items.fold(BigDecimal.ZERO) { acc, item ->
+        val lines =
+            items.map { item ->
                 val discountShare =
                     if (order.subTotal > BigDecimal.ZERO) {
                         Money.proportionalSplit(sellerFundedDiscount, item.total, order.subTotal)
                     } else {
                         BigDecimal.ZERO
                     }
-                // Commission applies to the pre-tax merchandise amount.
                 val netMerchandise =
                     if (item.taxInclusive) item.total.subtract(item.taxAmount) else item.total
                 val net = netMerchandise.subtract(discountShare).max(BigDecimal.ZERO)
                 val categoryId = products[item.productId.value]?.categoryId?.value
-                acc.add(Money.commission(net, resolveRateFromRules(seller, categoryId, rules)))
+                val rate = resolveRateFromRules(seller, categoryId, rules)
+                CommissionLineBreakdown(
+                    orderItemId = item.id.value,
+                    productId = item.productId.value,
+                    quantity = item.quantity,
+                    netAmount = Money.scale2(net),
+                    rate = rate,
+                    commissionAmount = Money.commission(net, rate),
+                )
             }
-        return Money.scale2(commission).max(BigDecimal.ZERO).min(netTotal)
+        val total =
+            Money.scale2(lines.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.commissionAmount) })
+                .max(BigDecimal.ZERO)
+                .min(netTotal)
+        return OrderCommissionBreakdown(lines, total, Money.scale2(netTotal))
     }
 
     fun commissionForItemTx(
@@ -176,14 +226,15 @@ class CommissionService {
         query {
             val seller = requireSellerByUserId(sellerUserId)
             val category = categoryId?.takeIf { it.isNotBlank() }
-            val rate = resolveRateTx(seller, category)
-            val source =
-                if (rate.compareTo(seller.commissionRate) == 0) {
-                    "seller_default"
-                } else {
-                    "rule"
-                }
-            EffectiveCommissionResponse(rate.setScale(2, RoundingMode.HALF_UP).toPlainString(), source)
+            val rules = CommissionRuleDAO.find { CommissionRuleTable.isActive eq true }.toList()
+            val rule = matchingRule(seller, category, rules)
+            val rate = rule?.rate ?: seller.commissionRate
+            EffectiveCommissionResponse(
+                rate = rate.setScale(2, RoundingMode.HALF_UP).toPlainString(),
+                source = if (rule != null) "rule" else "seller_default",
+                ruleId = rule?.id?.value,
+                version = rule?.let { versionForTx(it.id.value) },
+            )
         }
 
     /** Per-order commission breakdown so sellers can reconcile a payout before requesting it. */
@@ -197,21 +248,9 @@ class CommissionService {
             if (order.shopId?.value == null || order.shopId?.value != seller.shopId?.value) {
                 throw com.piashcse.utils.validator.ForbiddenException("Order belongs to another shop")
             }
-            val commission = commissionForOrderTx(order, seller)
-            val sellerFundedDiscount =
-                order.discountAmount
-                    .subtract(order.walletDiscount)
-                    .subtract(order.giftCardDiscount)
-                    .max(BigDecimal.ZERO)
-            val inclusiveTax =
-                OrderItemDAO.itemsForOrder(order.id)
-                    .filter { it.taxInclusive }
-                    .fold(BigDecimal.ZERO) { acc, item -> acc.add(item.taxAmount) }
-            val net =
-                order.subTotal
-                    .subtract(sellerFundedDiscount)
-                    .subtract(inclusiveTax)
-                    .max(BigDecimal.ZERO)
+            val breakdown = breakdownForOrderTx(order, seller)
+            val commission = breakdown.total
+            val net = breakdown.netTotal
             val payout = net.subtract(commission).max(BigDecimal.ZERO)
             val rate =
                 if (net > BigDecimal.ZERO) {
@@ -236,22 +275,28 @@ class CommissionService {
         offset: Int,
     ): PaginatedResponse<CommissionRuleResponse> =
         query {
+            val versions = versionsByRuleTx()
             CommissionRuleTable.selectAll()
-                .toPaginatedResponse(limit, offset) { CommissionRuleDAO.wrapRow(it).toResponse() }
+                .toPaginatedResponse(limit, offset) {
+                    CommissionRuleDAO.wrapRow(it).toResponse(versions[it[CommissionRuleTable.id].value] ?: 1)
+                }
         }
 
     suspend fun create(request: CommissionRuleRequest): CommissionRuleResponse =
         query {
             validateRefs(request)
-            CommissionRuleDAO.new {
-                name = request.name
-                sellerId = request.sellerId?.takeIf { it.isNotBlank() }?.entityID(SellerTable)
-                shopId = request.shopId?.takeIf { it.isNotBlank() }?.entityID(ShopTable)
-                categoryId = request.categoryId?.takeIf { it.isNotBlank() }?.entityID(ProductCategoryTable)
-                rate = request.rate
-                priority = request.priority
-                isActive = request.isActive
-            }.toResponse()
+            val rule =
+                CommissionRuleDAO.new {
+                    name = request.name.trim()
+                    sellerId = request.sellerId?.takeIf { it.isNotBlank() }?.entityID(SellerTable)
+                    shopId = request.shopId?.takeIf { it.isNotBlank() }?.entityID(ShopTable)
+                    categoryId = request.categoryId?.takeIf { it.isNotBlank() }?.entityID(ProductCategoryTable)
+                    rate = request.rate
+                    priority = request.priority
+                    isActive = request.isActive
+                }
+            setVersionTx(rule.id.value, 1)
+            rule.toResponse(1)
         }
 
     suspend fun update(
@@ -262,22 +307,61 @@ class CommissionService {
             validateRefs(request)
             val rule = CommissionRuleDAO.findById(id) ?: id.throwNotFound("Commission rule")
             rule.apply {
-                name = request.name
+                name = request.name.trim()
                 sellerId = request.sellerId?.takeIf { it.isNotBlank() }?.entityID(SellerTable)
                 shopId = request.shopId?.takeIf { it.isNotBlank() }?.entityID(ShopTable)
                 categoryId = request.categoryId?.takeIf { it.isNotBlank() }?.entityID(ProductCategoryTable)
                 rate = request.rate
                 priority = request.priority
                 isActive = request.isActive
-            }.toResponse()
+            }
+            val version = (versionForTx(id) ?: 0) + 1
+            setVersionTx(id, version)
+            rule.toResponse(version)
         }
 
     suspend fun delete(id: String): Boolean =
         query {
             val rule = CommissionRuleDAO.findById(id) ?: return@query false
             rule.delete()
+            versionFallback.remove(id)
+            if (SellerSchemaSupport.tableExists("commission_rule_version")) {
+                CommissionRuleVersionDAO.find { CommissionRuleVersionTable.ruleId eq id.entityID(CommissionRuleTable) }
+                    .forEach { it.delete() }
+            }
             true
         }
+
+    private fun versionsByRuleTx(): Map<String, Int> {
+        val fallback = versionFallback.toMap()
+        if (!SellerSchemaSupport.tableExists("commission_rule_version")) {
+            return fallback
+        }
+        val persisted = CommissionRuleVersionDAO.all().associate { it.ruleId.value to it.version }
+        return persisted + fallback
+    }
+
+    private fun versionForTx(ruleId: String): Int? = versionsByRuleTx()[ruleId] ?: versionFallback[ruleId]
+
+    private fun setVersionTx(
+        ruleId: String,
+        version: Int,
+    ) {
+        versionFallback[ruleId] = version
+        if (!SellerSchemaSupport.tableExists("commission_rule_version")) return
+        val existing =
+            CommissionRuleVersionDAO.find {
+                CommissionRuleVersionTable.ruleId eq ruleId.entityID(CommissionRuleTable)
+            }.firstOrNull()
+        if (existing != null) {
+            existing.version = version
+        } else {
+            CommissionRuleVersionDAO.new {
+                this.ruleId = ruleId.entityID(CommissionRuleTable)
+                this.version = version
+            }
+        }
+    }
 
     private fun validateRefs(request: CommissionRuleRequest) {
         request.sellerId?.takeIf { it.isNotBlank() }?.let {
@@ -298,7 +382,7 @@ class CommissionService {
             (if (rule.shopId != null) 2 else 0) +
             (if (rule.categoryId != null) 1 else 0)
 
-    private fun CommissionRuleDAO.toResponse() =
+    private fun CommissionRuleDAO.toResponse(version: Int = 1) =
         CommissionRuleResponse(
             id = id.value,
             name = name,
@@ -308,5 +392,6 @@ class CommissionService {
             rate = rate.toPlainString(),
             priority = priority,
             isActive = isActive,
+            version = version,
         )
 }

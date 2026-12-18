@@ -1,11 +1,11 @@
 package com.piashcse.feature.dashboard
 
 import com.piashcse.constants.*
-import com.piashcse.constants.AppConstants
 import com.piashcse.database.entities.*
+import com.piashcse.feature.payout.PayoutSupport
+import com.piashcse.feature.seller.SellerScope
 import com.piashcse.model.response.*
 import com.piashcse.utils.common.Money
-import com.piashcse.utils.extension.entityID
 import com.piashcse.utils.extension.readQuery
 import org.jetbrains.exposed.v1.core.*
 import java.math.BigDecimal
@@ -71,7 +71,7 @@ class DashboardRepositoryImpl : DashboardRepository {
 
     override suspend fun getSellerReadiness(sellerUserId: String) =
         readQuery {
-            val seller = SellerDAO.find { SellerTable.userId eq sellerUserId.entityID(UserTable) }.firstOrNull()
+            val seller = SellerScope.primarySellerForUserId(sellerUserId)
             if (seller == null) {
                 return@readQuery SellerReadinessResponse(
                     shopStatus = null,
@@ -83,21 +83,19 @@ class DashboardRepositoryImpl : DashboardRepository {
                 )
             }
             val shop = seller.shopId?.let { ShopDAO.findById(it.value) }
-            val payoutRows =
-                SellerPayoutDAO.find {
-                    (SellerPayoutTable.sellerId eq seller.id) and
-                        (SellerPayoutTable.status eq PayoutStatus.PENDING.name) and
-                        SellerPayoutTable.requestedAt.isNull()
-                }.toList()
-            val available = payoutRows.fold(BigDecimal.ZERO) { acc, row -> acc.add(row.payoutAmount) }
-            val shopApproved = shop?.status == ShopStatus.APPROVED
-            val kycVerified = seller.kycStatus == KycStatus.VERIFIED
+            val eligibility = PayoutSupport.eligibilityFor(seller, sellerUserId)
+            val balances = PayoutSupport.balancesForSellersTx(listOf(seller.id))
+            val availableByCurrency = balances.availableByCurrency
+            val primaryCurrency = PayoutSupport.primaryCurrency(availableByCurrency)
+            val available = availableByCurrency[primaryCurrency] ?: BigDecimal.ZERO
+            val debtOutstanding = balances.debtByCurrency[primaryCurrency] ?: BigDecimal.ZERO
             val missing =
                 buildList {
                     if (shop == null) add("SHOP")
                     if (shop?.status == ShopStatus.PENDING) add("SHOP_APPROVAL")
                     if (shop?.status == ShopStatus.REJECTED) add("SHOP_FIX_REJECTION")
                     if (seller.kycStatus == KycStatus.NOT_SUBMITTED) add("KYC_SUBMISSION")
+                    if (seller.kycStatus == KycStatus.PENDING) add("KYC_APPROVAL")
                     if (seller.kycStatus == KycStatus.REJECTED) add("KYC_FIX_REJECTION")
                     if (seller.kycDocumentUrl.isNullOrBlank()) add("KYC_DOCUMENT")
                     if (seller.bankAccountNumber.isNullOrBlank() || seller.bankName.isNullOrBlank()) add("BANK_DETAILS")
@@ -109,26 +107,23 @@ class DashboardRepositoryImpl : DashboardRepository {
                     shop.status == ShopStatus.PENDING -> "AWAIT_SHOP_APPROVAL"
                     seller.kycStatus in listOf(KycStatus.NOT_SUBMITTED, KycStatus.REJECTED) -> "SUBMIT_KYC"
                     seller.kycStatus == KycStatus.PENDING -> "AWAIT_KYC_APPROVAL"
-                    !shopApproved || !kycVerified -> "CONTACT_SUPPORT"
+                    !eligibility.eligible -> "CONTACT_SUPPORT"
                     else -> null
                 }
             SellerReadinessResponse(
                 shopStatus = shop?.status?.name,
                 kycStatus = seller.kycStatus.name,
-                payoutEligible = shopApproved && kycVerified,
-                payoutBlockedReason =
-                    when {
-                        !shopApproved -> "Shop is not approved"
-                        !kycVerified -> "KYC is not verified"
-                        else -> null
-                    },
+                payoutEligible = eligibility.eligible,
+                payoutBlockedReason = eligibility.blockedReason,
                 availablePayout = Money.str(available),
-                currency = payoutRows.firstOrNull()?.currency ?: AppConstants.DEFAULT_CURRENCY,
+                currency = primaryCurrency,
                 missingRequirements = missing.distinct(),
                 nextAction = nextAction,
                 shopRejectionReason = shop?.rejectionReason,
                 shopSuspendedReason = shop?.suspendedReason,
                 kycRejectionReason = seller.kycRejectionReason,
+                availablePayoutBalances = PayoutSupport.stringBalances(availableByCurrency),
+                debtOutstanding = Money.str(debtOutstanding),
             )
         }
 }

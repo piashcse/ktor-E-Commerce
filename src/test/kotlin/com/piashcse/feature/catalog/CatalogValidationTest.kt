@@ -1,5 +1,6 @@
 package com.piashcse.feature.catalog
 
+import com.piashcse.feature.product.CatalogValidation
 import com.piashcse.model.request.NameRequest
 import com.piashcse.model.request.ProductRequest
 import com.piashcse.model.request.ProductSearchRequest
@@ -8,6 +9,8 @@ import com.piashcse.model.request.ReviewRatingRequest
 import com.piashcse.model.request.ShopRequest
 import com.piashcse.model.request.UpdateProductRequest
 import com.piashcse.model.request.UpdateShopRequest
+import com.piashcse.utils.validator.FieldValidationException
+import com.piashcse.utils.validator.ValidationException
 import org.valiktor.ConstraintViolationException
 import java.math.BigDecimal
 import kotlin.test.Test
@@ -177,5 +180,93 @@ class CatalogValidationTest {
         assertFailsWith<ConstraintViolationException> {
             ProductSearchRequest(limit = 10, offset = 0, name = "", maxPrice = null, minPrice = null, categoryId = null)
         }
+    }
+
+    @Test
+    fun `ProductRequest rejects unsafe image URLs and too many images`() {
+        assertFailsWith<ValidationException> {
+            validProductRequest().copy(images = listOf("javascript:alert(1)"))
+        }
+        assertFailsWith<ValidationException> {
+            validProductRequest().copy(images = List(CatalogValidation.MAX_PRODUCT_IMAGES + 1) { "img-$it.jpg" })
+        }
+    }
+
+    @Test
+    fun `UpdateProductRequest supports clearing nullable fields`() {
+        val req =
+            UpdateProductRequest(
+                clearSubCategoryId = true,
+                clearBrandId = true,
+                clearBarcode = true,
+                clearWeight = true,
+                clearDimensions = true,
+                clearVideoLink = true,
+                clearDigitalAssetUrl = true,
+                clearDigitalFileName = true,
+            )
+        assertEquals(true, req.clearSubCategoryId)
+        assertEquals(true, req.clearBrandId)
+    }
+
+    @Test
+    fun `ProductSearchRequest validates bounds and sort values`() {
+        assertFailsWith<ValidationException> {
+            ProductSearchRequest(limit = 0, name = "phone")
+        }
+        assertFailsWith<ValidationException> {
+            ProductSearchRequest(limit = 10, name = "phone", sortBy = "bogus")
+        }
+        assertFailsWith<ValidationException> {
+            ProductSearchRequest(limit = 10, name = "phone", minPrice = 10.0, maxPrice = 5.0)
+        }
+        assertFailsWith<ValidationException> {
+            ProductSearchRequest(limit = 10, name = "phone", minRating = 6.0)
+        }
+        val req =
+            ProductSearchRequest(
+                limit = 20,
+                name = "phone",
+                subCategoryId = "sub-1",
+                sortBy = "createdAt",
+                sortOrder = "asc",
+            )
+        assertEquals("sub-1", req.subCategoryId)
+    }
+
+    @Test
+    fun `ReviewRatingRequest validates title and image URLs`() {
+        val review =
+            ReviewRatingRequest(
+                productId = "prod-1",
+                reviewText = "Great",
+                rating = 5,
+                title = "Nice",
+                images = listOf("/uploads/review-images/a.png"),
+            )
+        assertEquals("Nice", review.title)
+        assertFailsWith<FieldValidationException> {
+            ReviewRatingRequest(productId = "prod-1", reviewText = "Great", rating = 5, images = listOf("javascript:alert(1)"))
+        }
+        assertFailsWith<FieldValidationException> {
+            ReviewRatingRequest(productId = "prod-1", reviewText = "Great", rating = 5, title = "x".repeat(201))
+        }
+    }
+
+    @Test
+    fun `ProductSubCategoryRequest validates optional image`() {
+        assertEquals(
+            "/uploads/category-images/a.png",
+            ProductSubCategoryRequest(categoryId = "cat-1", name = "Phones", image = "/uploads/category-images/a.png").image,
+        )
+        assertFailsWith<ValidationException> {
+            ProductSubCategoryRequest(categoryId = "cat-1", name = "Phones", image = "javascript:alert(1)")
+        }
+    }
+
+    @Test
+    fun `seo slug is deterministic and url safe`() {
+        assertEquals("smart-watch-prod-1", CatalogValidation.seoSlug("Smart Watch", "prod-1"))
+        assertEquals("item-x", CatalogValidation.seoSlug("!!!", "x"))
     }
 }

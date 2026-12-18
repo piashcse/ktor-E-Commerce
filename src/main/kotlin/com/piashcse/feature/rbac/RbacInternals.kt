@@ -83,6 +83,23 @@ internal fun superAdminCountTx(): Int {
         .size
 }
 
+/** Replaces a user's platform role assignments inside the caller's transaction. */
+internal fun replacePlatformRolesTx(
+    userId: String,
+    roleIds: Collection<String>,
+    assignedBy: String,
+) {
+    val userEntityId = userId.entityID(UserTable)
+    AuthUserRoleTable.deleteWhere { AuthUserRoleTable.userId eq userEntityId }
+    roleIds.distinct().forEach { roleId ->
+        AuthUserRoleTable.insert {
+            it[AuthUserRoleTable.userId] = userEntityId
+            it[AuthUserRoleTable.roleId] = roleId.entityID(AuthRoleTable)
+            it[AuthUserRoleTable.assignedBy] = assignedBy.entityID(UserTable)
+        }
+    }
+}
+
 /** Prevents privilege escalation: a non-super admin can only grant what they hold. */
 internal suspend fun ensureCanGrant(
     actorUserId: String,
@@ -102,6 +119,11 @@ internal suspend fun resolvePermissions(userId: String): Set<String> {
     return resolvePermissions(user)
 }
 
+/**
+ * Global/platform effective permissions. SHOP-scoped role permissions are
+ * intentionally excluded; they are resolved per explicit shop context through
+ * [resolveShopPermissions] and never unioned into the global principal.
+ */
 internal suspend fun resolvePermissions(user: UserDAO): Set<String> {
     val cacheKey = "authz:user:${user.id.value}:${user.authzVersion}"
     CacheService.cache.get<Set<String>>(cacheKey)?.let { return it }
@@ -112,42 +134,12 @@ internal suspend fun resolvePermissions(user: UserDAO): Set<String> {
                 AuthUserRoleTable.selectAll()
                     .where { AuthUserRoleTable.userId eq user.id }
                     .map { it[AuthUserRoleTable.roleId].value }
-            val memberIds =
-                ShopMemberTable.selectAll()
-                    .where { (ShopMemberTable.userId eq user.id) and (ShopMemberTable.status eq MembershipStatus.ACTIVE) }
-                    .map { it[ShopMemberTable.id].value }
-
-            val roleIds =
-                platformRoleIds +
-                    ShopMemberRoleTable.selectAll()
-                        .where { ShopMemberRoleTable.memberId inList memberIds.entityIDs(ShopMemberTable) }
-                        .map { it[ShopMemberRoleTable.roleId].value }
-
-            val permissionIds =
-                if (roleIds.isEmpty()) {
-                    emptyList()
-                } else {
-                    AuthRolePermissionTable.selectAll()
-                        .where { AuthRolePermissionTable.roleId inList roleIds.entityIDs(AuthRoleTable) }
-                        .map { it[AuthRolePermissionTable.permissionId].value }
-                }
-
-            val resolved =
-                if (permissionIds.isEmpty()) {
-                    emptySet()
-                } else {
-                    AuthPermissionTable.selectAll()
-                        .where { AuthPermissionTable.id inList permissionIds }
-                        .map { it[AuthPermissionTable.code] }
-                        .toSet()
-                }
-            // An active shop membership with no roles is still an assignment:
-            // deleting a role must not fall back to broad legacy defaults.
-            (platformRoleIds.isNotEmpty() || memberIds.isNotEmpty()) to resolved
+            val resolved = rolePermissionCodes(platformRoleIds)
+            platformRoleIds.isNotEmpty() to resolved
         }
 
-    // A user with no assignments keeps the legacy behavior, except platform
-    // admins: an ADMIN without a role must never inherit full access.
+    // A user with no platform assignments keeps the legacy behavior for customers
+    // and sellers; platform admins never inherit full access without a role.
     val result =
         when {
             hasAssignments -> codes
@@ -158,8 +150,73 @@ internal suspend fun resolvePermissions(user: UserDAO): Set<String> {
     return result
 }
 
-/** True when the actor holds every permission in [roleCode]; super admin always passes. */
+/** Active shop ids for a user. Versioned by authz_version for immediate invalidation. */
+internal suspend fun activeShopIds(
+    userId: String,
+    authzVersion: Int? = null,
+): Set<String> {
+    val version = authzVersion ?: query { UserDAO.findById(userId)?.authzVersion ?: 0 }
+    val cacheKey = "shopmemberships:$userId:$version"
+    CacheService.cache.get<Set<String>>(cacheKey)?.let { return it }
+    val shopIds =
+        query {
+            ShopMemberTable.selectAll()
+                .where {
+                    (ShopMemberTable.userId eq userId.entityID(UserTable)) and
+                        (ShopMemberTable.status eq MembershipStatus.ACTIVE)
+                }
+                .map { it[ShopMemberTable.shopId].value }
+                .toSet()
+        }
+    // Do not cache an empty membership set: a newly created shop/membership
+    // from another module should become visible immediately.
+    if (shopIds.isNotEmpty()) CacheService.cache.set(cacheKey, shopIds, 30)
+    return shopIds
+}
 
+/**
+ * Permissions granted to [userId] by active SHOP roles in one explicit shop.
+ * Never includes platform role permissions or other shops' roles.
+ */
+internal suspend fun resolveShopPermissions(
+    userId: String,
+    shopId: String,
+    authzVersion: Int? = null,
+): Set<String> {
+    val version = authzVersion ?: query { UserDAO.findById(userId)?.authzVersion ?: 0 }
+    val cacheKey = "shopperms:$userId:$shopId:$version"
+    CacheService.cache.get<Set<String>>(cacheKey)?.let { return it }
+    val codes =
+        query {
+            val memberIds =
+                ShopMemberTable.selectAll()
+                    .where {
+                        (ShopMemberTable.userId eq userId.entityID(UserTable)) and
+                            (ShopMemberTable.shopId eq shopId.entityID(com.piashcse.database.entities.ShopTable)) and
+                            (ShopMemberTable.status eq MembershipStatus.ACTIVE)
+                    }
+                    .map { it[ShopMemberTable.id].value }
+            if (memberIds.isEmpty()) {
+                emptySet()
+            } else {
+                val roleIds =
+                    ShopMemberRoleTable.selectAll()
+                        .where { ShopMemberRoleTable.memberId inList memberIds.entityIDs(ShopMemberTable) }
+                        .map { it[ShopMemberRoleTable.roleId].value }
+                rolePermissionCodes(roleIds)
+            }
+        }
+    CacheService.cache.set(cacheKey, codes, 30)
+    return codes
+}
+
+/** Clears cached membership/permission lookups after membership mutations. */
+internal suspend fun invalidateMembershipCaches(userId: String) {
+    runCatching { CacheService.cache.invalidatePattern("shopmemberships:$userId:.*") }
+    runCatching { CacheService.cache.invalidatePattern("shopperms:$userId:.*") }
+}
+
+/** True when the actor holds every permission in [roleCode]; super admin always passes. */
 internal fun rolePermissionCodes(roleIds: List<String>): Set<String> {
     if (roleIds.isEmpty()) return emptySet()
     val permissionIds =

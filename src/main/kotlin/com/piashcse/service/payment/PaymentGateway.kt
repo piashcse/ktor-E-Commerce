@@ -29,6 +29,12 @@ interface PaymentGateway {
 
     fun supports(paymentMethod: PaymentMethod): Boolean
 
+    /**
+     * Whether [providerReference] was issued by this processor and can safely be
+     * used for a provider-side refund. Manual/COD references are never owned.
+     */
+    fun ownsProviderReference(providerReference: String): Boolean = provider != PaymentProvider.MANUAL && providerReference.isNotBlank()
+
     suspend fun charge(
         orderId: String,
         amount: BigDecimal,
@@ -98,6 +104,7 @@ enum class GatewayEventType {
     PAYMENT_REQUIRES_ACTION,
     PAYMENT_PROCESSING,
     REFUND_UPDATED,
+    DISPUTE_UPDATED,
     UNKNOWN,
 }
 
@@ -105,6 +112,16 @@ data class GatewayRefundUpdate(
     val providerRefundId: String,
     val status: String,
     val amount: BigDecimal? = null,
+)
+
+data class GatewayDisputeUpdate(
+    val providerDisputeId: String,
+    val paymentReference: String?,
+    val status: String,
+    val amount: BigDecimal? = null,
+    val currency: String? = null,
+    val reason: String? = null,
+    val evidenceDueAt: java.time.LocalDateTime? = null,
 )
 
 data class GatewayWebhookEvent(
@@ -117,6 +134,7 @@ data class GatewayWebhookEvent(
     val scaStatus: ScaStatus? = null,
     val providerStatus: String? = null,
     val refund: GatewayRefundUpdate? = null,
+    val dispute: GatewayDisputeUpdate? = null,
     /** Provider metadata, used to route subscription renewal events. */
     val metadata: Map<String, String> = emptyMap(),
 )

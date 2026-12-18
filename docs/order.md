@@ -40,6 +40,31 @@ All Order endpoints require Bearer token authentication.
 
 ---
 
+## Pricing snapshots and line totals
+
+Orders are immutable pricing snapshots:
+
+- `order_item.total` is the pre-discount line gross (`quantity * price`). Inclusive tax is
+  inside this gross; exclusive tax is not. `order_item.discountAmount` is the allocated
+  coupon/promotion discount. Tax is computed on `total - discountAmount` (post-discount
+  taxable base) and stored in `order_item.taxAmount` with `taxRate`/`taxInclusive`/`taxClassId`.
+- Order totals: `subTotal - discountAmount + shippingCost + exclusiveTax = total`, where
+  `discountAmount` includes coupon/promotion plus wallet/gift-card instruments (the
+  coupon/promotion snapshot is also stored in `couponDiscountAmount` / `promotionDiscountAmount`),
+  and `taxAmount` includes item tax plus shipping tax (`shippingTaxAmount`).
+- Snapshot fields include `currency`, `fxRate`, `shippingMethod`, `shippingMethodId`,
+  `shippingMethodPrice` (observed USD base price), `couponId`, `couponCode`, `promotionId`,
+  `businessTaxId`, `taxExempt` and per-line tax/pricing fields.
+- Line-level tax/pricing totals are identical to the checkout preview/guest quote because all
+  paths share the same allocation engine (eligible-line coupons, per-shop promotions, exact
+  cent remainder allocation, inclusive/exclusive tax on post-discount amounts, shipping tax).
+
+Idempotent placement (`Idempotency-Key` / body `idempotencyKey`, max 60 chars) stores a payload
+fingerprint per order: concurrent/same-key retries replay the committed orders even after the
+cart is consumed, while reusing the key with a different payload returns `409 Conflict`.
+
+---
+
 ## Endpoint Details
 
 ### 1. Get Customer Orders

@@ -25,6 +25,11 @@ import io.ktor.server.routing.*
 import io.ktor.server.routing.openapi.describe
 import org.koin.ktor.ext.inject
 
+private const val MAX_PAYOUT_EXPORT_ROWS = 10_000
+
+private suspend fun io.ktor.server.application.ApplicationCall.optionalDecision(): PayoutDecisionRequest =
+    runCatching { receive<PayoutDecisionRequest>() }.getOrDefault(PayoutDecisionRequest())
+
 fun Route.payoutSellerRoutes() {
     val repo: PayoutRepository by inject()
     sellerAuth {
@@ -79,11 +84,17 @@ fun Route.payoutSellerRoutes() {
                     call.request.queryParameters["from"],
                     call.request.queryParameters["to"],
                     call.request.queryParameters["currency"],
-                ).rows
+                ).rows.take(MAX_PAYOUT_EXPORT_ROWS)
             call.respondCsv(
                 "statement.csv",
                 listOf("payout_id", "order_id", "sub_total", "commission", "payout", "currency", "status", "created_at"),
-                fetch = { _, offset -> if (offset == 0) rows else emptyList() },
+                fetch = { limit, offset ->
+                    when {
+                        offset >= rows.size -> emptyList()
+                        offset == 0 -> rows.take(limit)
+                        else -> emptyList()
+                    }
+                },
                 row = {
                     listOf(
                         it.payoutId,
@@ -100,7 +111,15 @@ fun Route.payoutSellerRoutes() {
         }.describe { summary = "Seller: export statement CSV" }
         post("request") {
             val body = call.receive<PayoutRequest>()
-            call.respondCreated(repo.requestPayout(call.currentUserId, body.amount, call.idempotencyKey(), body.currency))
+            call.respondCreated(
+                repo.requestPayout(
+                    call.currentUserId,
+                    body.amount,
+                    call.idempotencyKey(),
+                    body.currency,
+                    body.payoutMethod,
+                ),
+            )
         }.describe {
             summary = "Seller: request payout"
             description = "Requires VERIFIED KYC; supports Idempotency-Key"
@@ -123,13 +142,15 @@ private fun Route.adminPayoutRequestRoutes() {
         responses { ok<PayoutRequestDetailResponse>("Payout request and rows") }
     }
     post("requests/{id}/approve") {
-        call.respondOk(repo.approvePayoutRequest(call.requirePathParameter("id")))
+        call.respondOk(repo.approvePayoutRequest(call.requirePathParameter("id"), call.currentUserId))
     }.describe { summary = "Admin: approve a payout request" }
     post("requests/{id}/reject") {
+        val body = call.optionalDecision()
         call.respondOk(
             repo.rejectPayoutRequest(
                 call.requirePathParameter("id"),
-                call.receive<PayoutDecisionRequest>().reason,
+                body.reason,
+                call.currentUserId,
             ),
         )
     }.describe {
@@ -137,11 +158,20 @@ private fun Route.adminPayoutRequestRoutes() {
         requestBody { jsonBody<PayoutDecisionRequest>() }
     }
     post("requests/{id}/pay") {
-        call.respondOk(repo.payPayoutRequest(call.requirePathParameter("id")))
+        val body = call.optionalDecision()
+        call.respondOk(
+            repo.payPayoutRequest(
+                call.requirePathParameter("id"),
+                call.currentUserId,
+                body.payoutMethod,
+                body.transferReference,
+            ),
+        )
     }.describe { summary = "Admin: mark a payout request paid" }
     post("requests/bulk/approve") {
         val body = call.receive<BulkIdsRequest>()
-        val failed = body.ids.filter { runCatching { repo.approvePayoutRequest(it) }.isFailure }
+        val actorId = call.currentUserId
+        val failed = body.ids.filter { runCatching { repo.approvePayoutRequest(it, actorId) }.isFailure }
         call.respondOk(BulkResultResponse.of(body.ids.size, failed))
     }.describe {
         summary = "Admin: bulk approve payout requests"
@@ -149,7 +179,8 @@ private fun Route.adminPayoutRequestRoutes() {
     }
     post("requests/bulk/reject") {
         val body = call.receive<BulkIdsRequest>()
-        val failed = body.ids.filter { runCatching { repo.rejectPayoutRequest(it, body.reason) }.isFailure }
+        val actorId = call.currentUserId
+        val failed = body.ids.filter { runCatching { repo.rejectPayoutRequest(it, body.reason, actorId) }.isFailure }
         call.respondOk(BulkResultResponse.of(body.ids.size, failed))
     }.describe {
         summary = "Admin: bulk reject payout requests"
@@ -157,7 +188,8 @@ private fun Route.adminPayoutRequestRoutes() {
     }
     post("requests/bulk/pay") {
         val body = call.receive<BulkIdsRequest>()
-        val failed = body.ids.filter { runCatching { repo.payPayoutRequest(it) }.isFailure }
+        val actorId = call.currentUserId
+        val failed = body.ids.filter { runCatching { repo.payPayoutRequest(it, actorId) }.isFailure }
         call.respondOk(BulkResultResponse.of(body.ids.size, failed))
     }.describe {
         summary = "Admin: bulk mark payout requests paid"
@@ -187,13 +219,15 @@ fun Route.payoutAdminRoutes() {
         }
         adminPayoutRequestRoutes()
         post("{id}/approve") {
-            call.respondOk(repo.approvePayout(call.requirePathParameter("id")))
+            call.respondOk(repo.approvePayout(call.requirePathParameter("id"), call.currentUserId))
         }.describe { summary = "Admin: approve payout row" }
         post("{id}/reject") {
+            val body = call.optionalDecision()
             call.respondOk(
                 repo.rejectPayout(
                     call.requirePathParameter("id"),
-                    call.receive<PayoutDecisionRequest>().reason,
+                    body.reason,
+                    call.currentUserId,
                 ),
             )
         }.describe {
@@ -224,14 +258,19 @@ fun Route.payoutAdminRoutes() {
                     "created_at",
                 ),
                 fetch = { limit, offset ->
-                    repo.allPayouts(
-                        limit,
-                        offset,
-                        call.request.queryParameters["status"]?.parseEnum<PayoutStatus>("payout status"),
-                        call.request.queryParameters["seller"],
-                        call.queryLocalDate("from"),
-                        call.queryLocalDate("to"),
-                    ).data
+                    if (offset >= MAX_PAYOUT_EXPORT_ROWS) {
+                        emptyList()
+                    } else {
+                        val boundedLimit = minOf(limit, MAX_PAYOUT_EXPORT_ROWS - offset)
+                        repo.allPayouts(
+                            boundedLimit,
+                            offset,
+                            call.request.queryParameters["status"]?.parseEnum<PayoutStatus>("payout status"),
+                            call.request.queryParameters["seller"],
+                            call.queryLocalDate("from"),
+                            call.queryLocalDate("to"),
+                        ).data
+                    }
                 },
                 row = {
                     listOf(

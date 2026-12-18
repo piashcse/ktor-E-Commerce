@@ -4,7 +4,8 @@ import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.response.*
 import io.ktor.util.*
-import org.slf4j.MDC
+import kotlinx.coroutines.slf4j.MDCContext
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 val X_REQUEST_ID = AttributeKey<String>("X-Request-ID")
@@ -21,21 +22,16 @@ fun Application.installRequestTracing() {
             }
         val requestId = existingId ?: UUID.randomUUID().toString()
         call.attributes.put(X_REQUEST_ID, requestId)
-        MDC.put("requestId", requestId)
+        // MDCContext travels with the coroutine instead of a thread-local put/remove,
+        // so log lines stay correlated when handlers hop dispatchers.
+        withContext(MDCContext(mapOf("requestId" to requestId))) {
+            proceed()
+        }
     }
 
     intercept(ApplicationCallPipeline.Monitoring) {
         val requestId = call.attributes[X_REQUEST_ID]
         call.response.header(HttpHeaders.XRequestId, requestId)
-    }
-
-    intercept(ApplicationCallPipeline.Call) {
-        try {
-            proceed()
-        } finally {
-            // Remove only after routing/response processing so CallLogging can see it.
-            MDC.remove("requestId")
-        }
     }
 }
 

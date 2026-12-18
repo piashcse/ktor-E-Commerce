@@ -2,18 +2,18 @@ package com.piashcse.utils.extension
 
 import com.piashcse.constants.MembershipStatus
 import com.piashcse.constants.Message
+import com.piashcse.constants.Permission
 import com.piashcse.constants.UserType
 import com.piashcse.database.entities.SellerDAO
 import com.piashcse.database.entities.SellerTable
 import com.piashcse.database.entities.ShopMemberTable
+import com.piashcse.database.entities.ShopTable
 import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.base.BaseEntity
 import com.piashcse.utils.validator.ForbiddenException
 import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
-import org.jetbrains.exposed.v1.core.inSubQuery
-import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.select
 
 /**
@@ -36,17 +36,36 @@ fun <T : BaseEntity> T.verifyOwnership(
  * for an accepted invitation, resolve the inviting shop's seller record so the
  * existing seller-scoped repositories work for members too.
  */
-fun findSellerByUserId(userId: String): SellerDAO? =
-    SellerDAO.find {
-        (SellerTable.userId eq userId) or
-            (
-                SellerTable.shopId inSubQuery
-                    ShopMemberTable.select(ShopMemberTable.shopId).where {
-                        (ShopMemberTable.userId eq userId.entityID(UserTable)) and
-                            (ShopMemberTable.status eq MembershipStatus.ACTIVE)
-                    }
-            )
+fun findSellerByUserId(userId: String): SellerDAO? {
+    // The account's own seller row (including pre-shop onboarding rows) wins.
+    SellerDAO.find { SellerTable.userId eq userId }.firstOrNull()?.let { return it }
+    val activeShopIds =
+        ShopMemberTable.select(ShopMemberTable.shopId)
+            .where {
+                (ShopMemberTable.userId eq userId.entityID(UserTable)) and
+                    (ShopMemberTable.status eq MembershipStatus.ACTIVE)
+            }
+            .map { it[ShopMemberTable.shopId].value }
+            .distinct()
+    // Ambiguous multi-shop staff must fail closed rather than guess a shop.
+    if (activeShopIds.size != 1) return null
+    return SellerDAO.find {
+        SellerTable.shopId eq activeShopIds.single().entityID(ShopTable)
     }.firstOrNull()
+}
+
+/** Shop-scoped permission check for service-level guards (explicit shop context). */
+suspend fun requireShopPermission(
+    userId: String,
+    shopId: String,
+    permission: Permission,
+) {
+    val permissions =
+        com.piashcse.feature.rbac.resolveShopPermissions(userId, shopId)
+    if (permission.code !in permissions && permission.name !in permissions) {
+        throw ForbiddenException("Permission Denied: missing ${permission.code}")
+    }
+}
 
 /** Finds the seller record for a given user ID or throws ForbiddenException. */
 fun requireSellerByUserId(userId: String): SellerDAO =

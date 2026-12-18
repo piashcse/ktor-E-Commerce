@@ -232,6 +232,12 @@ curl -X 'DELETE' \
 
 ---
 
+## Brand behavior notes
+
+- Brand names are unique case-insensitively on create and rename.
+- Brand logo must be a valid image URL/path; responses include a deterministic `slug`.
+- Delete is blocked with `409 Conflict` while non-deleted products still reference the brand; soft-deleted products do not block deletion.
+
 ## Error Handling
 
 This API follows industry-standard error handling patterns (Stripe, GitHub, OpenAI):

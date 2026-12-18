@@ -55,7 +55,11 @@ funnel stage.
 
 Ingestion is skipped when `consent` is `false` or the request is identified as bot/crawler traffic
 (common bot user agents). Rejected events return `{ "accepted": 0, "rejected": N }` so storefronts
-can treat this as a successful no-op.
+can treat this as a successful no-op. Batches are capped at 50 events and 100 KB aggregate metadata.
+Each event is validated independently: `sessionId` 1..100 chars, `value` between `0` and
+`1,000,000,000`, 3-letter ISO currency, `occurredAt` parseable and within the last year / 5 minutes
+of clock skew, and product/order references must exist. Invalid events increment `rejected` without
+failing the rest of the batch.
 
 ### 2. Funnel
 
@@ -79,7 +83,9 @@ can treat this as a successful no-op.
 }
 ```
 
-`purchase` counts paid, non-canceled orders in the range.
+Each stage is ordered (session sets are intersected with the prior stage); `purchase` counts paid,
+non-canceled orders in the range whose `attributionSessionId` also reached `checkout_start` in the
+range, so funnel conversion can never exceed 100%.
 
 ### 3. Attribution
 
@@ -107,7 +113,8 @@ can treat this as a successful no-op.
 }
 ```
 
-Revenue is normalized to USD via the order FX rate.
+`revenue` is the nominal sum of order totals (orders may span currencies); `revenueUsd` and
+`totalRevenueUsd` are normalized to USD via each order's stored FX rate.
 
 ### 4. Product conversion
 
@@ -116,10 +123,13 @@ Revenue is normalized to USD via the order FX rate.
   <span class="endpoint-path">/api/v1/admin/analytics/products?startDate=...&endDate=...&limit=20</span>
 </div>
 
-- `addToCart` — distinct `ADD_TO_CART` events
+- `views` — distinct sessions with `PRODUCT_VIEW`
+- `addToCart` — distinct sessions with `ADD_TO_CART`
 - `purchases` — units in paid orders
-- `conversionRate` — purchases / views
-- `revenue` — paid-order item revenue (USD)
+- `conversionRate` — distinct purchasing sessions (by order attribution session, falling back to
+  order id) / `views`, capped at 100%
+- `revenue` — net paid-order item revenue in USD: `(total − line discount − refunded amount)` using
+  the order's stored FX rate (fully refunded orders excluded).
 
 ## Checkout attribution
 

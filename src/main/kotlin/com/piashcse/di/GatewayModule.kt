@@ -18,36 +18,43 @@ import org.koin.dsl.module
 val gatewayModule =
     module {
         single<CarrierGateway> {
-            if (DotEnvConfig.shippingProvider == "shippo") {
-                require(DotEnvConfig.shippoApiToken.isNotBlank()) {
-                    "SHIPPO_API_TOKEN must be set when SHIPPING_PROVIDER=shippo"
+            when (DotEnvConfig.shippingProvider) {
+                "manual" -> ManualCarrierGateway()
+                "shippo" -> {
+                    require(DotEnvConfig.shippoApiToken.isNotBlank()) {
+                        "SHIPPO_API_TOKEN must be set when SHIPPING_PROVIDER=shippo"
+                    }
+                    require(DotEnvConfig.carrierWebhookSecret.isNotBlank()) {
+                        "CARRIER_WEBHOOK_SECRET must be set when SHIPPING_PROVIDER=shippo"
+                    }
+                    ShippoCarrierGateway(
+                        apiToken = DotEnvConfig.shippoApiToken,
+                        webhookSecret = DotEnvConfig.carrierWebhookSecret,
+                        baseUrl = DotEnvConfig.shippoBaseUrl,
+                    )
                 }
-                ShippoCarrierGateway(
-                    apiToken = DotEnvConfig.shippoApiToken,
-                    webhookSecret = DotEnvConfig.carrierWebhookSecret,
-                    baseUrl = DotEnvConfig.shippoBaseUrl,
-                )
-            } else {
-                ManualCarrierGateway()
+                else -> error("Unsupported SHIPPING_PROVIDER '${DotEnvConfig.shippingProvider}'")
             }
         }
         single { ShipmentService(get()) }
         single<PaymentGateway> {
-            if (DotEnvConfig.paymentProvider == "stripe") {
-                require(DotEnvConfig.stripeSecretKey.isNotBlank()) {
-                    "STRIPE_SECRET_KEY must be set when PAYMENT_PROVIDER=stripe"
+            when (DotEnvConfig.paymentProvider) {
+                "manual" -> ManualPaymentGateway()
+                "stripe" -> {
+                    require(DotEnvConfig.stripeSecretKey.isNotBlank()) {
+                        "STRIPE_SECRET_KEY must be set when PAYMENT_PROVIDER=stripe"
+                    }
+                    require(DotEnvConfig.stripeWebhookSecret.isNotBlank()) {
+                        "STRIPE_WEBHOOK_SECRET must be set when PAYMENT_PROVIDER=stripe"
+                    }
+                    StripePaymentGateway(
+                        secretKey = DotEnvConfig.stripeSecretKey,
+                        webhookSecret = DotEnvConfig.stripeWebhookSecret,
+                        baseUrl = DotEnvConfig.stripeBaseUrl,
+                        webhookToleranceSeconds = DotEnvConfig.stripeWebhookToleranceSeconds,
+                    )
                 }
-                require(DotEnvConfig.stripeWebhookSecret.isNotBlank()) {
-                    "STRIPE_WEBHOOK_SECRET must be set when PAYMENT_PROVIDER=stripe"
-                }
-                StripePaymentGateway(
-                    secretKey = DotEnvConfig.stripeSecretKey,
-                    webhookSecret = DotEnvConfig.stripeWebhookSecret,
-                    baseUrl = DotEnvConfig.stripeBaseUrl,
-                    webhookToleranceSeconds = DotEnvConfig.stripeWebhookToleranceSeconds,
-                )
-            } else {
-                ManualPaymentGateway()
+                else -> error("Unsupported PAYMENT_PROVIDER '${DotEnvConfig.paymentProvider}'")
             }
         }
         single<PaymentRepository> { PaymentRepositoryImpl(get(), get(), get(), get(), get(), get()) }

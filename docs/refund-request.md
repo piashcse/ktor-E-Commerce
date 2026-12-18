@@ -26,6 +26,42 @@ All Refund Request endpoints require Bearer token authentication.
 
 ---
 
+## Refund and provider semantics
+
+- **State machine**: `PENDING -> APPROVED | REJECTED`, `APPROVED -> SHIPPED | REFUNDED | REJECTED`,
+  `SHIPPED -> REFUNDED`; `REJECTED`/`REFUNDED` are terminal. Only an admin can move money by
+  transitioning to `REFUNDED`; sellers can approve/ship/reject.
+- **Amounts**: `refundAmount`, `refundShippingAmount` and `refundTaxAmount` are capped against the
+  item's net paid amount and the order's shipping/tax. Shipping refunds are reserved across all
+  live statuses (`PENDING`, `APPROVED`, `SHIPPED`) as well as `REFUNDED`, and concurrent updates
+  serialize on the order row, so two open requests cannot over-reserve shipping.
+- **ORIGINAL refunds (`refundMethod=ORIGINAL`)**:
+  - Orders with a completed online payment (`STRIPE`, etc.) require a provider-side refund through
+    the matching gateway and provider-owned reference. `providerRefundStatus` is one of the
+    canonical states `processing`, `pending`, `succeeded`, `failed` (plus
+    `amount_mismatch`/`currency_mismatch` when reconciliation detects a mismatch).
+  - The attempt is recorded (`processing`) before the gateway call and the returned
+    `providerRefundId`/status are persisted immediately. A failed provider result stores `failed`
+    and the local request stays open; an admin retry reissues with a new idempotency key. A pending
+    provider result keeps the local request open until the signed provider webhook confirms
+    `succeeded`.
+  - The refund is **never** marked locally `REFUNDED` without confirmed provider success. If an
+    online payment exists but the configured gateway/provider reference cannot process the refund,
+    the request fails validation instead of falling back to a local refund.
+  - Manual/COD/bank-transfer payments have no provider step and may be settled locally/out-of-band.
+- **BANK_TRANSFER refunds** skip the provider call and are recorded locally.
+- **Refund webhooks**: `refund.updated`/`charge.refunded` deliveries look up the local request by
+  `providerRefundId` (or bind an in-flight `processing` attempt) and apply `succeeded`/`failed`/
+  `pending` states idempotently. If the provider refund id is not visible locally yet the webhook
+  stays `RECEIVED` and returns a retryable `500`; the provider should retry rather than the event
+  being dropped. Amount/currency mismatches are recorded for review (`amount_mismatch`/
+  `currency_mismatch`) and never close the refund as `REFUNDED`.
+- **Seller payouts**: a completed refund reverses the payout row/debt using the per-line commission
+  snapshot; fully refunded rows are zeroed, detached from payout requests and marked `REFUNDED` so
+  settlement cannot resurrect them.
+
+---
+
 ## Endpoint Details
 
 ### 1. Refund evidence
@@ -494,8 +530,8 @@ curl -X 'GET' \
 #### Response
 
 ```csv
-id,status,amount,currency,createdAt
-example-id,PAID,250.00,USD,2024-05-06T12:00:00
+id,order_number,customer_email,product,status,refund_amount,decision_reason,created_at
+example-id,ORD-20240506-0001-A1B2C3D4,jane@example.com,Wireless Headphones,APPROVED,250.00,Policy violation,2024-05-06T12:00:00Z
 ```
 
 ---

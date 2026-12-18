@@ -10,7 +10,9 @@ BOPIS pickup, POS sessions and public store discovery.
 </div>
 
 - With coordinates, results include `distanceKm` (Haversine) and are sorted nearest-first.
-- `radiusKm` filters stores with a known distance.
+- `lat` and `lng` must be supplied together and within valid ranges (`-90..90`, `-180..180`).
+- `radiusKm` must be non-negative and filters to stores with a known distance within the radius;
+  stores with unknown coordinates are excluded when a radius is supplied.
 - `limit` is clamped to `1..100`.
 
 ```json
@@ -115,10 +117,17 @@ Completion sets `pickupStatus = PICKED_UP`, the order status to `RECEIVED`, and 
 - Items may include `variantId`; variant prices and warehouse stock are used.
 - Creates a completed order with `fulfillmentType = POS`, `shippingMethod = POS` and zero shipping.
 - Tax is calculated from the POS warehouse country and the normal tax rules.
-- `idempotencyKey` can be supplied to make retries safe.
-- Stock is decremented at the selected POS warehouse.
-- `posSessionId` links the sale to an open cash-drawer session; `COD` is treated as cash and other
-  methods as card for drawer reconciliation.
+- `idempotencyKey` can be supplied to make retries safe (database-scoped per shop, covering guest
+  and customer sales and concurrent retries).
+- Stock is decremented at the selected active POS warehouse; the quantity update and immutable
+  inventory movement ledger write happen in the same transaction, and catalog cache is invalidated
+  after the sale.
+- `posSessionId` links the sale to an open cash-drawer session; when omitted, the shop's currently
+  open session is linked automatically if one exists. An explicit warehouse must match the open
+  session's warehouse. `COD` is treated as cash and other methods as card for drawer reconciliation.
+- `idempotencyKey` is unique per shop at the database level for POS orders (partial unique index on
+  `"order"(shop_id, idempotency_key) WHERE fulfillment_type = 'POS'`). Concurrent guest/customer
+  retries with the same key replay the original sale; an unresolvable collision returns `409`.
 - Decrements stock, increments sales counters, records a completed manual payment, grants digital
   entitlements, awards loyalty points and emits the normal payment-completed event (seller payouts,
   commission and notifications).
@@ -164,6 +173,18 @@ Close:
 - Sessions remain available for POS history/export.
 - Receipts and session reports are returned as printable HTML (`text/html`) and only for the
   seller's own shop.
+- Concurrent open attempts collide on the one-open-session partial unique index and return `409`.
+
+## POS limitations
+
+- POS payment methods are limited to `COD` (cash drawer) and `BANK_TRANSFER`; `CREDIT_CARD` and
+  `PAYPAL` are rejected because no in-store card/PayPal terminal integration is configured.
+- Drawer sessions are single-open per shop and tied to at most one POS-enabled warehouse.
+- POS sales create completed orders with zero shipping; POS returns/refunds must go through the
+  regular refund/RMA workflow. Manual returns at the counter are not a separate POS flow.
+- POS tax uses the POS warehouse country (or `US` fallback) with no region; region-specific tax
+  rules are not resolved for in-store sales.
+- Receipts and session reports are printable HTML only (no PDF/localization).
 ## Endpoint Details
 
 ### 3. Seller: list pickup orders

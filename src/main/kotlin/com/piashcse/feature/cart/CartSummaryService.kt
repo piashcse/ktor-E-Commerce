@@ -62,7 +62,8 @@ class CartSummaryService(
             val cheapestMethod =
                 ShippingMethodDAO.all()
                     .filter { method ->
-                        method.shopId == null || method.shopId?.value in cartShopIds
+                        method.isAvailable() &&
+                            (method.shopId == null || method.shopId?.value in cartShopIds)
                     }
                     .minByOrNull { it.price }
             val freeShipping = StorefrontSettings.freeShippingReached(subtotal)
@@ -72,7 +73,26 @@ class CartSummaryService(
                 } else {
                     Money.scale2(cheapestMethod.price.multiply(BigDecimal(physicalShops)))
                 }
-            val total = Money.scale2(subtotal.add(taxTotalsNormalized.exclusiveTax).add(shippingUsd))
+            val shippingTaxQuote =
+                taxService.resolve(
+                    country = address?.country.orEmpty(),
+                    region = address?.state,
+                    categoryId = null,
+                    taxClassId = null,
+                    userId = userId,
+                )
+            val shippingTaxAmounts = taxService.apply(shippingUsd, shippingTaxQuote)
+            val shippingTax = Money.scale2(shippingTaxAmounts.tax)
+            val shippingExclusiveTax =
+                if (shippingTaxQuote.inclusive) {
+                    BigDecimal.ZERO.setScale(2)
+                } else {
+                    shippingTax
+                }
+            val total =
+                Money.scale2(
+                    subtotal.add(taxTotalsNormalized.exclusiveTax).add(shippingUsd).add(shippingExclusiveTax),
+                )
 
             val shopSummaries =
                 catalog.items
@@ -94,7 +114,7 @@ class CartSummaryService(
             CartSummaryResponse(
                 items = catalog.items,
                 subtotal = subtotal.toPlainString(),
-                estimatedTax = taxTotalsNormalized.tax.toPlainString(),
+                estimatedTax = Money.scale2(taxTotalsNormalized.tax.add(shippingTax)).toPlainString(),
                 itemCount = catalog.cartItems.sumOf { it.quantity },
                 total = total.toPlainString(),
                 estimatedShipping = shippingUsd.toPlainString(),
@@ -112,11 +132,13 @@ class CartSummaryService(
     )
 
     private fun loadCartCatalog(userId: String): CartCatalog {
-        val cartItems = CartItemDAO.find { CartItemTable.userId eq userId }.toList()
+        val rawCartItems = CartItemDAO.find { CartItemTable.userId eq userId }.toList()
         val products =
             ProductDAO.find {
-                ProductTable.id inList cartItems.map { it.productId.value }.distinct()
-            }.associateBy { it.id.value }
+                ProductTable.id inList rawCartItems.map { it.productId.value }.distinct()
+            }.filter { it.deletedAt == null }.associateBy { it.id.value }
+        // Soft-deleted products stay hidden from items, subtotals, counts and shops.
+        val cartItems = rawCartItems.filter { it.productId.value in products }
         val productEntityIds = products.keys.map { it.entityID(ProductTable) }
         val imagesMap =
             if (products.isNotEmpty()) {

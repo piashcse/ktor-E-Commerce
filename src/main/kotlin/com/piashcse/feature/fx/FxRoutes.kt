@@ -34,6 +34,12 @@ fun Route.fxAdminRoutes() {
     get {
         call.respondOk(fxService.listRates())
     }.describe { summary = "List FX rates" }
+    get("history") {
+        call.respondOk(fxService.history(call.request.queryParameters["targetCurrency"]))
+    }.describe {
+        summary = "List FX rate history"
+        description = "Append-only history of published rates, optionally filtered by targetCurrency"
+    }
     adminWriteRateLimit {
         put("{targetCurrency}") {
             val target = call.requirePathParameter("targetCurrency")

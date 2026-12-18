@@ -28,32 +28,59 @@ interface NotificationPreferenceRepository {
     ): NotificationPreferenceResponse
 }
 
+/**
+ * Preferences live in the dedicated `notification_preference` table. Event
+ * types/channels are case-normalized to uppercase; the global default uses the
+ * reserved `DEFAULT` event type. Legacy `notification` rows written by older
+ * releases (`type = NOTIFICATION_PREFS`) remain readable as a fallback.
+ */
 class NotificationPreferenceRepositoryImpl : NotificationPreferenceRepository {
     override suspend fun override(
         userId: String,
         eventType: String,
     ): String? =
         query {
-            NotificationPreferenceDAO.find {
-                (NotificationPreferenceTable.userId eq userId.entityID(UserTable)) and
-                    (NotificationPreferenceTable.eventType eq eventType)
-            }.firstOrNull()?.channel
+            val normalized = NotificationChannels.normalizeEventType(eventType)
+            val user = userId.entityID(UserTable)
+            NotificationPreferenceDAO.find { NotificationPreferenceTable.userId eq user }
+                .toList()
+                .firstOrNull { it.eventType.equals(normalized, ignoreCase = true) }
+                ?.let { NotificationChannels.tryNormalizeChannel(it.channel) }
         }
 
     override suspend fun defaultChannel(userId: String): String? =
         query {
+            val user = userId.entityID(UserTable)
+            val dedicated =
+                NotificationPreferenceDAO.find { NotificationPreferenceTable.userId eq user }
+                    .toList()
+                    .firstOrNull {
+                        NotificationChannels.tryNormalizeChannel(it.channel) != null &&
+                            it.eventType.equals(NotificationChannels.DEFAULT_PREFERENCE_EVENT, ignoreCase = true)
+                    }
+                    ?.let { NotificationChannels.tryNormalizeChannel(it.channel) }
+            if (dedicated != null) return@query dedicated
+            // Backward compatibility for rows created before the dedicated table
+            // was used for the global default; never used for new writes.
             NotificationDAO.find {
-                (NotificationTable.userId eq userId.entityID(UserTable)) and
-                    (NotificationTable.type eq "NOTIFICATION_PREFS")
-            }.orderBy(NotificationTable.createdAt to SortOrder.DESC).firstOrNull()?.channel
+                (NotificationTable.userId eq user) and (NotificationTable.type eq "NOTIFICATION_PREFS")
+            }.orderBy(NotificationTable.createdAt to SortOrder.DESC)
+                .firstOrNull()
+                ?.let { NotificationChannels.tryNormalizeChannel(it.channel) }
         }
 
     override suspend fun listOverrides(userId: String): List<NotificationPreferenceResponse> =
         query {
-            NotificationPreferenceDAO.find {
-                NotificationPreferenceTable.userId eq userId.entityID(UserTable)
-            }.orderBy(NotificationPreferenceTable.eventType to SortOrder.ASC)
-                .map { NotificationPreferenceResponse(it.eventType, it.channel) }
+            val user = userId.entityID(UserTable)
+            NotificationPreferenceDAO.find { NotificationPreferenceTable.userId eq user }
+                .toList()
+                .filter { !it.eventType.equals(NotificationChannels.DEFAULT_PREFERENCE_EVENT, ignoreCase = true) }
+                .mapNotNull { row ->
+                    val channel = NotificationChannels.tryNormalizeChannel(row.channel) ?: return@mapNotNull null
+                    NotificationPreferenceResponse(NotificationChannels.normalizeEventType(row.eventType), channel)
+                }
+                .distinctBy { it.eventType }
+                .sortedBy { it.eventType }
         }
 
     override suspend fun upsert(
@@ -62,20 +89,22 @@ class NotificationPreferenceRepositoryImpl : NotificationPreferenceRepository {
         channel: String,
     ): NotificationPreferenceResponse =
         query {
-            val id = userId.entityID(UserTable)
+            val user = userId.entityID(UserTable)
+            val normalizedEvent = NotificationChannels.normalizeEventType(eventType)
+            val normalizedChannel = NotificationChannels.normalizeChannel(channel)
             val existing =
-                NotificationPreferenceDAO.find {
-                    (NotificationPreferenceTable.userId eq id) and
-                        (NotificationPreferenceTable.eventType eq eventType)
-                }.firstOrNull()
+                NotificationPreferenceDAO.find { NotificationPreferenceTable.userId eq user }
+                    .toList()
+                    .firstOrNull { it.eventType.equals(normalizedEvent, ignoreCase = true) }
             if (existing != null) {
-                existing.channel = channel
-                NotificationPreferenceResponse(existing.eventType, existing.channel)
+                existing.eventType = normalizedEvent
+                existing.channel = normalizedChannel
+                NotificationPreferenceResponse(normalizedEvent, normalizedChannel)
             } else {
                 NotificationPreferenceDAO.new {
-                    this.userId = id
-                    this.eventType = eventType
-                    this.channel = channel
+                    this.userId = user
+                    this.eventType = normalizedEvent
+                    this.channel = normalizedChannel
                 }.let { NotificationPreferenceResponse(it.eventType, it.channel) }
             }
         }

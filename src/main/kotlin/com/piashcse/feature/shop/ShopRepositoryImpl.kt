@@ -11,11 +11,14 @@ import com.piashcse.database.entities.ShopCategoryTable
 import com.piashcse.database.entities.ShopDAO
 import com.piashcse.database.entities.ShopMemberDAO
 import com.piashcse.database.entities.ShopMemberRoleTable
+import com.piashcse.database.entities.ShopMemberTable
 import com.piashcse.database.entities.ShopTable
 import com.piashcse.database.entities.UserDAO
 import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.base.currentUtc
-import com.piashcse.event.EventBus
+import com.piashcse.event.AdminAudit
+import com.piashcse.event.OutboxAggregate
+import com.piashcse.event.OutboxPublisher
 import com.piashcse.event.ShopStatusChangedEvent
 import com.piashcse.mapper.toShopResponse
 import com.piashcse.model.request.ShopRequest
@@ -28,15 +31,18 @@ import com.piashcse.utils.validator.ConflictException
 import com.piashcse.utils.validator.ForbiddenException
 import com.piashcse.utils.validator.NotFoundException
 import com.piashcse.utils.validator.ValidationException
-import org.jetbrains.exposed.v1.core.Column
+import org.jetbrains.exposed.v1.core.Expression
 import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.like
 import org.jetbrains.exposed.v1.core.lowerCase
+import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.Query
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.insert
+import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 
 class ShopRepositoryImpl : ShopRepository {
@@ -59,6 +65,14 @@ class ShopRepositoryImpl : ShopRepository {
                     }.firstOrNull()
 
                 if (existingShop != null) {
+                    throw ConflictException(Message.Shops.ALREADY_EXISTS)
+                }
+                val activeMembership =
+                    ShopMemberDAO.find {
+                        (ShopMemberTable.userId eq userId.entityID(UserTable)) and
+                            (ShopMemberTable.status eq MembershipStatus.ACTIVE)
+                    }.firstOrNull()
+                if (activeMembership != null) {
                     throw ConflictException(Message.Shops.ALREADY_EXISTS)
                 }
 
@@ -101,7 +115,11 @@ class ShopRepositoryImpl : ShopRepository {
 
                 shop.toShopResponse(includeInternal = true)
             }.also { response ->
-                EventBus.publish(ShopStatusChangedEvent(response.id, userId, ShopStatus.PENDING.name))
+                OutboxPublisher.enqueue(
+                    OutboxAggregate.SHOP,
+                    response.id,
+                    ShopStatusChangedEvent(response.id, userId, ShopStatus.PENDING.name),
+                )
             }
         return response
     }
@@ -116,7 +134,9 @@ class ShopRepositoryImpl : ShopRepository {
                 ShopDAO.findById(shopId)
                     ?: shopId.throwNotFound("Shop")
 
-            shop.verifyOwnership(userId, "shop") { it.userId.value }
+            val canManage =
+                shop.userId.value == userId || sellerOwnsShop(findSellerByUserId(userId), shopId)
+            if (!canManage) throw ForbiddenException(Message.Errors.notOwner("shop"))
 
             shop.apply {
                 name = shopRequest.name ?: name
@@ -144,14 +164,33 @@ class ShopRepositoryImpl : ShopRepository {
         userId: String,
         limit: Int,
         offset: Int,
-    ) = shopPaginatedQuery(limit, offset, includeInternal = true) { andWhere { ShopTable.userId eq userId } }
+    ) = shopPaginatedQuery(limit, offset, includeInternal = true) {
+        // Active shop staff see the inviting shop as well as any shop they own.
+        val sellerShopId = findSellerByUserId(userId)?.shopId?.value
+        val memberShopIds =
+            ShopMemberTable.select(ShopMemberTable.shopId)
+                .where {
+                    (ShopMemberTable.userId eq userId.entityID(UserTable)) and
+                        (ShopMemberTable.status eq MembershipStatus.ACTIVE)
+                }.map { it[ShopMemberTable.shopId].value }.toSet() +
+                listOfNotNull(sellerShopId)
+        andWhere {
+            if (memberShopIds.isEmpty()) {
+                ShopTable.userId eq userId
+            } else {
+                (ShopTable.userId eq userId) or
+                    (ShopTable.id inList memberShopIds.map { it.entityID(ShopTable) })
+            }
+        }
+    }
 
     override suspend fun getShops(
         status: String?,
         category: String?,
         limit: Int,
         offset: Int,
-    ) = shopPaginatedQuery(limit, offset, ShopTable.createdAt to SortOrder.DESC) {
+        search: String?,
+    ) = shopPaginatedQuery(limit, offset, listOf(ShopTable.createdAt to SortOrder.DESC)) {
         // Public discovery only exposes approved shops. Admin status listings use
         // getShopsByStatus instead.
         andWhere { ShopTable.status eq ShopStatus.APPROVED }
@@ -167,6 +206,13 @@ class ShopRepositoryImpl : ShopRepository {
             }
         }
         category?.let { andWhere { ShopTable.categoryId eq it.entityID(ShopCategoryTable) } }
+        search?.takeIf { it.isNotBlank() }?.let { term ->
+            val pattern = "%${term.trim().lowercase().escapeLike()}%"
+            andWhere {
+                (ShopTable.name.lowerCase() like pattern) or
+                    (ShopTable.description.lowerCase() like pattern)
+            }
+        }
     }
 
     override suspend fun getShopsByCategory(
@@ -174,14 +220,24 @@ class ShopRepositoryImpl : ShopRepository {
         limit: Int,
         offset: Int,
     ) = shopPaginatedQuery(limit, offset) {
-        andWhere { ShopTable.categoryId eq categoryId }
+        andWhere { ShopTable.categoryId eq categoryId.entityID(ShopCategoryTable) }
         andWhere { ShopTable.status eq ShopStatus.APPROVED }
     }
 
     override suspend fun getFeaturedShops(
         limit: Int,
         offset: Int,
-    ) = shopPaginatedQuery(limit, offset, ShopTable.rating to SortOrder.DESC) {
+    ) = shopPaginatedQuery(
+        limit,
+        offset,
+        listOf(
+            ShopTable.rating to SortOrder.DESC,
+            ShopTable.totalReviews to SortOrder.DESC,
+            ShopTable.createdAt to SortOrder.DESC,
+        ),
+    ) {
+        // No manual shop feature flag: "featured" means approved shops ranked by
+        // reputation (rating, then review volume).
         andWhere { ShopTable.status eq ShopStatus.APPROVED }
     }
 
@@ -201,7 +257,7 @@ class ShopRepositoryImpl : ShopRepository {
             val shops = ShopTable.selectAll()
             status?.let { shops.andWhere { ShopTable.status eq it } }
             search?.takeIf { it.isNotBlank() }?.let { term ->
-                val pattern = "%${term.trim().lowercase()}%"
+                val pattern = "%${term.trim().lowercase().escapeLike()}%"
                 shops.andWhere { ShopTable.name.lowerCase() like pattern }
             }
             val (total, rows) =
@@ -226,17 +282,17 @@ class ShopRepositoryImpl : ShopRepository {
     private suspend fun shopPaginatedQuery(
         limit: Int,
         offset: Int,
-        orderBy: Pair<Column<*>, SortOrder>? = null,
+        orderBy: List<Pair<Expression<*>, SortOrder>> = emptyList(),
         includeInternal: Boolean = false,
         filter: Query.() -> Unit,
     ): PaginatedResponse<ShopResponse> =
         query {
             val q = ShopTable.selectAll()
             q.filter()
-            q.also { orderBy?.let { (col, dir) -> q.orderBy(col to dir) } }
-                .toPaginatedResponse(limit, offset) {
-                    ShopDAO.wrapRow(it).toShopResponse(includeInternal = includeInternal)
-                }
+            orderBy.forEach { (column, direction) -> q.orderBy(column, direction) }
+            q.toPaginatedResponse(limit, offset) {
+                ShopDAO.wrapRow(it).toShopResponse(includeInternal = includeInternal)
+            }
         }
 
     private suspend fun setShopStatus(
@@ -276,9 +332,15 @@ class ShopRepositoryImpl : ShopRepository {
                 shop.toShopResponse(includeInternal = true)
             }
         if (actorId != null) {
-            EventBus.publishAdminAction(Triple(actorId, actorEmail.orEmpty(), actorRole ?: "ADMIN"), action, "SHOP", shopId)
+            AdminAudit.publish(actorId, action, "SHOP", shopId, details = reason)
         }
-        ownerUserId?.let { EventBus.publish(ShopStatusChangedEvent(shopId, it, target.name, reason)) }
+        ownerUserId?.let {
+            OutboxPublisher.enqueue(
+                OutboxAggregate.SHOP,
+                shopId,
+                ShopStatusChangedEvent(shopId, it, target.name, reason),
+            )
+        }
         CatalogCache.invalidate()
         return response
     }

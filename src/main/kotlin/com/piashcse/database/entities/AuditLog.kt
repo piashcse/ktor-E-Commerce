@@ -40,3 +40,25 @@ class AuditLogDAO(id: EntityID<String>) : BaseEntity(id, AuditLogTable) {
     var outcome by AuditLogTable.outcome
     var executedAt by AuditLogTable.executedAt
 }
+
+/**
+ * Tamper-evidence chain and request/correlation metadata for audit rows. Stored
+ * separately so audit-log writes stay additive on databases without the
+ * migration applied.
+ */
+object AuditLogIntegrityTable : BaseIdTable("audit_log_integrity") {
+    val auditLogId = reference("audit_log_id", AuditLogTable.id).uniqueIndex()
+    val requestId = varchar("request_id", 100).nullable()
+    val prevHash = varchar("prev_hash", 64).nullable()
+    val entryHash = varchar("entry_hash", 64)
+}
+
+class AuditLogIntegrityDAO(id: EntityID<String>) : BaseEntity(id, AuditLogIntegrityTable) {
+    companion object :
+        BaseEntityClass<AuditLogIntegrityDAO>(AuditLogIntegrityTable, AuditLogIntegrityDAO::class.java)
+
+    var auditLogId by AuditLogIntegrityTable.auditLogId
+    var requestId by AuditLogIntegrityTable.requestId
+    var prevHash by AuditLogIntegrityTable.prevHash
+    var entryHash by AuditLogIntegrityTable.entryHash
+}

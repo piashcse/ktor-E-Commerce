@@ -71,6 +71,19 @@ class FxRoutesTest {
         }
 
     @Test
+    fun `rate history is listed`() =
+        testApplication {
+            coEvery { fxService.history(null) } returns listOf(sample())
+            setup()
+            val res =
+                client.get("/api/v1/admin/fx-rates/history") {
+                    header(HttpHeaders.Authorization, authHeader(userType = "ADMIN"))
+                }
+            assertEquals(HttpStatusCode.OK, res.status)
+            assertContains(res.bodyAsText(), "0.92")
+        }
+
+    @Test
     fun `non admin is forbidden`() =
         testApplication {
             setup()

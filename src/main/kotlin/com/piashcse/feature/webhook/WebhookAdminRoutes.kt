@@ -53,9 +53,11 @@ fun Route.webhookAdminRoutes() {
                 body.ids.filter { id ->
                     runCatching {
                         if (body.source == WebhookSource.PAYMENT) {
-                            service.replayPayment(id, call.currentUserId)
+                            val result = service.replayPayment(id, call.currentUserId)
+                            if (!result.accepted) error(result.message)
                         } else {
-                            service.replayCarrier(id, call.currentUserId)
+                            val result = service.replayCarrier(id, call.currentUserId)
+                            if (!result.accepted) error(result.message)
                         }
                     }.isFailure
                 }

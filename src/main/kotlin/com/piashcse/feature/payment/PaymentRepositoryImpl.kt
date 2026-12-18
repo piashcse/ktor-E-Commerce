@@ -77,6 +77,9 @@ class PaymentRepositoryImpl(
         actorUserId: String,
     ): WebhookResult = webhooks.replayWebhook(eventId, actorUserId)
 
+    override suspend fun reconcilePayments(): PaymentReconciliationResponse =
+        PaymentReconciliationService(loyaltyService, digitalDelivery, refunds).run()
+
     override suspend fun getPaymentById(
         paymentId: String,
         callerUserId: String,

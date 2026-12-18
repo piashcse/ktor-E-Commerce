@@ -3,9 +3,9 @@ package com.piashcse.feature.review_rating
 import com.piashcse.constants.Message
 import com.piashcse.constants.OrderStatus
 import com.piashcse.constants.PaymentStatus
+import com.piashcse.constants.ProductStatus
 import com.piashcse.constants.ReviewStatus
-import com.piashcse.database.entities.OrderDAO
-import com.piashcse.database.entities.OrderItemDAO
+import com.piashcse.constants.ShopStatus
 import com.piashcse.database.entities.OrderItemTable
 import com.piashcse.database.entities.OrderTable
 import com.piashcse.database.entities.ProductDAO
@@ -16,12 +16,14 @@ import com.piashcse.database.entities.ReviewImageDAO
 import com.piashcse.database.entities.ReviewImageTable
 import com.piashcse.database.entities.ReviewRatingDAO
 import com.piashcse.database.entities.ReviewRatingTable
+import com.piashcse.database.entities.ShopDAO
 import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.base.currentUtc
 import com.piashcse.event.OutboxAggregate
 import com.piashcse.event.OutboxPublisher
 import com.piashcse.event.ProductReviewCreatedEvent
 import com.piashcse.event.ReviewReplyEvent
+import com.piashcse.feature.product.CatalogValidation
 import com.piashcse.mapper.toReviewRatingResponse
 import com.piashcse.model.request.ReviewRatingRequest
 import com.piashcse.model.response.RatingBucket
@@ -45,13 +47,18 @@ import java.math.BigDecimal
 class ReviewRatingRepositoryImpl : ReviewRatingRepository {
     private fun recalculateProductRating(productId: String) {
         val product = ProductDAO.findById(productId) ?: return
-        val counts =
-            (1..5).associateWith { rating ->
-                ReviewRatingDAO.find {
+        // Single SQL aggregate instead of five per-star count queries.
+        val rows =
+            ReviewRatingTable
+                .select(ReviewRatingTable.rating, ReviewRatingTable.id.count())
+                .where {
                     (ReviewRatingTable.productId eq productId) and
-                        (ReviewRatingTable.status eq ReviewStatus.ACTIVE) and
-                        (ReviewRatingTable.rating eq rating)
-                }.count().toInt()
+                        (ReviewRatingTable.status eq ReviewStatus.ACTIVE)
+                }.groupBy(ReviewRatingTable.rating)
+                .toList()
+        val counts =
+            rows.associate { row ->
+                row[ReviewRatingTable.rating] to row[ReviewRatingTable.id.count()].toInt()
             }
         val totalReviews = counts.values.sum()
         if (totalReviews == 0) {
@@ -63,6 +70,22 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
                 BigDecimal(weighted)
                     .divide(BigDecimal(totalReviews), 2, java.math.RoundingMode.HALF_UP)
             product.totalReviews = totalReviews
+        }
+    }
+
+    private fun validateContent(
+        review: String,
+        title: String?,
+    ) {
+        if (review.isBlank()) throw ValidationException("Review text must not be blank")
+        if (review.length > ReviewRatingRequest.MAX_REVIEW_TEXT_LENGTH) {
+            throw ValidationException("Review text must be at most ${ReviewRatingRequest.MAX_REVIEW_TEXT_LENGTH} characters")
+        }
+        if (title != null) {
+            if (title.isBlank()) throw ValidationException("Title must not be blank")
+            if (title.length > ReviewRatingRequest.MAX_TITLE_LENGTH) {
+                throw ValidationException("Title must be at most ${ReviewRatingRequest.MAX_TITLE_LENGTH} characters")
+            }
         }
     }
 
@@ -152,33 +175,45 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
                 if (reviewRating.rating < 1 || reviewRating.rating > 5) {
                     throw ValidationException(Message.Validation.RATING_OUT_OF_RANGE)
                 }
+                validateContent(reviewRating.reviewText, reviewRating.title)
+                CatalogValidation.validateImageUrls(
+                    reviewRating.images,
+                    maxCount = ReviewRatingRequest.MAX_IMAGES,
+                )
                 val product =
                     ProductDAO.findById(reviewRating.productId)
                         ?: reviewRating.productId.throwNotFound("Product")
-                if (product.deletedAt != null || product.status != com.piashcse.constants.ProductStatus.ACTIVE) {
+                if (product.deletedAt != null || product.status != ProductStatus.ACTIVE) {
                     throw ValidationException("Cannot review an inactive product")
+                }
+                val shopId =
+                    product.shopId?.value
+                        ?: throw ValidationException("Cannot review a product without an approved shop")
+                val shop = ShopDAO.findById(shopId) ?: throw ValidationException("Product's shop was not found")
+                if (shop.status != ShopStatus.APPROVED) {
+                    throw ValidationException("Cannot review a product from a non-approved shop")
                 }
                 ReviewRatingDAO.find { ReviewRatingTable.userId eq userId and (ReviewRatingTable.productId eq reviewRating.productId) }
                     .singleOrNull()?.let {
                         throw it.productId.value.throwConflict("Review")
                     } ?: run {
-                    val paidDeliveredOrderIds =
-                        OrderDAO.find {
-                            (OrderTable.userId eq userId) and
-                                (OrderTable.paymentStatus eq PaymentStatus.COMPLETED) and
-                                (OrderTable.status inList listOf(OrderStatus.DELIVERED, OrderStatus.RECEIVED))
-                        }.map { it.id }
+                    // Single EXISTS query across paid, delivered/received orders.
                     val verified =
-                        paidDeliveredOrderIds.isNotEmpty() &&
-                            OrderItemDAO.find {
+                        OrderItemTable.innerJoin(OrderTable)
+                            .select(OrderItemTable.id)
+                            .where {
                                 (OrderItemTable.productId eq reviewRating.productId.entityID(ProductTable)) and
-                                    (OrderItemTable.orderId inList paidDeliveredOrderIds)
-                            }.firstOrNull() != null
+                                    (OrderTable.userId eq userId.entityID(UserTable)) and
+                                    (OrderTable.paymentStatus eq PaymentStatus.COMPLETED) and
+                                    (OrderTable.status inList listOf(OrderStatus.DELIVERED, OrderStatus.RECEIVED))
+                            }.limit(1)
+                            .any()
                     val review =
                         ReviewRatingDAO.new {
                             this.userId = userId.entityID(UserTable)
                             productId = reviewRating.productId.entityID(ProductTable)
-                            reviewText = reviewRating.reviewText
+                            reviewText = reviewRating.reviewText.trim()
+                            title = reviewRating.title?.trim()?.takeIf { it.isNotBlank() }
                             rating = reviewRating.rating
                             isVerifiedPurchase = verified
                             status = ReviewStatus.ACTIVE
@@ -214,16 +249,22 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
         reviewId: String,
         review: String,
         rating: Int,
+        title: String?,
     ): ReviewRatingResponse =
         query {
             if (rating < 1 || rating > 5) {
                 throw ValidationException(Message.Validation.RATING_OUT_OF_RANGE)
             }
+            validateContent(review, title)
             ReviewRatingDAO.find { ReviewRatingTable.id eq reviewId }
                 .singleOrNull()?.let {
                     it.verifyOwnership(userId, "review") { r -> r.userId.value }
-                    it.reviewText = review
+                    if (it.status != ReviewStatus.ACTIVE) {
+                        throw ValidationException("Only active reviews can be edited")
+                    }
+                    it.reviewText = review.trim()
                     it.rating = rating
+                    if (title != null) it.title = title.trim()
                     recalculateProductRating(it.productId.value)
                     it.toResponseWithImages()
                 } ?: reviewId.throwNotFound("Review")
@@ -235,7 +276,11 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
         helpful: Boolean,
     ): ReviewRatingResponse =
         query {
-            val r = ReviewRatingDAO.findById(reviewId) ?: reviewId.throwNotFound("Review")
+            // Lock the review row so concurrent votes/counter updates serialize.
+            val r =
+                ReviewRatingDAO.find { ReviewRatingTable.id eq reviewId }
+                    .forUpdate()
+                    .firstOrNull() ?: reviewId.throwNotFound("Review")
             if (r.status != ReviewStatus.ACTIVE) reviewId.throwNotFound("Review")
             if (r.userId.value == userId) throw ValidationException("You cannot vote on your own review")
             val existingVote =
@@ -243,22 +288,29 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
                     (ReviewHelpfulVoteTable.reviewId eq r.id) and (ReviewHelpfulVoteTable.userId eq userId.entityID(UserTable))
                 }.firstOrNull()
 
-            if (existingVote == null) {
-                ReviewHelpfulVoteDAO.new {
-                    this.reviewId = r.id
-                    this.userId = userId.entityID(UserTable)
-                    this.helpful = helpful
-                }
-                if (helpful) r.helpfulCount++ else r.notHelpfulCount++
-            } else if (existingVote.helpful != helpful) {
-                if (existingVote.helpful) {
-                    r.helpfulCount = (r.helpfulCount - 1).coerceAtLeast(0)
-                    r.notHelpfulCount++
-                } else {
+            if (helpful) {
+                if (existingVote == null) {
+                    ReviewHelpfulVoteDAO.new {
+                        this.reviewId = r.id
+                        this.userId = userId.entityID(UserTable)
+                        this.helpful = true
+                    }
+                    r.helpfulCount += 1
+                } else if (!existingVote.helpful) {
+                    existingVote.helpful = true
                     r.notHelpfulCount = (r.notHelpfulCount - 1).coerceAtLeast(0)
-                    r.helpfulCount++
+                    r.helpfulCount += 1
                 }
-                existingVote.helpful = helpful
+            } else {
+                // Contract: helpful=false removes the caller's vote.
+                existingVote?.let { vote ->
+                    if (vote.helpful) {
+                        r.helpfulCount = (r.helpfulCount - 1).coerceAtLeast(0)
+                    } else {
+                        r.notHelpfulCount = (r.notHelpfulCount - 1).coerceAtLeast(0)
+                    }
+                    vote.delete()
+                }
             }
             r.toResponseWithImages()
         }
@@ -271,10 +323,10 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
         query {
             val review = ReviewRatingDAO.findById(reviewId) ?: reviewId.throwNotFound("Review")
             review.verifyOwnership(userId, "review") { r -> r.userId.value }
-            if (images.size > ReviewRatingRequest.MAX_IMAGES) {
-                throw ValidationException("At most ${ReviewRatingRequest.MAX_IMAGES} images are allowed")
+            if (review.status != ReviewStatus.ACTIVE) {
+                throw ValidationException("Only active reviews can be edited")
             }
-            if (images.any { it.isBlank() }) throw ValidationException("Image URLs must not be blank")
+            CatalogValidation.validateImageUrls(images, maxCount = ReviewRatingRequest.MAX_IMAGES)
             ReviewImageDAO.find { ReviewImageTable.reviewId eq review.id }.forEach { it.delete() }
             images.forEachIndexed { index, url ->
                 ReviewImageDAO.new {
@@ -292,9 +344,12 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
         reason: String?,
     ): ReviewRatingResponse =
         query {
+            if (reason != null && reason.length > 500) {
+                throw ValidationException("Moderation reason must be at most 500 characters")
+            }
             val review = ReviewRatingDAO.findById(reviewId) ?: reviewId.throwNotFound("Review")
             review.status = status
-            review.moderationReason = reason?.takeIf { it.isNotBlank() }
+            review.moderationReason = if (status == ReviewStatus.ACTIVE) null else reason?.takeIf { it.isNotBlank() }
             recalculateProductRating(review.productId.value)
             review.toResponseWithImages(includeModeration = true)
         }
@@ -304,14 +359,18 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
         reviewId: String,
         reply: String,
     ): ReviewRatingResponse {
+        val trimmed = reply.trim()
+        if (trimmed.isBlank()) throw ValidationException("Reply cannot be blank")
+        if (trimmed.length > 2000) throw ValidationException("Reply must be at most 2000 characters")
         val response =
             query {
                 val review = ReviewRatingDAO.findById(reviewId) ?: reviewId.throwNotFound("Review")
                 val product = ProductDAO.findById(review.productId.value) ?: throw ValidationException(Message.Products.NOT_FOUND)
                 val shopId = product.shopId?.value ?: throw ForbiddenException("Product has no shop")
                 val seller = requireSellerByUserId(userId)
+                // Active shop staff resolve to the inviting shop through requireSellerByUserId.
                 if (!sellerOwnsShop(seller, shopId)) throw ForbiddenException(Message.Products.NOT_SHOP_OWNER)
-                review.sellerReply = reply.trim()
+                review.sellerReply = trimmed
                 review.sellerRepliedAt = currentUtc()
                 val response = review.toResponseWithImages()
                 response.userId?.let {

@@ -21,6 +21,8 @@ data class CheckoutSummaryResponse(
     val couponCode: String? = null,
     val couponValid: Boolean? = null,
     val couponError: String? = null,
+    /** Non-null when a supplied gift card could not be applied. */
+    val giftCardError: String? = null,
     val freeShippingThreshold: String = "75.00",
     val freeShippingRemaining: String = "0.00",
     val locale: String = "en",

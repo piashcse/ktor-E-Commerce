@@ -30,14 +30,51 @@ import com.piashcse.utils.extension.toPaginatedResponse
 import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.neq
+import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.math.BigDecimal
 
 class FraudService {
+    private data class RuleSnapshot(
+        val name: String,
+        val metric: FraudMetric,
+        val windowMinutes: Int,
+        val threshold: BigDecimal,
+        val action: RiskAction,
+        val priority: Int,
+    )
+
+    @Volatile
+    private var rulesCache: Pair<Long, List<RuleSnapshot>>? = null
+
+    private fun activeRules(): List<RuleSnapshot> {
+        val now = System.currentTimeMillis()
+        rulesCache?.let { (loadedAt, rules) ->
+            if (now - loadedAt < RULE_CACHE_TTL_MS) return rules
+        }
+        val rules =
+            FraudRuleDAO.find { FraudRuleTable.isActive eq true }
+                .orderBy(FraudRuleTable.priority to org.jetbrains.exposed.v1.core.SortOrder.DESC)
+                .map {
+                    RuleSnapshot(
+                        name = it.name,
+                        metric = it.metric,
+                        windowMinutes = it.windowMinutes,
+                        threshold = it.threshold,
+                        action = it.action,
+                        priority = it.priority,
+                    )
+                }
+        rulesCache = now to rules
+        return rules
+    }
+
     /**
      * Evaluates blocklists and active velocity rules. Must run inside a DB transaction.
      * Strength order: BLOCK > REVIEW > REQUIRE_3DS > ALLOW.
@@ -49,16 +86,30 @@ class FraudService {
         var requires3ds = false
 
         val normalizedEmail = context.email?.lowercase()
+        val now = currentUtc()
+        val candidateValues =
+            listOfNotNull(
+                context.userId,
+                context.ipAddress,
+                context.email,
+                normalizedEmail,
+            ).distinct()
+        // Push active/expiry/value filters into SQL instead of scanning the whole
+        // blocklist table on every payment attempt.
         val blocklisted =
-            BlocklistEntryDAO.find { BlocklistEntryTable.isActive eq true }
-                .firstOrNull { entry ->
-                    entry.isLive() &&
-                        when (entry.type) {
-                            BlocklistType.USER -> entry.value == context.userId
-                            BlocklistType.EMAIL -> entry.value.lowercase() == normalizedEmail
-                            BlocklistType.IP -> entry.value == context.ipAddress
-                        }
-                }
+            BlocklistEntryDAO.find {
+                (BlocklistEntryTable.isActive eq true) and
+                    (BlocklistEntryTable.expiresAt.isNull() or (BlocklistEntryTable.expiresAt greater now)) and
+                    (BlocklistEntryTable.value inList candidateValues)
+            }.firstOrNull { entry ->
+                entry.isLive() &&
+                    when (entry.type) {
+                        BlocklistType.USER -> entry.value == context.userId
+                        BlocklistType.EMAIL ->
+                            normalizedEmail != null && entry.value.lowercase() == normalizedEmail
+                        BlocklistType.IP -> entry.value == context.ipAddress
+                    }
+            }
         if (blocklisted != null) {
             return RiskAssessment(
                 decision = RiskDecision.BLOCK,
@@ -67,11 +118,12 @@ class FraudService {
             )
         }
 
-        val rules =
-            FraudRuleDAO.find { FraudRuleTable.isActive eq true }
-                .sortedByDescending { it.priority }
-        rules.forEach { rule ->
-            val value = metricValue(rule.metric, rule.windowMinutes, context)
+        val metricCache = mutableMapOf<Pair<FraudMetric, Int>, BigDecimal>()
+        activeRules().forEach { rule ->
+            val value =
+                metricCache.getOrPut(rule.metric to rule.windowMinutes) {
+                    metricValue(rule.metric, rule.windowMinutes, context)
+                }
             if (value > rule.threshold) {
                 reasons += "${rule.name}: ${rule.metric} $value > ${rule.threshold.toPlainString()}"
                 when (rule.action) {
@@ -168,7 +220,7 @@ class FraudService {
                 priority = request.priority
                 isActive = request.isActive
             }.toResponse()
-        }
+        }.also { rulesCache = null }
 
     suspend fun updateRule(
         id: String,
@@ -185,14 +237,14 @@ class FraudService {
                 priority = request.priority
                 isActive = request.isActive
             }.toResponse()
-        }
+        }.also { rulesCache = null }
 
     suspend fun deleteRule(id: String): Boolean =
         query {
             val rule = FraudRuleDAO.findById(id) ?: return@query false
             rule.delete()
             true
-        }
+        }.also { rulesCache = null }
 
     suspend fun listBlocklist(): List<BlocklistResponse> = query { BlocklistEntryDAO.all().map { it.toResponse() } }
 
@@ -295,4 +347,8 @@ class FraudService {
             expiresAt = expiresAt?.toUtcString(),
             createdAt = createdAt.toUtcString(),
         )
+
+    companion object {
+        private const val RULE_CACHE_TTL_MS = 30_000L
+    }
 }

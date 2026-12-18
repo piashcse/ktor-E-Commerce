@@ -11,12 +11,14 @@ import com.piashcse.database.entities.WarehouseDAO
 import com.piashcse.database.entities.base.currentUtc
 import com.piashcse.utils.common.Money
 import com.piashcse.utils.common.PaginatedResponse
+import com.piashcse.utils.db.isUniqueViolation
 import com.piashcse.utils.extension.entityID
 import com.piashcse.utils.extension.query
 import com.piashcse.utils.extension.readQuery
 import com.piashcse.utils.extension.requireSellerByUserId
 import com.piashcse.utils.extension.throwNotFound
 import com.piashcse.utils.extension.toPaginatedResponse
+import com.piashcse.utils.validator.ConflictException
 import com.piashcse.utils.validator.ForbiddenException
 import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.SortOrder
@@ -30,32 +32,40 @@ class PosSessionService {
         sellerUserId: String,
         request: PosSessionOpenRequest,
     ): PosSessionResponse =
-        query {
-            val seller = requireSellerByUserId(sellerUserId)
-            val shopId = seller.shopId ?: throw ValidationException("Seller has no shop")
-            requireOperationalShop(shopId.value)
-            val warehouse =
-                request.warehouseId?.takeIf { it.isNotBlank() }?.let { warehouseId ->
-                    val row =
-                        WarehouseDAO.findById(warehouseId)
-                            ?: throw ValidationException("Warehouse not found")
-                    if (row.shopId.value != shopId.value) throw ForbiddenException("Warehouse belongs to another shop")
-                    if (!row.supportsPos) throw ValidationException("Warehouse does not support POS")
-                    row
-                }
-            val existing =
-                PosSessionDAO.find {
-                    (PosSessionTable.shopId eq shopId) and (PosSessionTable.status eq PosSessionStatus.OPEN)
-                }.firstOrNull()
-            if (existing != null) throw ValidationException("A POS session is already open for this shop")
-            PosSessionDAO.new {
-                this.shopId = shopId
-                this.warehouseId = warehouse?.id
-                this.openedBy = sellerUserId.entityID(UserTable)
-                status = PosSessionStatus.OPEN
-                openingFloat = Money.scale2(request.openingFloat)
-                notes = request.notes
-            }.toResponse()
+        try {
+            query {
+                val seller = requireSellerByUserId(sellerUserId)
+                val shopId = seller.shopId ?: throw ValidationException("Seller has no shop")
+                requireOperationalShop(shopId.value)
+                val warehouse =
+                    request.warehouseId?.takeIf { it.isNotBlank() }?.let { warehouseId ->
+                        val row =
+                            WarehouseDAO.findById(warehouseId)
+                                ?: throw ValidationException("Warehouse not found")
+                        if (row.shopId.value != shopId.value) throw ForbiddenException("Warehouse belongs to another shop")
+                        if (!row.isActive) throw ValidationException("Warehouse is inactive")
+                        if (!row.supportsPos) throw ValidationException("Warehouse does not support POS")
+                        row
+                    }
+                val existing =
+                    PosSessionDAO.find {
+                        (PosSessionTable.shopId eq shopId) and (PosSessionTable.status eq PosSessionStatus.OPEN)
+                    }.forUpdate().firstOrNull()
+                if (existing != null) throw ConflictException("A POS session is already open for this shop")
+                PosSessionDAO.new {
+                    this.shopId = shopId
+                    this.warehouseId = warehouse?.id
+                    this.openedBy = sellerUserId.entityID(UserTable)
+                    status = PosSessionStatus.OPEN
+                    openingFloat = Money.scale2(request.openingFloat)
+                    notes = request.notes
+                }.toResponse()
+            }
+        } catch (error: Exception) {
+            if (error.isUniqueViolation()) {
+                throw ConflictException("A POS session is already open for this shop")
+            }
+            throw error
         }
 
     suspend fun closePosSession(

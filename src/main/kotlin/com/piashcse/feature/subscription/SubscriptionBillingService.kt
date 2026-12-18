@@ -1,5 +1,6 @@
 package com.piashcse.feature.subscription
 
+import com.piashcse.constants.BillingInterval
 import com.piashcse.constants.InvoiceStatus
 import com.piashcse.constants.PaymentProvider
 import com.piashcse.constants.SubscriptionStatus
@@ -8,10 +9,12 @@ import com.piashcse.database.entities.SubscriptionInvoiceDAO
 import com.piashcse.database.entities.SubscriptionInvoiceTable
 import com.piashcse.database.entities.SubscriptionPlanDAO
 import com.piashcse.database.entities.SubscriptionTable
+import com.piashcse.database.entities.UserDAO
 import com.piashcse.database.entities.base.currentUtc
+import com.piashcse.event.OutboxPublisher
+import com.piashcse.event.SendEmailEvent
 import com.piashcse.service.AppMetrics
 import com.piashcse.service.DigitalDeliveryService
-import com.piashcse.service.payment.*
 import com.piashcse.service.payment.PaymentGateway
 import com.piashcse.utils.extension.entityID
 import com.piashcse.utils.extension.query
@@ -19,9 +22,8 @@ import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
-import org.jetbrains.exposed.v1.core.isNull
+import org.jetbrains.exposed.v1.core.less
 import org.jetbrains.exposed.v1.core.lessEq
-import org.jetbrains.exposed.v1.core.or
 import java.math.BigDecimal
 import java.time.LocalDateTime
 
@@ -31,6 +33,7 @@ data class SubscriptionBillingResult(
     val paymentFailures: Int,
     val expired: Int,
     val canceled: Int,
+    val pendingExpired: Int = 0,
 )
 
 /**
@@ -47,6 +50,8 @@ class SubscriptionBillingService(
     private val gateway: PaymentGateway,
     private val graceDays: Long = 3,
     private val maxAttempts: Int = 3,
+    private val tokenVerifier: SubscriptionTokenVerifier = ProviderSubscriptionTokenVerifier(gateway),
+    private val pendingExpiryHours: Long = 24,
 ) : com.piashcse.service.payment.SubscriptionBillingPort {
     private data class RenewalSnapshot(
         val subscriptionId: String,
@@ -57,6 +62,7 @@ class SubscriptionBillingService(
         val paymentMethodReference: String?,
         val providerCustomerReference: String?,
         val chargeProvider: PaymentProvider,
+        val manualRenewal: Boolean,
     )
 
     private sealed interface Loaded {
@@ -70,6 +76,28 @@ class SubscriptionBillingService(
     }
 
     suspend fun run(now: LocalDateTime = currentUtc()): SubscriptionBillingResult {
+        val pendingExpired =
+            query {
+                val cutoff = now.minusHours(pendingExpiryHours)
+                val abandoned =
+                    SubscriptionDAO.find {
+                        (SubscriptionTable.status eq SubscriptionStatus.PENDING) and
+                            (SubscriptionTable.startedAt less cutoff)
+                    }.toList()
+                abandoned.forEach { subscription ->
+                    subscription.status = SubscriptionStatus.CANCELED
+                    subscription.cancelAtPeriodEnd = false
+                    SubscriptionInvoiceDAO.find {
+                        (SubscriptionInvoiceTable.subscriptionId eq subscription.id) and
+                            (SubscriptionInvoiceTable.status inList listOf(InvoiceStatus.PENDING, InvoiceStatus.FAILED))
+                    }.forEach { invoice ->
+                        invoice.status = InvoiceStatus.FAILED
+                        invoice.failureReason = "Subscription pending activation expired"
+                        invoice.nextRetryAt = null
+                    }
+                }
+                abandoned.size
+            }
         val dueIds =
             query {
                 val active =
@@ -104,7 +132,24 @@ class SubscriptionBillingService(
                 RenewalOutcome.Skipped -> Unit
             }
         }
-        return SubscriptionBillingResult(created, paid, failed, expired, canceled)
+        return SubscriptionBillingResult(created, paid, failed, expired, canceled, pendingExpired)
+    }
+
+    /** Verifies client-supplied provider tokens before storing them for off-session charges. */
+    suspend fun verifyStoredPaymentMethod(
+        userId: String,
+        providerCustomerReference: String,
+        paymentMethodReference: String,
+    ): Boolean = tokenVerifier.verifyPaymentMethod(userId, providerCustomerReference, paymentMethodReference)
+
+    /** Replaces subscription-granted digital access after an immediate plan change. */
+    fun replaceSubscriptionEntitlementTx(
+        subscriptionId: String,
+        userId: String,
+        productId: String,
+    ) {
+        digitalDelivery.revokeSubscriptionTx(subscriptionId)
+        digitalDelivery.grantSubscriptionTx(userId, productId, subscriptionId)
     }
 
     private sealed interface RenewalOutcome {
@@ -143,22 +188,34 @@ class SubscriptionBillingService(
                 if (subscription.status == SubscriptionStatus.ACTIVE && subscription.currentPeriodEnd.isAfter(now)) {
                     return@query Loaded.Skipped
                 }
-                val dueInvoice =
+                if (subscription.status !in listOf(SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE)) {
+                    return@query Loaded.Skipped
+                }
+                val openInvoice =
                     SubscriptionInvoiceDAO.find {
                         (SubscriptionInvoiceTable.subscriptionId eq subscription.id) and
                             (
                                 SubscriptionInvoiceTable.status inList
                                     listOf(InvoiceStatus.PENDING, InvoiceStatus.FAILED)
-                            ) and
-                            (
-                                SubscriptionInvoiceTable.nextRetryAt.isNull() or
-                                    (SubscriptionInvoiceTable.nextRetryAt lessEq now)
                             )
                     }.orderBy(SubscriptionInvoiceTable.createdAt to SortOrder.DESC)
                         .forUpdate()
                         .firstOrNull()
+
+                // Enter PAST_DUE and start the grace window BEFORE evaluating
+                // expiration or manual renewal so manual/no-card renewals get
+                // the full grace period instead of expiring immediately.
+                if (subscription.status == SubscriptionStatus.ACTIVE) {
+                    subscription.status = SubscriptionStatus.PAST_DUE
+                    subscription.graceUntil = now.plusDays(graceDays)
+                } else if (subscription.graceUntil == null) {
+                    subscription.graceUntil = now.plusDays(graceDays)
+                }
+                val graceExpired = subscription.graceUntil?.isAfter(now) == false
+
+                var createdInvoice = false
                 val invoice =
-                    dueInvoice ?: if (subscription.status == SubscriptionStatus.ACTIVE) {
+                    openInvoice ?: if (!graceExpired) {
                         SubscriptionInvoiceDAO.new {
                             this.subscriptionId = subscription.id
                             amount = plan.price
@@ -166,12 +223,11 @@ class SubscriptionBillingService(
                             status = InvoiceStatus.PENDING
                             periodStart = subscription.currentPeriodEnd
                             periodEnd = periodEnd(subscription.currentPeriodEnd, plan)
-                        }
+                        }.also { createdInvoice = true }
                     } else {
                         null
                     }
-                val graceExpired = subscription.graceUntil?.isAfter(now) == false
-                if (invoice == null) {
+                if (invoice == null || (openInvoice != null && graceExpired)) {
                     if (graceExpired) {
                         subscription.status = SubscriptionStatus.EXPIRED
                         digitalDelivery.revokeSubscriptionTx(subscription.id.value)
@@ -184,18 +240,20 @@ class SubscriptionBillingService(
                     digitalDelivery.revokeSubscriptionTx(subscription.id.value)
                     return@query Loaded.Expired
                 }
-                if (subscription.status == SubscriptionStatus.ACTIVE) {
-                    subscription.status = SubscriptionStatus.PAST_DUE
-                    subscription.graceUntil = now.plusDays(graceDays)
-                }
-                // Manual/no-card renewals have no automatic charge. Without this
-                // they remain PAST_DUE forever and block re-subscription.
                 val manualRenewal =
-                    subscription.paymentMethodReference.isNullOrBlank() || gateway.provider == PaymentProvider.MANUAL
+                    subscription.paymentMethodReference.isNullOrBlank() ||
+                        subscription.providerCustomerReference.isNullOrBlank() ||
+                        gateway.provider == PaymentProvider.MANUAL
                 if (manualRenewal && graceExpired) {
                     subscription.status = SubscriptionStatus.EXPIRED
                     digitalDelivery.revokeSubscriptionTx(subscription.id.value)
                     return@query Loaded.Expired
+                }
+                if (openInvoice != null && invoice.nextRetryAt?.isAfter(now) == true) {
+                    return@query Loaded.Skipped
+                }
+                if (createdInvoice) {
+                    notifyInvoiceCreatedTx(subscription, invoice)
                 }
                 Loaded.Ready(
                     RenewalSnapshot(
@@ -207,6 +265,7 @@ class SubscriptionBillingService(
                         paymentMethodReference = subscription.paymentMethodReference,
                         providerCustomerReference = subscription.providerCustomerReference,
                         chargeProvider = gateway.provider,
+                        manualRenewal = manualRenewal,
                     ),
                 )
             }
@@ -218,7 +277,7 @@ class SubscriptionBillingService(
                 is Loaded.Ready -> snapshot.snapshot
             }
 
-        if (ready.paymentMethodReference.isNullOrBlank() || ready.chargeProvider == PaymentProvider.MANUAL) {
+        if (ready.manualRenewal) {
             return RenewalOutcome.InvoiceCreated(ready.invoiceId)
         }
 
@@ -230,7 +289,7 @@ class SubscriptionBillingService(
                     amount = ready.amount,
                     currency = ready.currency,
                     providerCustomerReference = ready.providerCustomerReference,
-                    paymentMethodReference = ready.paymentMethodReference,
+                    paymentMethodReference = ready.paymentMethodReference.orEmpty(),
                     idempotencyKey = "renew:${ready.invoiceId}:${ready.attemptCount + 1}",
                 )
             }.getOrElse { error ->
@@ -250,8 +309,8 @@ class SubscriptionBillingService(
                     it.status = SubscriptionStatus.PAST_DUE
                     if (it.graceUntil == null) it.graceUntil = now.plusDays(graceDays)
                 }
+                AppMetrics.subscriptionBillingFailed.increment()
             }
-            AppMetrics.subscriptionBillingFailed.increment()
             return RenewalOutcome.Failed(ready.invoiceId)
         }
 
@@ -270,23 +329,23 @@ class SubscriptionBillingService(
         val expired =
             query {
                 val invoice = SubscriptionInvoiceDAO.findById(ready.invoiceId) ?: return@query false
+                val subscription = SubscriptionDAO.findById(ready.subscriptionId) ?: return@query false
                 invoice.status = InvoiceStatus.FAILED
                 invoice.attemptCount += 1
                 invoice.lastAttemptAt = now
                 invoice.failureReason = reason
                 invoice.nextRetryAt = now.plusDays(invoice.attemptCount.toLong())
-                val subscription = SubscriptionDAO.findById(ready.subscriptionId) ?: return@query false
                 subscription.dunningAttempts += 1
                 subscription.status = SubscriptionStatus.PAST_DUE
                 if (subscription.graceUntil == null) subscription.graceUntil = now.plusDays(graceDays)
                 subscription.graceUntil?.let { digitalDelivery.extendSubscriptionGraceTx(subscription.id.value, it) }
-                if (invoice.attemptCount >= maxAttempts) {
+                val expireNow = invoice.attemptCount >= maxAttempts
+                if (expireNow) {
                     subscription.status = SubscriptionStatus.EXPIRED
                     digitalDelivery.revokeSubscriptionTx(subscription.id.value)
-                    true
-                } else {
-                    false
                 }
+                notifyInvoiceFailureTx(subscription, invoice, reason)
+                expireNow
             }
         AppMetrics.subscriptionBillingFailed.increment()
         return if (expired) RenewalOutcome.Expired else RenewalOutcome.Failed(ready.invoiceId)
@@ -331,6 +390,7 @@ class SubscriptionBillingService(
         plan?.let {
             digitalDelivery.grantSubscriptionTx(subscription.userId.value, it.productId.value, subscription.id.value)
         }
+        notifyInvoiceReceiptTx(subscription, invoice, plan)
         return true
     }
 
@@ -360,11 +420,68 @@ class SubscriptionBillingService(
             subscription.status = SubscriptionStatus.EXPIRED
             digitalDelivery.revokeSubscriptionTx(subscription.id.value)
         }
+        notifyInvoiceFailureTx(subscription, invoice, reason)
         return true
+    }
+
+    private fun notifyInvoiceCreatedTx(
+        subscription: SubscriptionDAO,
+        invoice: SubscriptionInvoiceDAO,
+    ) {
+        val planName = SubscriptionPlanDAO.findById(subscription.planId.value)?.name ?: "Subscription"
+        sendInvoiceEmailTx(
+            subscription,
+            "Subscription renewal invoice for $planName",
+            "Invoice ${invoice.id.value} for ${invoice.amount.toPlainString()} ${invoice.currency} " +
+                "is due for your $planName subscription. Payment is pending.",
+        )
+    }
+
+    private fun notifyInvoiceFailureTx(
+        subscription: SubscriptionDAO,
+        invoice: SubscriptionInvoiceDAO,
+        reason: String,
+    ) {
+        sendInvoiceEmailTx(
+            subscription,
+            "Subscription payment failed",
+            "Payment for invoice ${invoice.id.value} (${invoice.amount.toPlainString()} ${invoice.currency}) " +
+                "failed: $reason. Update your payment method to avoid losing access.",
+        )
+    }
+
+    private fun notifyInvoiceReceiptTx(
+        subscription: SubscriptionDAO,
+        invoice: SubscriptionInvoiceDAO,
+        plan: SubscriptionPlanDAO?,
+    ) {
+        sendInvoiceEmailTx(
+            subscription,
+            "Subscription receipt: ${invoice.id.value}",
+            "We received ${invoice.amount.toPlainString()} ${invoice.currency} for " +
+                "${plan?.name ?: "your subscription"}. Receipt RCPT-${invoice.id.value}.",
+        )
+    }
+
+    private fun sendInvoiceEmailTx(
+        subscription: SubscriptionDAO,
+        subject: String,
+        body: String,
+    ) {
+        val email = UserDAO.findById(subscription.userId.value)?.email?.takeIf { it.isNotBlank() } ?: return
+        OutboxPublisher.enqueueTx(
+            SUBSCRIPTION_AGGREGATE,
+            subscription.id.value,
+            SendEmailEvent(to = email, subject = subject, body = body),
+        )
     }
 
     private fun periodEnd(
         start: LocalDateTime,
         plan: SubscriptionPlanDAO,
-    ): LocalDateTime = if (plan.interval == com.piashcse.constants.BillingInterval.YEAR) start.plusYears(1) else start.plusMonths(1)
+    ): LocalDateTime = if (plan.interval == BillingInterval.YEAR) start.plusYears(1) else start.plusMonths(1)
+
+    private companion object {
+        const val SUBSCRIPTION_AGGREGATE = "SUBSCRIPTION"
+    }
 }

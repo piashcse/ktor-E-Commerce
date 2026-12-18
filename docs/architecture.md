@@ -38,7 +38,7 @@ Some services still use Exposed directly. That is a known transitional state, no
 ## Request lifecycle
 
 1. `RequestTracing` assigns/propagates `X-Request-Id`.
-2. Ktor plugins run in order: content negotiation, compression, CORS, call logging, metrics, status pages, rate limiting, auth.
+2. Ktor plugins run in order: security headers, CORS, request body limits (JSON/multipart caps), content negotiation, call logging, metrics, status pages, rate limiting, auth. Responses are not compressed in-process (terminate TLS/compression at a proxy/CDN if needed).
 3. The route resolves dependencies with `by inject()` and validates path/query/body input.
 4. A service or repository runs the use case, usually inside `query {}` / `retryQuery {}`.
 5. `ConfigureStatusPage` converts `AppException` into the canonical `ApiError` envelope.
@@ -56,6 +56,7 @@ Some services still use Exposed directly. That is a known transitional state, no
 There are two delivery paths:
 
 - **Transactional outbox** (durable): business events inserted in the same transaction as the state change. `OutboxPoller` relays them at least once. This is the required path for money, orders, refunds, email/OTP and seller payouts.
+- Email is delivered over SMTP; SMS and PUSH channels are inert stubs that log and skip until a provider is configured.
 - **Direct `EventBus.publish`** (best effort): only for telemetry/UI events where loss is acceptable. Callers must not assume delivery.
 
 Event type names and serializers are registered once in `OutboxPublisher`. Add a new event by adding one codec entry and a subscriber; do not create a second `when` block.
@@ -64,8 +65,8 @@ Event type names and serializers are registered once in `OutboxPublisher`. Add a
 
 - Order placement now lives in `OrderPlacementService`; other repositories may still mix orchestration and persistence, so extract use cases incrementally.
 - `service/` mixes domain services, infrastructure adapters and background jobs. Prefer `infrastructure/` and `jobs/` subpackages when touching it.
-- Cache and rate limits can be shared via `REDIS_URL`, and workers elect one leader through Postgres advisory locks. The `EventBus` remains in-process, and leader loss requires a restart/redeploy to re-elect.
-- Some feature services still hold Exposed queries; move them behind repositories incrementally (`FeatureFlags` and `NotificationPreferencesService` are migrated).
+- Cache and rate limits can be shared via `REDIS_URL`; cached values are versioned JSON with type descriptors, and Redis failures degrade to an in-process cache/limiter with metrics. Leader-elected workers hold Postgres advisory locks on a dedicated pool and reconcile/elect at runtime via a heartbeat. The `EventBus` remains in-process, so outbox events are relayed by the elected poller; `AsyncWorker` runs on every replica because uploads are instance-local.
+- Some feature services still hold Exposed queries; move them behind repositories incrementally (`FeatureFlags` and `NotificationPreferencesService` are migrated). Request logging redacts token-bearing paths/queries and uses coroutine-propagated MDC request IDs; ANSI colors are disabled in production.
 
 Payment no longer imports subscription or refund features: the gateway contract,
 subscription billing and refund reconciliation live behind ports in

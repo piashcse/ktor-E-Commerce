@@ -5,6 +5,7 @@ import com.piashcse.database.entities.base.BaseEntity
 import com.piashcse.database.entities.base.BaseEntityClass
 import com.piashcse.database.entities.base.BaseIdTable
 import org.jetbrains.exposed.v1.core.dao.id.EntityID
+import org.jetbrains.exposed.v1.javatime.datetime
 
 /**
  * Aggregate for a seller payout request. Rows in [SellerPayoutTable] point at a
@@ -33,4 +34,33 @@ class PayoutRequestDAO(id: EntityID<String>) : BaseEntity(id, PayoutRequestTable
     var currency by PayoutRequestTable.currency
     var status by PayoutRequestTable.status
     var rejectionReason by PayoutRequestTable.rejectionReason
+}
+
+/**
+ * Payout rail and settlement metadata kept separate so older deployments keep
+ * working while upgraded databases persist transfer references and approvers.
+ */
+object PayoutRequestMetadataTable : BaseIdTable("payout_request_metadata") {
+    val requestId = reference("request_id", PayoutRequestTable.id).uniqueIndex()
+    val sellerId = reference("seller_id", SellerTable.id).index()
+    val payoutMethod = varchar("payout_method", 50).nullable()
+    val transferReference = varchar("transfer_reference", 150).nullable()
+    val approvedBy = reference("approved_by", UserTable.id).nullable()
+    val approvedAt = datetime("approved_at").nullable()
+    val paidBy = reference("paid_by", UserTable.id).nullable()
+    val paidAt = datetime("paid_at").nullable()
+}
+
+class PayoutRequestMetadataDAO(id: EntityID<String>) : BaseEntity(id, PayoutRequestMetadataTable) {
+    companion object :
+        BaseEntityClass<PayoutRequestMetadataDAO>(PayoutRequestMetadataTable, PayoutRequestMetadataDAO::class.java)
+
+    var requestId by PayoutRequestMetadataTable.requestId
+    var sellerId by PayoutRequestMetadataTable.sellerId
+    var payoutMethod by PayoutRequestMetadataTable.payoutMethod
+    var transferReference by PayoutRequestMetadataTable.transferReference
+    var approvedBy by PayoutRequestMetadataTable.approvedBy
+    var approvedAt by PayoutRequestMetadataTable.approvedAt
+    var paidBy by PayoutRequestMetadataTable.paidBy
+    var paidAt by PayoutRequestMetadataTable.paidAt
 }

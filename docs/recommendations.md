@@ -47,6 +47,24 @@ Strategies returned: `personalized`, `related`, `also-bought`, `best-sellers`.
 - Only `ACTIVE`, non-deleted products from `APPROVED` shops are returned.
 - `limit` is clamped to `1..50` (default `10`).
 - Results are cached for the cache TTL (default 5 minutes).
+## Behavior notes
+
+- Personalized signals use paid, non-canceled orders only (plus current cart and wishlist). The
+  same list of purchased/cart/wishlist items is excluded from candidate ranking **and** from the
+  best-seller backfill, so already-owned/saved items are never suggested back.
+- Personalization ranks by weighted category affinity (purchased 3x, cart 2x, wishlist 1x), brand
+  affinity (4x category weight) and price proximity to the customer's signal average where feasible.
+- `best-sellers` ordering/limit is executed in SQL (`best_seller`, `total_sales`, `rating`, `id`)
+  over ACTIVE, non-deleted products in APPROVED shops; the service no longer loads/sorts the full
+  catalog in memory.
+- All limits are normalized to `1..50` before cache-key construction and ranking. Backfill is bounded
+  by the remaining limit.
+- Personalized recommendation caches are invalidated when cart/wishlist items mutate (wishlist
+  mutations call `CatalogCache.invalidateUserRecommendations`; catalog/order writes invalidate all
+  recommendation caches).
+- Personalized responses with no ranking candidates return `strategy = "best-sellers"`; otherwise
+  `strategy = "personalized"`.
+
 ## Endpoint Details
 
 ### 2. Best-seller recommendations

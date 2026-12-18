@@ -143,7 +143,10 @@ data class TaxAmounts(
 
 /**
  * Resolves tax per line with this precedence:
- * exemption → nexus zone → most specific active rule → tax-class default → application default.
+ * verified exemption → nexus zone → most specific active rule → tax-class default → zero tax.
+ *
+ * There is no implicit/application-wide default rate: destinations without a
+ * configured rule or class resolve to zero tax (fail-closed).
  *
  * `rate` values are decimal fractions (0.15 = 15%). Inclusive rules treat the input amount as
  * gross; exclusive rules treat it as net.

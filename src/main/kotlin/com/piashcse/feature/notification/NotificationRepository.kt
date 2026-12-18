@@ -16,6 +16,8 @@ data class NotificationResponse(
     val resourceId: String?,
     val isRead: Boolean,
     val createdAt: String,
+    /** Set on send responses: DELIVERED, SKIPPED (provider unavailable) or FAILED. */
+    val deliveryStatus: String? = null,
 )
 
 @Serializable

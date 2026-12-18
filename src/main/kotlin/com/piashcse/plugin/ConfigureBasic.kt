@@ -9,6 +9,12 @@ import io.ktor.server.plugins.calllogging.*
 import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.plugins.cors.routing.*
 import io.ktor.server.request.*
+import io.ktor.util.*
+import io.ktor.utils.io.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.PrimitiveKind
@@ -118,9 +124,74 @@ fun Application.configureBasic() {
         },
     )
     configureCORS()
+    configureBodyLimits()
     installLocalization()
     configureContentNegotiation()
     configureCallLogging()
+}
+
+/**
+ * Caps request bodies before handlers buffer them. Content-Length is rejected
+ * eagerly with 413; chunked/unknown-length bodies are wrapped in a limiting
+ * channel. Multipart requests get a larger total cap so a valid 5 MB image plus
+ * form overhead fits, while individual form fields stay small.
+ */
+@OptIn(InternalAPI::class)
+private fun Application.configureBodyLimits() {
+    install(
+        createApplicationPlugin(name = "RequestBodyLimitPlugin") {
+            onCall { call ->
+                call.formFieldLimit = DotEnvConfig.maxFormFieldBytes
+                val request = call.request
+                if (request.httpMethod in listOf(HttpMethod.Get, HttpMethod.Head, HttpMethod.Options)) {
+                    return@onCall
+                }
+                val contentLength =
+                    request.headers[HttpHeaders.ContentLength]?.trim()?.takeIf { it.isNotEmpty() }?.let { raw ->
+                        raw.toLongOrNull() ?: throw BadRequestException("Invalid Content-Length header")
+                    }
+                if (contentLength != null && contentLength < 0) {
+                    throw BadRequestException("Invalid Content-Length header")
+                }
+                val contentType = runCatching { request.contentType() }.getOrDefault(ContentType.Any)
+                val isMultipart = contentType.match(ContentType.MultiPart.FormData)
+                val limit = if (isMultipart) DotEnvConfig.maxMultipartBodyBytes else DotEnvConfig.maxJsonBodyBytes
+                if (contentLength != null && contentLength > limit) {
+                    throw PayloadTooLargeException(limit)
+                }
+                if (contentLength != null) return@onCall
+                val pipelineRequest = request as? PipelineRequest ?: return@onCall
+                val original = pipelineRequest.receiveChannel()
+                val limited = ByteChannel(autoFlush = true)
+                CoroutineScope(call.coroutineContext + Dispatchers.IO).launch {
+                    try {
+                        val buffer = ByteArray(16 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val read = original.readAvailable(buffer, 0, buffer.size)
+                            if (read < 0) break
+                            total += read
+                            if (total > limit) {
+                                val error = PayloadTooLargeException(limit)
+                                original.cancel(error)
+                                limited.cancel(error)
+                                return@launch
+                            }
+                            limited.writeFully(buffer, 0, read)
+                            limited.flush()
+                        }
+                        limited.flushAndClose()
+                    } catch (e: CancellationException) {
+                        limited.cancel(e)
+                        throw e
+                    } catch (e: Throwable) {
+                        limited.cancel(e)
+                    }
+                }
+                pipelineRequest.setReceiveChannel(limited)
+            }
+        },
+    )
 }
 
 private fun Application.configureCORS() {
@@ -183,25 +254,50 @@ private fun Application.configureContentNegotiation() {
     }
 }
 
-private fun String.logSafe(): String = replace(Regex("[\\r\\n\\t]"), " ").take(2_000)
+internal fun String.logSafe(): String = replace(Regex("[\\r\\n\\t]"), " ").take(2_000)
+
+private val SENSITIVE_LOG_KEYS =
+    setOf(
+        "password",
+        "token",
+        "access_token",
+        "refresh_token",
+        "id_token",
+        "otp",
+        "mfa_code",
+        "verification_code",
+        "secret",
+        "authorization",
+        "signature",
+        "email",
+        "phone",
+        "mobile",
+        "api_key",
+        "apikey",
+        "cookie",
+    )
+
+/**
+ * Hides token-bearing path segments (digital library download tokens, signed
+ * asset links) from request logs while keeping route shapes debuggable.
+ */
+internal fun redactRequestPath(raw: String): String {
+    val path = raw.substringBefore('?')
+    return when {
+        path.startsWith("/api/v1/library/") -> "/api/v1/library/[REDACTED]"
+        else -> {
+            val tokenDownload = Regex("^(/api/v1/.+)/(download)/[^/]+$")
+            tokenDownload.matchEntire(path)?.let { return "${it.groupValues[1]}/${it.groupValues[2]}/[REDACTED]" }
+            path
+        }
+    }.logSafe()
+}
 
 private fun Application.configureCallLogging() {
     val httpStatusSuccess = 300
     val httpStatusRedirect = 400
-    val sensitiveKeys =
-        setOf(
-            "password",
-            "token",
-            "access_token",
-            "refresh_token",
-            "otp",
-            "secret",
-            "authorization",
-            "signature",
-            "email",
-            "phone",
-            "mobile",
-        )
+    // ANSI escapes pollute container log collectors; only enable them outside production.
+    val colorsEnabled = !DotEnvConfig.isProduction
 
     install(CallLogging) {
         level = Level.INFO
@@ -213,14 +309,11 @@ private fun Application.configureCallLogging() {
             val status = call.response.status()
             val httpMethod = call.request.httpMethod.value
             val userAgent = call.request.headers["User-Agent"]?.logSafe()
-            val path =
-                call.request.path().let { raw ->
-                    if (raw.startsWith("/api/v1/library/")) "/api/v1/library/[REDACTED]" else raw
-                }.logSafe()
+            val path = redactRequestPath(call.request.path())
             val queryParams =
                 call.request.queryParameters.entries()
                     .joinToString(", ") { (key, values) ->
-                        if (key.lowercase() in sensitiveKeys) {
+                        if (key.lowercase() in SENSITIVE_LOG_KEYS) {
                             "$key=[REDACTED]"
                         } else {
                             "$key=${values.joinToString().logSafe()}"
@@ -228,19 +321,20 @@ private fun Application.configureCallLogging() {
                     }.logSafe()
             val duration = call.processingTimeMillis()
             val remoteHost = call.request.origin.remoteHost.logSafe()
-            val coloredStatus =
+            val statusText =
                 when {
-                    status == null -> "\u001B[33mUNKNOWN\u001B[0m"
+                    status == null -> if (colorsEnabled) "\u001B[33mUNKNOWN\u001B[0m" else "UNKNOWN"
+                    !colorsEnabled -> status.toString()
                     status.value < httpStatusSuccess -> "\u001B[32m$status\u001B[0m"
                     status.value < httpStatusRedirect -> "\u001B[33m$status\u001B[0m"
                     else -> "\u001B[31m$status\u001B[0m"
                 }
-            val coloredMethod = "\u001B[36m$httpMethod\u001B[0m"
+            val methodText = if (colorsEnabled) "\u001B[36m$httpMethod\u001B[0m" else httpMethod
             """
             |
             |------------------------ Request Details ------------------------
-            |Status: $coloredStatus
-            |Method: $coloredMethod
+            |Status: $statusText
+            |Method: $methodText
             |Path: $path
             |Query Params: $queryParams
             |Remote Host: $remoteHost

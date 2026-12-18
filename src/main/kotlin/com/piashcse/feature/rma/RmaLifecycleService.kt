@@ -7,6 +7,7 @@ import com.piashcse.database.entities.base.currentUtc
 import com.piashcse.utils.extension.*
 import com.piashcse.utils.validator.ForbiddenException
 import com.piashcse.utils.validator.ValidationException
+import org.jetbrains.exposed.v1.core.eq
 
 /** Shipping and cancellation transitions for approved/requested RMAs. */
 internal object RmaLifecycleService {
@@ -16,14 +17,20 @@ internal object RmaLifecycleService {
         trackingNumber: String,
     ): RmaResponse =
         query {
-            val rma = RmaDAO.findById(rmaId) ?: rmaId.throwNotFound("RMA")
+            val rma =
+                RmaDAO.find { RmaTable.id eq rmaId.entityID(RmaTable) }
+                    .forUpdate()
+                    .firstOrNull() ?: rmaId.throwNotFound("RMA")
             if (rma.userId.value != userId) throw ForbiddenException(Message.Orders.UNAUTHORIZED)
             if (rma.status != RmaStatus.APPROVED) {
                 throw ValidationException("RMA must be approved before shipping")
             }
             trackingNumber.requireNotBlank("Tracking number")
+            if (trackingNumber.trim().length > 100) {
+                throw ValidationException("Tracking number cannot exceed 100 characters")
+            }
             val fromStatus = rma.status
-            rma.trackingNumber = trackingNumber
+            rma.trackingNumber = trackingNumber.trim()
             rma.status = RmaStatus.IN_TRANSIT
             RmaEvents.enqueueStatusChange(rma, fromStatus, rma.status)
             rma.toRmaResponse()
@@ -34,7 +41,10 @@ internal object RmaLifecycleService {
         userId: String,
     ): RmaResponse =
         query {
-            val rma = RmaDAO.findById(rmaId) ?: rmaId.throwNotFound("RMA")
+            val rma =
+                RmaDAO.find { RmaTable.id eq rmaId.entityID(RmaTable) }
+                    .forUpdate()
+                    .firstOrNull() ?: rmaId.throwNotFound("RMA")
             if (rma.userId.value != userId) throw ForbiddenException(Message.Orders.UNAUTHORIZED)
             if (rma.status !in listOf(RmaStatus.REQUESTED, RmaStatus.APPROVED)) {
                 throw ValidationException("RMA cannot be cancelled from status ${rma.status}")

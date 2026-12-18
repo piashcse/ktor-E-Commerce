@@ -6,12 +6,15 @@ import com.piashcse.constants.KycStatus
 import com.piashcse.constants.ShopStatus
 import com.piashcse.constants.UserType
 import com.piashcse.database.entities.InventoryDAO
+import com.piashcse.database.entities.NotificationDAO
+import com.piashcse.database.entities.NotificationTable
 import com.piashcse.database.entities.ProductCategoryDAO
 import com.piashcse.database.entities.ProductDAO
 import com.piashcse.database.entities.SellerDAO
 import com.piashcse.database.entities.ShopCategoryDAO
 import com.piashcse.database.entities.ShopDAO
 import com.piashcse.database.entities.UserDAO
+import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.WarehouseDAO
 import com.piashcse.feature.apikey.ApiKeyCreateRequest
 import com.piashcse.feature.apikey.ApiKeyService
@@ -24,6 +27,8 @@ import com.piashcse.feature.i18n.ProductTranslationRequest
 import com.piashcse.feature.i18n.ProductTranslationService
 import com.piashcse.feature.kyc.KycService
 import com.piashcse.feature.kyc.SellerKycSubmitRequest
+import com.piashcse.feature.notification.InAppNotificationProvider
+import com.piashcse.feature.notification.NotificationMessage
 import com.piashcse.feature.notification.NotificationPreferenceRepositoryImpl
 import com.piashcse.feature.notification.NotificationPreferencesService
 import com.piashcse.feature.outbox.OutboxService
@@ -37,7 +42,9 @@ import com.piashcse.feature.warehouse.WarehouseRepository
 import com.piashcse.feature.warehouse.WarehouseRequest
 import com.piashcse.model.request.ShippingMethodRequest
 import com.piashcse.service.FxService
+import com.piashcse.utils.extension.entityID
 import org.flywaydb.core.Flyway
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -73,6 +80,10 @@ class ServiceIntegrationTest {
             .load()
             .migrate()
         Database.connect(jdbcUrl, user = user, password = dbPassword)
+        transaction {
+            exec("ALTER TABLE notification ADD COLUMN IF NOT EXISTS event_key VARCHAR(200)")
+            exec("CREATE UNIQUE INDEX IF NOT EXISTS notification_event_key_unique ON notification(event_key) WHERE event_key IS NOT NULL")
+        }
 
         val suffix = UUID.randomUUID().toString().take(8)
         lateinit var customerId: String
@@ -230,6 +241,9 @@ class ServiceIntegrationTest {
         kotlinx.coroutines.runBlocking { flags.set(flagKey, FeatureFlagUpdateRequest(true, "integration")) }
         assertTrue(kotlinx.coroutines.runBlocking { flags.isEnabled(flagKey) })
         assertTrue(kotlinx.coroutines.runBlocking { flags.list() }.any { it.key == flagKey })
+        // Cached reads are invalidated by upsert.
+        kotlinx.coroutines.runBlocking { flags.set(flagKey, FeatureFlagUpdateRequest(false, "integration")) }
+        assertTrue(!kotlinx.coroutines.runBlocking { flags.isEnabled(flagKey) })
 
         // Outbox summary/list (tolerates rows produced by other tests)
         val outbox = OutboxService()
@@ -260,6 +274,32 @@ class ServiceIntegrationTest {
         assertEquals("EMAIL", saved.channel)
         assertEquals("EMAIL", kotlinx.coroutines.runBlocking { prefs.get(customerId, "ORDER_PLACED") }.channel)
         assertTrue(kotlinx.coroutines.runBlocking { prefs.list(customerId) }.overrides.isNotEmpty())
+        kotlinx.coroutines.runBlocking { prefs.set(customerId, "default", "email") }
+        assertEquals("EMAIL", kotlinx.coroutines.runBlocking { prefs.list(customerId) }.defaultChannel)
+        assertEquals("EMAIL", kotlinx.coroutines.runBlocking { prefs.get(customerId, "unset_event") }.channel)
+        // In-app notification creation is idempotent for the same event key.
+        val dedupeKey = "ORDER_PLACED:$suffix:$customerId"
+        val message =
+            NotificationMessage(
+                userId = customerId,
+                email = null,
+                eventType = "ORDER_PLACED",
+                title = "Order placed",
+                body = "Your order was placed",
+                resourceType = "ORDER",
+                resourceId = suffix,
+                dedupeKey = dedupeKey,
+            )
+        assertTrue(kotlinx.coroutines.runBlocking { InAppNotificationProvider().send(message) })
+        assertTrue(kotlinx.coroutines.runBlocking { InAppNotificationProvider().send(message) })
+        transaction {
+            val count =
+                NotificationDAO.find {
+                    (NotificationTable.userId eq customerId.entityID(UserTable)) and
+                        (NotificationTable.eventKey eq dedupeKey)
+                }.count()
+            assertEquals(1L, count)
+        }
 
         // Audit log
         val audit = AuditLogRepositoryImpl()

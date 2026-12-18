@@ -2,6 +2,7 @@ package com.piashcse.mapper
 
 import com.piashcse.constants.KycStatus
 import com.piashcse.database.entities.ShopDAO
+import com.piashcse.feature.product.CatalogValidation
 import com.piashcse.model.response.ShopResponse
 
 fun ShopDAO.toShopResponse(
@@ -28,4 +29,5 @@ fun ShopDAO.toShopResponse(
     totalReviews = totalReviews,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    slug = CatalogValidation.seoSlug(name, id.value),
 )

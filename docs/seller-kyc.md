@@ -7,17 +7,23 @@ Seller identity and bank verification required before payouts.
 | Method | Endpoint | Description | Authentication Required |
 |---|---|---|---|
 | <span class="method-badge get">GET</span> | `/api/v1/seller/kyc` | Current KYC state | Yes (Seller) |
-| <span class="method-badge post">POST</span> | `/api/v1/seller/kyc` | Submit business/bank details and optional document URL | Yes (Seller) |
+| <span class="method-badge post">POST</span> | `/api/v1/seller/kyc` | Submit business/bank details and document URL | Yes (Seller) |
+| <span class="method-badge post">POST</span> | `/api/v1/seller/kyc/document` | Upload a KYC document (multipart PDF/image) | Yes (Seller) |
 | <span class="method-badge get">GET</span> | `/api/v1/admin/sellers?status=PENDING` | Admin KYC queue (optional status filter) | Yes (Admin) |
 | <span class="method-badge put">PUT</span> | `/api/v1/admin/sellers/{sellerId}/verify` | Verify KYC | Yes (Admin) |
 | <span class="method-badge put">PUT</span> | `/api/v1/admin/sellers/{sellerId}/reject` | Reject KYC with a reason | Yes (Admin) |
+| <span class="method-badge put">PUT</span> | `/api/v1/admin/sellers/{sellerId}/revoke` | Revoke verified KYC | Yes (Admin) |
+| <span class="method-badge post">POST</span> | `/api/v1/admin/sellers/{sellerId}/reverify` | Re-open rejected/not-submitted KYC for review | Yes (Admin) |
 | <span class="method-badge post">POST</span> | `/api/v1/admin/sellers/bulk/reject` | Admin: bulk reject KYC | Yes |
 | <span class="method-badge post">POST</span> | `/api/v1/admin/sellers/bulk/verify` | Admin: bulk verify KYC | Yes |
 | <span class="method-badge get">GET</span> | `/api/v1/admin/sellers/export` | Admin: export KYC submissions CSV | Yes |
 | <span class="method-badge get">GET</span> | `/api/v1/admin/sellers/{sellerId}/history` | Admin: KYC decision history | Yes |
 | <span class="method-badge get">GET</span> | `/api/v1/seller/kyc/history` | Get my KYC submission history | Yes |
 
-States: `NOT_SUBMITTED → PENDING → VERIFIED` or `PENDING → REJECTED`.
+States: `NOT_SUBMITTED → PENDING → VERIFIED` or `PENDING → REJECTED`. `REJECTED` and
+`NOT_SUBMITTED` may resubmit; resubmitting while `PENDING` returns `409`. `VERIFIED` is terminal
+until an admin revokes it (`VERIFIED → REJECTED`). Admin verify/reject/revoke actions are audited
+with the acting admin; transitions row-lock the seller.
 
 ### 1. Submit KYC
 
@@ -38,8 +44,12 @@ States: `NOT_SUBMITTED → PENDING → VERIFIED` or `PENDING → REJECTED`.
 }
 ```
 
-All fields are optional; submitting sets the status to `PENDING`. A `documentUrl` must point to an
-already-uploaded document.
+Required: `businessName`, `documentUrl`, `bankName`, `bankAccountNumber`. Business registration,
+tax id and routing number are optional. Submitting sets `PENDING` and stores history. `documentUrl`
+must be an uploaded `/uploads/kyc/...` or `/uploads/kyc-documents/...` PDF/image path (or HTTPS
+PDF/image URL) with a supported extension; upload files first via `POST /api/v1/seller/kyc/document`
+(multipart PDF/JPEG/PNG/WebP, max 5 MB, magic-byte checked). Responses mask `taxId` and
+`businessRegistrationNumber` (last 4 visible) and never return the bank account number.
 
 ### 2. Verify / reject
 
@@ -55,7 +65,7 @@ already-uploaded document.
 ```
 
 Marks the seller `REJECTED` and stores `rejectionReason`, which is returned by
-`GET /api/v1/seller/kyc`.
+`GET /api/v1/seller/kyc`. Admin history for an unknown seller returns `404`.
 
 ```bash
 curl -X 'PUT' \

@@ -9,7 +9,10 @@ class ManualPaymentGateway : PaymentGateway {
     override val name: String = "CASH_ON_DELIVERY"
     override val provider: PaymentProvider = PaymentProvider.MANUAL
 
-    override fun supports(paymentMethod: PaymentMethod): Boolean = paymentMethod == PaymentMethod.COD
+    override fun supports(paymentMethod: PaymentMethod): Boolean =
+        paymentMethod == PaymentMethod.COD || paymentMethod == PaymentMethod.BANK_TRANSFER
+
+    override fun ownsProviderReference(providerReference: String): Boolean = false
 
     override suspend fun charge(
         orderId: String,
@@ -21,18 +24,24 @@ class ManualPaymentGateway : PaymentGateway {
         idempotencyKey: String?,
         require3ds: Boolean,
     ): GatewayChargeResult =
-        if (paymentMethod == PaymentMethod.COD) {
+        if (supports(paymentMethod)) {
+            val status = if (paymentMethod == PaymentMethod.COD) "manual_cod" else "manual_bank_transfer"
             GatewayChargeResult(
                 success = true,
                 captured = false,
                 gatewayTransactionId = transactionId,
-                providerStatus = "manual",
-                message = "Cash on delivery recorded; payment will be confirmed on collection",
+                providerStatus = status,
+                message =
+                    if (paymentMethod == PaymentMethod.COD) {
+                        "Cash on delivery recorded; payment will be confirmed on collection"
+                    } else {
+                        "Bank transfer recorded; payment will be confirmed when the transfer clears"
+                    },
             )
         } else {
             GatewayChargeResult(
                 success = false,
-                message = "No payment provider is configured for $paymentMethod. Use CASH_ON_DELIVERY or configure a gateway.",
+                message = "No payment provider is configured for $paymentMethod. Use COD or BANK_TRANSFER, or configure a gateway.",
             )
         }
 

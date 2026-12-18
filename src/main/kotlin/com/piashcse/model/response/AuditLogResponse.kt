@@ -17,4 +17,7 @@ data class AuditLogResponse(
     val outcome: String,
     val executedAt: String,
     val createdAt: String,
+    val requestId: String? = null,
+    val prevHash: String? = null,
+    val entryHash: String? = null,
 )

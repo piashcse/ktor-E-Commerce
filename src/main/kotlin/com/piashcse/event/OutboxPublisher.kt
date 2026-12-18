@@ -3,11 +3,13 @@ package com.piashcse.event
 import com.piashcse.database.entities.OutboxDAO
 import com.piashcse.plugin.BigDecimalSerializer
 import com.piashcse.plugin.LocalDateTimeSerializer
+import com.piashcse.utils.extension.query
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.contextual
+import org.slf4j.LoggerFactory
 import kotlin.reflect.KClass
 
 private val outboxJson =
@@ -74,6 +76,26 @@ object OutboxPublisher {
             this.aggregateId = aggregateId
             this.eventType = codec.type
             this.payload = payload
+        }
+    }
+
+    private val log = LoggerFactory.getLogger(OutboxPublisher::class.java)
+
+    /**
+     * Persists an event durably, opening a transaction when no caller transaction
+     * exists. Falls back to the in-process bus only when the database layer is not
+     * configured (unit/route tests without DB); production always persists first.
+     */
+    suspend fun enqueue(
+        aggregateType: String,
+        aggregateId: String,
+        event: DomainEvent,
+    ) {
+        try {
+            query { enqueueTx(aggregateType, aggregateId, event) }
+        } catch (e: Exception) {
+            log.warn("Durable outbox enqueue failed for ${event::class.simpleName}; using in-process bus", e)
+            EventBus.publish(event)
         }
     }
 

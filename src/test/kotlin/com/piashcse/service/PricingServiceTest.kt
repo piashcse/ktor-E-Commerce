@@ -7,10 +7,17 @@ import kotlin.test.assertEquals
 
 class PricingServiceTest {
     @Test
-    fun `breakdown adds shipping and tax`() {
-        val b = PricingService.breakdown(BigDecimal("100.00"), BigDecimal("10.00"))
+    fun `breakdown adds explicit shipping and tax`() {
+        val b = PricingService.breakdown(BigDecimal("100.00"), BigDecimal("10.00"), taxAmount = BigDecimal("5.00"))
         assertEquals(BigDecimal("5.00"), b.taxAmount)
         assertEquals(BigDecimal("115.00"), b.total)
+    }
+
+    @Test
+    fun `breakdown has no hardcoded tax fallback`() {
+        val b = PricingService.breakdown(BigDecimal("100.00"), BigDecimal("10.00"))
+        assertEquals(BigDecimal("0.00"), b.taxAmount)
+        assertEquals(BigDecimal("110.00"), b.total)
     }
 
     @Test

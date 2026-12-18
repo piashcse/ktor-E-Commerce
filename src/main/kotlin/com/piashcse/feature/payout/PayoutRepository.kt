@@ -44,6 +44,12 @@ data class PayoutRequestResponse(
     val rowCount: Int = 0,
     val allowedActions: List<String> = emptyList(),
     val createdAt: String?,
+    val payoutMethod: String? = null,
+    val transferReference: String? = null,
+    val approvedBy: String? = null,
+    val approvedAt: String? = null,
+    val paidBy: String? = null,
+    val paidAt: String? = null,
 )
 
 @Serializable
@@ -53,7 +59,11 @@ data class PayoutRequestDetailResponse(
 )
 
 @Serializable
-data class PayoutDecisionRequest(val reason: String? = null)
+data class PayoutDecisionRequest(
+    val reason: String? = null,
+    val payoutMethod: String? = null,
+    val transferReference: String? = null,
+)
 
 @Serializable
 data class PayoutBalanceResponse(
@@ -74,6 +84,7 @@ data class SellerStatementRow(
     val currency: String,
     val status: String,
     val createdAt: String,
+    val refunded: Boolean = status == "REFUNDED",
 )
 
 @Serializable
@@ -90,6 +101,10 @@ data class SellerStatementResponse(
     val taxCollected: String,
     val rowCount: Int,
     val rows: List<SellerStatementRow>,
+    val refunded: String = "0.00",
+    val taxRefunded: String = "0.00",
+    val debtRecovered: String = "0.00",
+    val debtOutstanding: String = "0.00",
 )
 
 interface PayoutRepository {
@@ -134,14 +149,23 @@ interface PayoutRepository {
         offset: Int,
     ): PaginatedResponse<PayoutRequestResponse>
 
-    suspend fun approvePayoutRequest(requestId: String): PayoutRequestResponse
+    suspend fun approvePayoutRequest(
+        requestId: String,
+        actorId: String? = null,
+    ): PayoutRequestResponse
 
     suspend fun rejectPayoutRequest(
         requestId: String,
         reason: String?,
+        actorId: String? = null,
     ): PayoutRequestResponse
 
-    suspend fun payPayoutRequest(requestId: String): PayoutRequestResponse
+    suspend fun payPayoutRequest(
+        requestId: String,
+        actorId: String? = null,
+        payoutMethod: String? = null,
+        transferReference: String? = null,
+    ): PayoutRequestResponse
 
     suspend fun sellerPayoutRequestDetail(
         sellerUserId: String,
@@ -160,13 +184,18 @@ interface PayoutRepository {
         amount: BigDecimal,
         requestKey: String?,
         currency: String? = null,
+        payoutMethod: String? = null,
     ): List<PayoutResponse>
 
-    suspend fun approvePayout(payoutId: String): PayoutResponse
+    suspend fun approvePayout(
+        payoutId: String,
+        actorId: String? = null,
+    ): PayoutResponse
 
     suspend fun rejectPayout(
         payoutId: String,
         reason: String? = null,
+        actorId: String? = null,
     ): PayoutResponse
 }
 
@@ -175,6 +204,8 @@ data class PayoutRequest(
     @Contextual val amount: BigDecimal,
     /** ISO currency; required when the seller has balances in multiple currencies. */
     val currency: String? = null,
+    /** Optional payout rail metadata (e.g. BANK_TRANSFER, WALLET). */
+    val payoutMethod: String? = null,
 ) {
     init {
         validate(this) {

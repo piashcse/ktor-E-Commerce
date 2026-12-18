@@ -21,5 +21,7 @@ data class ShopRequest(
             validate(ShopRequest::name).isNotNull().isNotEmpty()
             validate(ShopRequest::categoryId).isNotNull().isNotEmpty()
         }
+        if (logo != null) com.piashcse.feature.product.CatalogValidation.validateImageUrl(logo, "logo")
+        if (coverImage != null) com.piashcse.feature.product.CatalogValidation.validateImageUrl(coverImage, "coverImage")
     }
 }

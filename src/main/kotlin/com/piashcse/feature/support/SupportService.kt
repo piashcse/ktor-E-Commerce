@@ -15,6 +15,8 @@ import com.piashcse.event.OutboxAggregate
 import com.piashcse.event.OutboxPublisher
 import com.piashcse.event.SendEmailEvent
 import com.piashcse.service.AppMetrics
+import com.piashcse.service.UploadPurpose
+import com.piashcse.service.UploadService
 import com.piashcse.utils.common.PaginatedResponse
 import com.piashcse.utils.extension.entityID
 import com.piashcse.utils.extension.query
@@ -53,6 +55,8 @@ class SupportService {
                     priority = request.priority
                     status = TicketStatus.OPEN
                     lastMessageAt = now
+                    responseDueAt = now.plusHours(responseHours(request.priority))
+                    resolutionDueAt = now.plusHours(resolutionHours(request.priority))
                 }
             val message =
                 SupportMessageDAO.new {
@@ -179,21 +183,39 @@ class SupportService {
         storageName: String,
         sizeBytes: Long,
         isAdmin: Boolean = false,
-    ): TicketAttachmentResponse =
-        query {
-            val ticket = SupportTicketDAO.findById(ticketId) ?: ticketId.throwNotFound("Ticket")
-            if (!isAdmin && ticket.userId.value != userId) {
-                throw ForbiddenException("Ticket belongs to another account")
+    ): TicketAttachmentResponse {
+        try {
+            return query {
+                val ticket = SupportTicketDAO.findById(ticketId) ?: ticketId.throwNotFound("Ticket")
+                if (!isAdmin && ticket.userId.value != userId) {
+                    throw ForbiddenException("Ticket belongs to another account")
+                }
+                val safeFileName = sanitizeAttachmentFileName(fileName)
+                val safeContentType = sanitizeAttachmentContentType(contentType)
+                if (sizeBytes < 0) throw ValidationException("Attachment size cannot be negative")
+                if (storageName.isBlank() ||
+                    storageName.contains('/') ||
+                    storageName.contains('\\') ||
+                    storageName.contains("..")
+                ) {
+                    throw ValidationException("Invalid attachment storage name")
+                }
+                SupportAttachmentDAO.new {
+                    this.ticketId = ticket.id
+                    this.uploadedBy = userId.entityID(UserTable)
+                    this.fileName = safeFileName
+                    this.contentType = safeContentType
+                    this.storageName = storageName
+                    this.sizeBytes = sizeBytes
+                }.toAttachmentResponse()
             }
-            SupportAttachmentDAO.new {
-                this.ticketId = ticket.id
-                this.uploadedBy = userId.entityID(UserTable)
-                this.fileName = fileName.take(255)
-                this.contentType = contentType?.take(100)
-                this.storageName = storageName
-                this.sizeBytes = sizeBytes
-            }.toAttachmentResponse()
+        } catch (e: Throwable) {
+            // Uploaded files must not be orphaned when ticket lookup, permission
+            // checks or the DB insert fail.
+            UploadService.delete(UploadPurpose.SUPPORT, storageName)
+            throw e
         }
+    }
 
     suspend fun attachmentForCustomer(
         userId: String,

@@ -89,8 +89,8 @@ class PaymentRiskDAO(id: EntityID<String>) : BaseEntity(id, PaymentRiskTable) {
 object ChargebackTable : BaseIdTable("chargeback") {
     val paymentId = reference("payment_id", PaymentTable.id).index()
     val orderId = reference("order_id", OrderTable.id).index()
-    val providerDisputeId = varchar("provider_dispute_id", 150).nullable()
-    val amount = decimal("amount", 10, 2)
+    val providerDisputeId = varchar("provider_dispute_id", 150).nullable().uniqueIndex()
+    val amount = decimal("amount", 12, 2)
     val currency = varchar("currency", 3).default(AppConstants.DEFAULT_CURRENCY)
     val status =
         enumerationByName("status", 30, ChargebackStatus::class)

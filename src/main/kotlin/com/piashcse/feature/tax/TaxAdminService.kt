@@ -159,10 +159,17 @@ internal object TaxAdminService {
                     throw ValidationException("User not found")
                 }
             }
+            val normalizedTaxId = request.businessTaxId?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+            if (request.userId.isNullOrBlank() && normalizedTaxId == null) {
+                throw ValidationException("A customer or business tax id is required")
+            }
+            if (normalizedTaxId != null && normalizedTaxId.length > 50) {
+                throw ValidationException("businessTaxId cannot exceed 50 characters")
+            }
             TaxExemptionDAO.new {
                 userId = request.userId?.takeIf { it.isNotBlank() }?.entityID(UserTable)
-                businessTaxId = request.businessTaxId?.takeIf { it.isNotBlank() }
-                country = request.country?.takeIf { it.isNotBlank() }?.uppercase()
+                businessTaxId = normalizedTaxId
+                country = request.country?.trim()?.takeIf { it.isNotBlank() }?.uppercase()
                 reason = request.reason
                 certificateUrl = request.certificateUrl
                 isActive = request.isActive

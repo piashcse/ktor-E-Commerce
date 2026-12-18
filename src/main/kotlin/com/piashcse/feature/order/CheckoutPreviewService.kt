@@ -3,14 +3,15 @@ package com.piashcse.feature.order
 import com.piashcse.constants.AppConstants
 import com.piashcse.constants.Message
 import com.piashcse.feature.config.StorefrontSettings
+import com.piashcse.feature.coupon.CouponLine
 import com.piashcse.feature.coupon.CouponRules
+import com.piashcse.feature.coupon.CouponSnapshot
 import com.piashcse.feature.coupon.toSnapshot
 import com.piashcse.feature.i18n.I18nService
 import com.piashcse.feature.loyalty.LoyaltyService
+import com.piashcse.feature.promotion.PromotionMatch
 import com.piashcse.feature.promotion.PromotionService
-import com.piashcse.feature.tax.TaxQuote
 import com.piashcse.feature.tax.TaxService
-import com.piashcse.feature.tax.TaxTotals
 import com.piashcse.model.request.CheckoutRequest
 import com.piashcse.model.response.CheckoutSummaryResponse
 import com.piashcse.model.response.TaxLineResponse
@@ -31,78 +32,19 @@ internal class CheckoutPreviewService(
 ) {
     private val i18n = I18nService()
 
-    private data class TaxPreview(
-        val tax: BigDecimal,
-        val exclusiveTax: BigDecimal,
-        val lines: List<TaxLineResponse>,
-    )
-
-    private data class CouponPreviewResult(
-        val response: CheckoutSummaryResponse,
-        val eligibleProductIds: Set<String>?,
-    )
-
-    /** Order-currency subtotal using the same unit rounding as placeOrder. */
-    private fun checkoutSubtotal(
-        context: CheckoutContext,
-        fxRate: BigDecimal,
-    ): BigDecimal =
-        Money.scale2(
-            context.cartItems.fold(BigDecimal.ZERO) { acc, cartItem ->
-                val product = context.productsMap[cartItem.productId.value] ?: return@fold acc
-                val variant = cartItem.variantId?.value?.let(context.variantsMap::get)
-                val unit = PricingService.toCurrency(PricingService.unitPriceUsd(product, variant), fxRate)
-                acc.add(Money.unitTotal(unit, cartItem.quantity))
-            },
-        )
-
-    private fun checkoutSubtotalUsd(context: CheckoutContext): BigDecimal =
-        PricingService.subtotal(
-            context.cartItems.map { cartItem ->
-                val product =
-                    context.productsMap[cartItem.productId.value]
-                        ?: throw ValidationException(Message.Orders.PRODUCT_NOT_FOUND)
-                val variant = cartItem.variantId?.value?.let(context.variantsMap::get)
-                PricingService.unitPriceUsd(product, variant) to cartItem.quantity
-            },
-        )
-
-    private fun checkoutShipping(
-        context: CheckoutContext,
-        subUsd: BigDecimal,
-        fxRate: BigDecimal,
-    ): BigDecimal {
-        val shopsWithShipping =
-            context.cartItems
-                .mapNotNull { context.productsMap[it.productId.value] }
-                .filter { !it.isDigital }
-                .groupBy { it.shopId?.value }
-                .count { (_, products) -> products.any { !it.freeShipping } }
-        return if (context.pickupWarehouse != null ||
-            shopsWithShipping == 0 ||
-            StorefrontSettings.freeShippingReached(subUsd)
-        ) {
-            BigDecimal.ZERO.setScale(2)
-        } else {
-            PricingService.toCurrency(PricingService.shipping(context.shippingMethod.price, shopsWithShipping), fxRate)
-        }
-    }
-
-    private fun checkoutTaxPreview(
+    private fun pricingLines(
         context: CheckoutContext,
         userId: String,
         businessTaxId: String?,
-        fxRate: BigDecimal,
-    ): TaxPreview {
-        var taxTotals = TaxTotals()
-        val lines = mutableListOf<TaxLineResponse>()
-        context.cartItems.forEach { cartItem ->
+    ): List<PricingLineInput> =
+        context.cartItems.map { cartItem ->
             val product =
                 context.productsMap[cartItem.productId.value]
                     ?: throw ValidationException(Message.Orders.PRODUCT_NOT_FOUND)
             val variant = cartItem.variantId?.value?.let(context.variantsMap::get)
-            val unit = PricingService.toCurrency(PricingService.unitPriceUsd(product, variant), fxRate)
-            val line = Money.unitTotal(unit, cartItem.quantity)
+            val shopId =
+                product.shopId?.value
+                    ?: throw ValidationException(Message.Orders.productDoesNotBelongToShop(product.id.value))
             val quote =
                 taxService.resolve(
                     country = context.taxCountry,
@@ -112,130 +54,18 @@ internal class CheckoutPreviewService(
                     userId = userId,
                     businessTaxId = businessTaxId,
                 )
-            val amounts = taxService.apply(line, quote)
-            taxTotals = taxTotals.add(amounts, quote)
-            lines +=
-                TaxLineResponse(
-                    productId = product.id.value,
-                    taxClassId = quote.taxClassId,
-                    rate = quote.rate.toPlainString(),
-                    inclusive = quote.inclusive,
-                    netAmount = amounts.net.toPlainString(),
-                    taxAmount = amounts.tax.toPlainString(),
-                    grossAmount = amounts.gross.toPlainString(),
-                )
-        }
-        val totals = taxTotals.normalized()
-        return TaxPreview(totals.tax, totals.exclusiveTax, lines)
-    }
-
-    private fun couponPreview(
-        response: CheckoutSummaryResponse,
-        code: String,
-        userId: String,
-        context: CheckoutContext,
-        sub: BigDecimal,
-        ship: BigDecimal,
-        exclusiveTax: BigDecimal,
-        fxRate: BigDecimal,
-    ): CouponPreviewResult {
-        // A mistyped promo code must never blank the whole totals panel:
-        // report validity inline and keep the undiscounted totals.
-        return try {
-            val snapshot = CouponCheckoutSupport.load(code, userId = userId).toSnapshot()
-            val lines = CouponCheckoutSupport.lines(context.cartItems, context.productsMap, context.variantsMap)
-            val eligibleUsd = CouponRules.eligibleSubtotalUsd(snapshot, lines)
-            CouponRules.eligibilityError(snapshot, eligibleUsd)?.let { throw ValidationException(it) }
-            val discount = PricingService.toCurrency(CouponRules.discountUsd(snapshot, eligibleUsd), fxRate)
-            val total = Money.scale2(sub.add(ship).add(exclusiveTax).subtract(discount).max(BigDecimal.ZERO))
-            val eligibleProductIds =
-                context.productsMap.values
-                    .filter { product ->
-                        CouponRules.matches(snapshot, product.shopId?.value, product.categoryId.value)
-                    }.map { product -> product.id.value }
-                    .toSet()
-            CouponPreviewResult(
-                response.copy(
-                    couponCode = code,
-                    couponValid = true,
-                    discountAmount = discount.toPlainString(),
-                    total = total.toPlainString(),
-                ),
-                eligibleProductIds,
-            )
-        } catch (error: ValidationException) {
-            CouponPreviewResult(
-                response.copy(
-                    couponCode = code,
-                    couponValid = false,
-                    couponError = error.message ?: "Coupon is not valid",
-                ),
-                null,
+            PricingLineInput(
+                key = cartItem.id.value,
+                shopId = shopId,
+                productId = product.id.value,
+                categoryId = product.categoryId.value,
+                taxQuote = quote,
+                unitPriceUsd = PricingService.unitPriceUsd(product, variant),
+                quantity = cartItem.quantity,
+                isDigital = product.isDigital,
+                freeShipping = product.freeShipping,
             )
         }
-    }
-
-    /** Coupons/promotions reduce the taxable base; refresh line tax before redemptions. */
-    private fun applyDiscountToTax(
-        response: CheckoutSummaryResponse,
-        taxLines: List<TaxLineResponse>,
-        eligibleProductIds: Set<String>?,
-        sub: BigDecimal,
-    ): CheckoutSummaryResponse {
-        val discount = BigDecimal(response.discountAmount)
-        if (discount <= BigDecimal.ZERO) return response
-        val discountBase =
-            if (eligibleProductIds == null) {
-                sub
-            } else {
-                taxLines
-                    .filter { it.productId in eligibleProductIds }
-                    .fold(BigDecimal.ZERO) { acc, line -> acc.add(BigDecimal(line.grossAmount)) }
-            }
-        var recalculatedTax = BigDecimal.ZERO
-        var recalculatedExclusive = BigDecimal.ZERO
-        val recalculatedLines =
-            taxLines.map { line ->
-                if (eligibleProductIds != null && line.productId !in eligibleProductIds) {
-                    recalculatedTax = recalculatedTax.add(BigDecimal(line.taxAmount))
-                    if (!line.inclusive) recalculatedExclusive = recalculatedExclusive.add(BigDecimal(line.taxAmount))
-                    return@map line
-                }
-                val gross = BigDecimal(line.grossAmount)
-                val share =
-                    if (discountBase > BigDecimal.ZERO) {
-                        Money.proportionalSplit(discount, gross, discountBase)
-                    } else {
-                        BigDecimal.ZERO
-                    }
-                val amounts =
-                    taxService.apply(
-                        gross.subtract(share).max(BigDecimal.ZERO),
-                        TaxQuote(
-                            rate = BigDecimal(line.rate),
-                            inclusive = line.inclusive,
-                            taxClassId = line.taxClassId,
-                        ),
-                    )
-                recalculatedTax = recalculatedTax.add(amounts.tax)
-                if (!line.inclusive) recalculatedExclusive = recalculatedExclusive.add(amounts.tax)
-                line.copy(
-                    netAmount = amounts.net.toPlainString(),
-                    taxAmount = amounts.tax.toPlainString(),
-                    grossAmount = amounts.gross.toPlainString(),
-                )
-            }
-        return response.copy(
-            taxAmount = Money.scale2(recalculatedTax).toPlainString(),
-            taxLines = recalculatedLines,
-            total =
-                Money.scale2(
-                    sub.subtract(discount).max(BigDecimal.ZERO)
-                        .add(BigDecimal(response.shippingCost))
-                        .add(recalculatedExclusive),
-                ).toPlainString(),
-        )
-    }
 
     private fun applyWalletPreview(
         response: CheckoutSummaryResponse,
@@ -243,22 +73,30 @@ internal class CheckoutPreviewService(
         userId: String,
         fxRate: BigDecimal,
     ): CheckoutSummaryResponse {
+        val giftError = CheckoutPricing.giftCardPreviewError(request.giftCardCode)
         val preview =
             loyaltyService.redemptionPreviewTx(
                 userId = userId,
                 points = request.usePoints,
                 walletCreditUsd = request.walletCredit,
-                giftCardCode = request.giftCardCode,
+                giftCardCode = if (giftError == null) request.giftCardCode else null,
             )
         val responseTotal = BigDecimal(response.total)
         val totalUsd = responseTotal.divide(fxRate, 2, RoundingMode.HALF_UP)
         val walletUsd = preview.pointsUsd.add(preview.creditUsd).min(totalUsd)
-        val giftUsd = preview.giftCardUsd.min(totalUsd.subtract(walletUsd).max(BigDecimal.ZERO))
+        val giftUsd =
+            if (giftError == null) {
+                preview.giftCardUsd.min(totalUsd.subtract(walletUsd).max(BigDecimal.ZERO))
+            } else {
+                BigDecimal.ZERO
+            }
         val walletDiscount = PricingService.toCurrency(walletUsd, fxRate).min(responseTotal)
-        val giftDiscount = PricingService.toCurrency(giftUsd, fxRate).min(responseTotal.subtract(walletDiscount))
+        val giftDiscount =
+            PricingService.toCurrency(giftUsd, fxRate).min(responseTotal.subtract(walletDiscount).max(BigDecimal.ZERO))
         return response.copy(
             walletDiscount = walletDiscount.toPlainString(),
             giftCardDiscount = giftDiscount.toPlainString(),
+            giftCardError = giftError,
             total =
                 Money.scale2(
                     responseTotal.subtract(walletDiscount).subtract(giftDiscount).max(BigDecimal.ZERO),
@@ -290,6 +128,7 @@ internal class CheckoutPreviewService(
         )
     }
 
+    @Suppress("LongMethod")
     suspend fun summary(
         userId: String,
         checkoutRequest: CheckoutRequest,
@@ -298,61 +137,126 @@ internal class CheckoutPreviewService(
         val fxRate = if (currency != AppConstants.DEFAULT_CURRENCY) fxService.rateTo(currency) else BigDecimal.ONE
         return query {
             val context = CheckoutContextLoader.load(userId, checkoutRequest)
-            val subUsd = checkoutSubtotalUsd(context)
-            val sub = checkoutSubtotal(context, fxRate)
-            val ship = checkoutShipping(context, subUsd, fxRate)
-            val taxPreview = checkoutTaxPreview(context, userId, checkoutRequest.businessTaxId, fxRate)
+            val lines = pricingLines(context, userId, checkoutRequest.businessTaxId)
+            if (lines.isEmpty()) throw ValidationException(Message.Cart.EMPTY_CART)
+            val subtotalUsd = PricingService.subtotal(lines.map { it.unitPriceUsd to it.quantity })
+            val shippingTaxQuote =
+                taxService.resolve(
+                    country = context.taxCountry,
+                    region = context.taxRegion,
+                    categoryId = null,
+                    taxClassId = null,
+                    userId = userId,
+                    businessTaxId = checkoutRequest.businessTaxId,
+                )
+
+            val rawCoupon = checkoutRequest.couponCode?.trim()?.takeIf { it.isNotBlank() }
+            val normalizedCoupon = rawCoupon?.let { CouponRules.normalize(it) }
+            var couponSnapshot: CouponSnapshot? = null
+            var couponDiscountUsd: BigDecimal? = null
+            var couponError: String? = null
+            var promotionByShop: Map<String, PromotionMatch> = emptyMap()
+
+            if (normalizedCoupon != null) {
+                try {
+                    val coupon = CouponCheckoutSupport.load(normalizedCoupon, userId = userId)
+                    val snapshot = coupon.toSnapshot()
+                    val couponLines =
+                        lines.map {
+                            CouponLine(
+                                productShopId = it.shopId,
+                                productCategoryId = it.categoryId,
+                                unitPriceUsd = it.unitPriceUsd,
+                                quantity = it.quantity,
+                            )
+                        }
+                    val eligibleUsd = CouponRules.eligibleSubtotalUsd(snapshot, couponLines)
+                    CouponRules.eligibilityError(snapshot, eligibleUsd)?.let { throw ValidationException(it) }
+                    val eligibleShopCount =
+                        lines.filter { CouponRules.matches(snapshot, it.shopId, it.categoryId) }
+                            .map { it.shopId }
+                            .distinct()
+                            .size
+                    if (snapshot.usageLimit != null && snapshot.usageCount + eligibleShopCount > snapshot.usageLimit) {
+                        throw ValidationException(Message.Orders.COUPON_LIMIT_REACHED)
+                    }
+                    couponSnapshot = snapshot
+                    couponDiscountUsd = CouponRules.discountUsd(snapshot, eligibleUsd)
+                } catch (error: ValidationException) {
+                    couponError = error.message ?: "Coupon is not valid"
+                }
+            } else {
+                val shopSubtotalsUsd =
+                    lines.groupBy { it.shopId }
+                        .mapValues { (_, shopLines) ->
+                            PricingService.subtotal(shopLines.map { it.unitPriceUsd to it.quantity })
+                        }
+                val rawMatches = promotionService.evaluateForShopsTx(shopSubtotalsUsd)
+                // Preview only displays a promotion when its remaining usage can
+                // cover every matched split order (placement reserves atomically).
+                promotionByShop =
+                    rawMatches.entries
+                        .groupBy { it.value.id }
+                        .flatMap { (_, entries) ->
+                            val limit = entries.first().value.usageLimit
+                            val used = entries.first().value.usageCount
+                            if (limit == null || used + entries.size <= limit) entries else emptyList()
+                        }.associate { it.key to it.value }
+            }
+
+            val pricing =
+                CheckoutPricing.compute(
+                    lines = lines,
+                    fxRate = fxRate,
+                    currency = currency,
+                    shippingMethodPriceUsd = context.shippingMethod.price,
+                    pickup = context.pickupWarehouse != null,
+                    freeShippingReached = StorefrontSettings.freeShippingReached(subtotalUsd),
+                    shippingTaxQuote = shippingTaxQuote,
+                    coupon = couponSnapshot,
+                    couponDiscountUsd = couponDiscountUsd,
+                    couponCode = normalizedCoupon,
+                    promotionByShop = promotionByShop,
+                )
+
+            val lineOrder = lines.mapIndexed { index, line -> line.key to index }.toMap()
+            val taxLines =
+                pricing.orders.flatMap { it.lines }
+                    .sortedBy { lineOrder[it.key] ?: Int.MAX_VALUE }
+                    .map { line ->
+                        TaxLineResponse(
+                            productId = line.productId,
+                            taxClassId = line.taxClassId,
+                            rate = line.taxRate.toPlainString(),
+                            inclusive = line.taxInclusive,
+                            netAmount = line.netAmount.toPlainString(),
+                            taxAmount = line.taxAmount.toPlainString(),
+                            grossAmount = line.taxGrossAmount.toPlainString(),
+                        )
+                    }
+            val subTotal = pricing.orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(order.subTotal) }
+            val shippingCost = pricing.orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(order.shippingCost) }
+            val taxAmount = pricing.orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(order.taxAmount) }
+            val discountAmount = pricing.orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(order.discountAmount) }
+            val total = pricing.orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(order.total) }
 
             var response =
                 CheckoutSummaryResponse(
-                    subTotal = sub.toPlainString(),
-                    shippingCost = ship.toPlainString(),
-                    taxAmount = taxPreview.tax.toPlainString(),
-                    taxInclusive = taxPreview.lines.any { it.inclusive },
-                    total = Money.scale2(sub.add(ship).add(taxPreview.exclusiveTax)).toPlainString(),
+                    subTotal = subTotal.toPlainString(),
+                    shippingCost = shippingCost.toPlainString(),
+                    taxAmount = taxAmount.toPlainString(),
+                    taxInclusive = taxLines.any { it.inclusive } || (shippingCost > BigDecimal.ZERO && shippingTaxQuote.inclusive),
+                    discountAmount = discountAmount.toPlainString(),
+                    total = total.toPlainString(),
                     itemCount = context.cartItems.sumOf { it.quantity },
                     currency = currency,
-                    taxLines = taxPreview.lines,
+                    taxLines = taxLines,
+                    couponCode = normalizedCoupon,
+                    couponValid = normalizedCoupon?.let { couponError == null },
+                    couponError = couponError,
                 )
-
-            var eligibleCouponProductIds: Set<String>? = null
-            val couponCode = checkoutRequest.couponCode
-            if (couponCode == null) {
-                promotionService.evaluateTx(subUsd, context.itemsByShop.keys)?.let { promotion ->
-                    val discount = PricingService.toCurrency(promotion.discount, fxRate)
-                    val discountedShipping = if (promotion.freeShipping) BigDecimal.ZERO.setScale(2) else ship
-                    response =
-                        response.copy(
-                            shippingCost = discountedShipping.toPlainString(),
-                            discountAmount = discount.toPlainString(),
-                            total =
-                                Money.scale2(
-                                    sub.add(discountedShipping)
-                                        .add(taxPreview.exclusiveTax)
-                                        .subtract(discount)
-                                        .max(BigDecimal.ZERO),
-                                ).toPlainString(),
-                        )
-                }
-            } else {
-                val preview =
-                    couponPreview(
-                        response,
-                        couponCode,
-                        userId,
-                        context,
-                        sub,
-                        ship,
-                        taxPreview.exclusiveTax,
-                        fxRate,
-                    )
-                response = preview.response
-                eligibleCouponProductIds = preview.eligibleProductIds
-            }
-
-            response = applyDiscountToTax(response, taxPreview.lines, eligibleCouponProductIds, sub)
             response = applyWalletPreview(response, checkoutRequest, userId, fxRate)
-            formatSummary(response, currency, checkoutRequest, fxRate, subUsd)
+            formatSummary(response, currency, checkoutRequest, fxRate, subtotalUsd)
         }
     }
 }

@@ -103,6 +103,8 @@ class B2bPurchaseOrderService {
                     ProductTable.id inList quoteItems.map { it.productId }
                 }.associateBy { it.id.value }
             val buyerEmail = UserDAO.findById(po.buyerUserId.value)?.email.orEmpty()
+            val quoteProducts = B2bQuoteDAO.findById(po.quoteId.value)
+            val taxAmount = quoteProducts?.taxAmount ?: BigDecimal.ZERO.setScale(2)
             val order =
                 OrderDAO.new {
                     this.userId = po.buyerUserId
@@ -111,9 +113,9 @@ class B2bPurchaseOrderService {
                         "B2B-${currentUtc().toLocalDate().toString().replace("-", "")}-${UUID.randomUUID().toString().take(6).uppercase()}"
                     status = OrderStatus.CONFIRMED
                     paymentStatus = PaymentStatus.PENDING
-                    subTotal = po.total
+                    subTotal = po.total.subtract(taxAmount).max(BigDecimal.ZERO).setScale(2)
                     shippingCost = BigDecimal.ZERO.setScale(2)
-                    taxAmount = BigDecimal.ZERO.setScale(2)
+                    this.taxAmount = taxAmount
                     total = po.total
                     currency = po.currency
                     fxRate = BigDecimal.ONE

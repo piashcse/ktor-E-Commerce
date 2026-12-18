@@ -12,9 +12,33 @@ import com.piashcse.database.entities.base.currentUtc
 import com.piashcse.utils.common.DateTimes.toUtcString
 import com.piashcse.utils.extension.entityID
 import com.piashcse.utils.extension.throwNotFound
+import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import java.time.LocalDateTime
+
+internal val SUPPORT_ATTACHMENT_TYPES = setOf("image/jpeg", "image/png", "image/webp")
+
+internal fun sanitizeAttachmentFileName(raw: String): String {
+    val cleaned =
+        raw
+            .filterNot { it == '\r' || it == '\n' || it == '\t' || it == '\u0000' || it == '\u007F' }
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .trim()
+            .take(255)
+    return cleaned.ifBlank { "attachment" }
+}
+
+internal fun sanitizeAttachmentContentType(raw: String?): String? {
+    val normalized = raw?.substringBefore(';')?.trim()?.lowercase()
+    if (normalized.isNullOrBlank()) return null
+    if (normalized !in SUPPORT_ATTACHMENT_TYPES) {
+        throw ValidationException("Unsupported attachment content type: $normalized")
+    }
+    return normalized
+}
 
 internal fun findAttachment(
     ticketId: String,
@@ -43,11 +67,11 @@ internal fun SupportAttachmentDAO.toAttachmentResponse() =
         createdAt = createdAt.toUtcString(),
     )
 
-internal fun SupportTicketDAO.responseDueAt() = createdAt.plusHours(responseHours())
+internal fun SupportTicketDAO.effectiveResponseDueAt(): LocalDateTime = responseDueAt ?: createdAt.plusHours(responseHours())
 
-internal fun SupportTicketDAO.resolutionDueAt() = createdAt.plusHours(resolutionHours())
+internal fun SupportTicketDAO.effectiveResolutionDueAt(): LocalDateTime = resolutionDueAt ?: createdAt.plusHours(resolutionHours())
 
-internal fun SupportTicketDAO.responseHours(): Long =
+internal fun responseHours(priority: TicketPriority): Long =
     when (priority) {
         TicketPriority.URGENT -> 1
         TicketPriority.HIGH -> 4
@@ -55,7 +79,7 @@ internal fun SupportTicketDAO.responseHours(): Long =
         TicketPriority.LOW -> 48
     }
 
-internal fun SupportTicketDAO.resolutionHours(): Long =
+internal fun resolutionHours(priority: TicketPriority): Long =
     when (priority) {
         TicketPriority.URGENT -> 4
         TicketPriority.HIGH -> 24
@@ -63,12 +87,16 @@ internal fun SupportTicketDAO.resolutionHours(): Long =
         TicketPriority.LOW -> 120
     }
 
+internal fun SupportTicketDAO.responseHours(): Long = responseHours(priority)
+
+internal fun SupportTicketDAO.resolutionHours(): Long = resolutionHours(priority)
+
 internal fun SupportTicketDAO.slaBreached(): Boolean {
     val now = currentUtc()
-    val responseDeadline = responseDueAt()
+    val responseDeadline = effectiveResponseDueAt()
     val responseBreached =
         firstResponseAt?.isAfter(responseDeadline) ?: now.isAfter(responseDeadline)
-    val resolutionDeadline = resolutionDueAt()
+    val resolutionDeadline = effectiveResolutionDueAt()
     val resolutionBreached =
         if (status in listOf(TicketStatus.RESOLVED, TicketStatus.CLOSED)) {
             resolvedAt?.isAfter(resolutionDeadline) ?: false
@@ -97,8 +125,8 @@ internal fun SupportTicketDAO.toSummary() =
         resolvedAt = resolvedAt?.toUtcString(),
         createdAt = createdAt.toUtcString(),
         firstResponseAt = firstResponseAt?.toUtcString(),
-        responseDueAt = responseDueAt().toUtcString(),
-        resolutionDueAt = resolutionDueAt().toUtcString(),
+        responseDueAt = effectiveResponseDueAt().toUtcString(),
+        resolutionDueAt = effectiveResolutionDueAt().toUtcString(),
         slaBreached = slaBreached(),
         csatScore = csatScore,
         csatComment = csatComment,

@@ -1,6 +1,7 @@
 # Shipping Address
 
-Saved shipping addresses for authenticated customers.
+Saved shipping addresses for authenticated customers. `email` stores up to 255 characters and
+`phoneNumber` up to 50 characters; orders snapshot the masked address/contact at checkout.
 
 > [!NOTE]
 > Shipping addresses are nested under the **Checkout** module. There is no standalone `/shipping-address` prefix — all endpoints below live under `/api/v1/checkout/shipping-address` (see `CheckoutRoutes.kt`).

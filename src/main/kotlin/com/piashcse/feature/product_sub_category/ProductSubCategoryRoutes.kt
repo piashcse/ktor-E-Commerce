@@ -4,8 +4,11 @@ package com.piashcse.feature.product_sub_category
 
 import com.piashcse.model.request.ProductSubCategoryRequest
 import com.piashcse.plugin.adminWriteRateLimit
+import com.piashcse.service.UploadPurpose
+import com.piashcse.service.UploadService
 import com.piashcse.utils.extension.nameFromBodyOrQuery
 import com.piashcse.utils.extension.pageRequest
+import com.piashcse.utils.extension.receiveSingleImage
 import com.piashcse.utils.extension.respondCreated
 import com.piashcse.utils.extension.respondDeleted
 import com.piashcse.utils.extension.respondOk
@@ -51,6 +54,20 @@ fun Route.productSubCategoryAdminRoutes() {
             val id = call.requirePathParameter("id")
             call.respondOk(subCategoryRepo.updateProductSubCategory(id, call.nameFromBodyOrQuery()))
         }.describe { summary = "Admin - Update an existing product subcategory name" }
+
+        /**
+         * Admin - Upload a subcategory image
+         */
+        post("{id}/image") {
+            val id = call.requirePathParameter("id")
+            val url =
+                call.receiveSingleImage(
+                    purpose = "subcategory image",
+                    upload = { file, bytes -> UploadService.upload(UploadPurpose.CATEGORY, file, bytes) },
+                    publicUrl = { fileName -> UploadService.getPublicUrl(UploadPurpose.CATEGORY, fileName) },
+                )
+            call.respondOk(subCategoryRepo.updateProductSubCategoryImage(id, url))
+        }.describe { summary = "Admin - Upload a subcategory image" }
 
         /**
          * Admin - Permanently delete a product subcategory

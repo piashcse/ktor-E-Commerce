@@ -106,7 +106,9 @@ Retrieves the currently authenticated user's complete profile record.
   <span class="auth-badge">Bearer Token Required</span>
 </div>
 
-Updates profile information for the authenticated account.
+Updates profile information for the authenticated account. A JSON body is preferred; the legacy
+query-parameter form is also accepted. All fields are optional and omitted fields keep their
+current value.
 
 #### Query / Form Parameters
 
@@ -119,6 +121,9 @@ Updates profile information for the authenticated account.
 | `streetAddress` | string | <span class="badge-opt">Optional</span> | Street address line |
 | `city` | string | <span class="badge-opt">Optional</span> | City or municipality |
 | `postCode` | string | <span class="badge-opt">Optional</span> | Postal / ZIP code |
+| `identificationType` | string | <span class="badge-opt">Optional</span> | Identification document type |
+| `identificationNo` | string | <span class="badge-opt">Optional</span> | Identification document number |
+| `occupation` | string | <span class="badge-opt">Optional</span> | Occupation |
 | `gender` | string | <span class="badge-opt">Optional</span> | Gender identity (`Male`, `Female`, `Other`) |
 
 #### Headers

@@ -24,6 +24,12 @@ import org.jetbrains.exposed.v1.core.eq
 class ShipmentWebhookService(
     private val carrier: CarrierGateway,
 ) {
+    private enum class ApplyOutcome {
+        PROCESSED,
+        UNMATCHED_RETRYABLE,
+        IGNORED,
+    }
+
     suspend fun handleWebhook(
         provider: String,
         payload: String,
@@ -45,8 +51,14 @@ class ShipmentWebhookService(
                 CarrierWebhookEventDAO.find {
                     (CarrierWebhookEventTable.provider eq carrier.provider) and
                         (CarrierWebhookEventTable.eventId eq event.eventId)
-                }.firstOrNull()
-            if (existing != null && existing.status != WebhookEventStatus.FAILED) {
+                }.forUpdate().firstOrNull()
+            if (existing != null &&
+                (
+                    existing.status == WebhookEventStatus.PROCESSED ||
+                        existing.status == WebhookEventStatus.IGNORED ||
+                        (existing.status == WebhookEventStatus.RECEIVED && existing.processedAt != null)
+                )
+            ) {
                 return@query CarrierWebhookResult(true, duplicate = true, message = "Duplicate webhook ignored")
             }
             val record =
@@ -63,28 +75,40 @@ class ShipmentWebhookService(
                 record.error = null
                 record.processedAt = null
             }
-            val applied =
+            val outcome =
                 try {
                     applyTrackingEvent(event)
                 } catch (e: Exception) {
                     record.status = WebhookEventStatus.FAILED
                     record.error = e.message
                     record.processedAt = currentUtc()
-                    false
+                    return@query CarrierWebhookResult(false, message = "Webhook processing failed; retry")
                 }
-            if (applied) {
-                record.status = WebhookEventStatus.PROCESSED
-                record.processedAt = currentUtc()
-            } else if (record.status == WebhookEventStatus.RECEIVED) {
-                record.status = WebhookEventStatus.IGNORED
-                record.error = "No matching shipment for ${event.trackingNumber ?: event.eventType}"
-                record.processedAt = currentUtc()
+            when (outcome) {
+                ApplyOutcome.PROCESSED -> {
+                    record.status = WebhookEventStatus.PROCESSED
+                    record.error = null
+                    record.processedAt = currentUtc()
+                    CarrierWebhookResult(true, message = "Webhook processed")
+                }
+                ApplyOutcome.IGNORED -> {
+                    record.status = WebhookEventStatus.IGNORED
+                    record.error = "Terminal/unmatched carrier event ignored"
+                    record.processedAt = currentUtc()
+                    CarrierWebhookResult(true, message = "Webhook ignored")
+                }
+                ApplyOutcome.UNMATCHED_RETRYABLE -> {
+                    // Keep RECEIVED with no processedAt so the next carrier
+                    // retry (or admin replay) can apply it once the label is saved.
+                    record.status = WebhookEventStatus.RECEIVED
+                    record.error = "No matching shipment yet for ${event.trackingNumber ?: event.providerReference}"
+                    record.processedAt = null
+                    CarrierWebhookResult(
+                        accepted = false,
+                        message = "No matching shipment yet; webhook queued for retry",
+                    )
+                }
             }
-            val accepted = applied || record.status == WebhookEventStatus.IGNORED
-            CarrierWebhookResult(
-                accepted = accepted,
-                message = if (accepted) "Webhook processed" else "Webhook processing failed; retry",
-            )
         }
     }
 
@@ -112,42 +136,89 @@ class ShipmentWebhookService(
                         )
                         return@query CarrierWebhookResult(false, message = "Invalid stored carrier payload")
                     }
-            val applied =
-                runCatching { applyTrackingEvent(event) }
-                    .getOrElse { error ->
-                        record.status = WebhookEventStatus.FAILED
-                        record.error = error.message
-                        record.processedAt = currentUtc()
-                        false
-                    }
-            record.status =
-                if (applied) {
-                    WebhookEventStatus.PROCESSED
-                } else {
-                    WebhookEventStatus.IGNORED
+            val outcome =
+                try {
+                    applyTrackingEvent(event)
+                } catch (error: Exception) {
+                    record.status = WebhookEventStatus.FAILED
+                    record.error = error.message
+                    record.processedAt = currentUtc()
+                    AdminAudit.publish(
+                        actorUserId,
+                        "WEBHOOK_REPLAY_FAILED",
+                        "CARRIER_WEBHOOK",
+                        eventId,
+                        record.error,
+                    )
+                    return@query CarrierWebhookResult(false, message = "Webhook replay failed; retry")
                 }
-            record.error = if (applied) null else "No matching shipment for ${event.trackingNumber ?: event.eventType}"
-            record.processedAt = currentUtc()
-            AdminAudit.publish(
-                actorUserId,
-                "WEBHOOK_REPLAYED",
-                "CARRIER_WEBHOOK",
-                eventId,
-                "${event.eventType}: ${record.status}",
-            )
-            CarrierWebhookResult(true, message = "Carrier webhook replayed")
+            when (outcome) {
+                ApplyOutcome.PROCESSED -> {
+                    record.status = WebhookEventStatus.PROCESSED
+                    record.error = null
+                    record.processedAt = currentUtc()
+                    AdminAudit.publish(
+                        actorUserId,
+                        "WEBHOOK_REPLAYED",
+                        "CARRIER_WEBHOOK",
+                        eventId,
+                        "${event.eventType}: ${record.status}",
+                    )
+                    CarrierWebhookResult(true, message = "Carrier webhook replayed")
+                }
+                ApplyOutcome.IGNORED -> {
+                    record.status = WebhookEventStatus.IGNORED
+                    record.error = "Terminal/unmatched carrier event ignored"
+                    record.processedAt = currentUtc()
+                    AdminAudit.publish(
+                        actorUserId,
+                        "WEBHOOK_REPLAYED",
+                        "CARRIER_WEBHOOK",
+                        eventId,
+                        "${event.eventType}: ${record.status}",
+                    )
+                    CarrierWebhookResult(true, message = "Carrier webhook replay ignored terminal event")
+                }
+                ApplyOutcome.UNMATCHED_RETRYABLE -> {
+                    record.status = WebhookEventStatus.RECEIVED
+                    record.error = "No matching shipment yet for ${event.trackingNumber ?: event.providerReference}"
+                    record.processedAt = null
+                    AdminAudit.publish(
+                        actorUserId,
+                        "WEBHOOK_REPLAY_PENDING",
+                        "CARRIER_WEBHOOK",
+                        eventId,
+                        record.error,
+                    )
+                    CarrierWebhookResult(false, message = "No matching shipment yet; replay later")
+                }
+            }
         }
 
-    private fun applyTrackingEvent(event: CarrierWebhookEvent): Boolean {
-        val status = event.status ?: return false
-        val shipment =
-            event.trackingNumber?.let { tracking ->
-                ShipmentDAO.find { ShipmentTable.trackingNumber eq tracking }.forUpdate().firstOrNull()
-            } ?: event.providerReference?.let { reference ->
-                ShipmentDAO.find { ShipmentTable.providerReference eq reference }.forUpdate().firstOrNull()
-            } ?: return false
+    private fun findShipmentForEvent(event: CarrierWebhookEvent): ShipmentDAO? {
+        val reference = event.providerReference?.takeIf { it.isNotBlank() }
+        if (reference != null) {
+            ShipmentDAO.find { ShipmentTable.providerReference eq reference }
+                .forUpdate()
+                .firstOrNull()
+                ?.let { return it }
+        }
+        val tracking = event.trackingNumber?.takeIf { it.isNotBlank() } ?: return null
+        val matches =
+            ShipmentDAO.find { ShipmentTable.trackingNumber eq tracking }
+                .forUpdate()
+                .toList()
+        if (matches.isEmpty()) return null
+        return matches.firstOrNull { it.carrier.equals(carrier.provider, ignoreCase = true) } ?: matches.first()
+    }
 
-        if (shipment.status == ShipmentStatus.DELIVERED) return true
+    private fun applyTrackingEvent(event: CarrierWebhookEvent): ApplyOutcome {
+        val status = event.status ?: return ApplyOutcome.IGNORED
+        val hasIdentifier = !event.trackingNumber.isNullOrBlank() || !event.providerReference.isNullOrBlank()
+        if (!hasIdentifier) return ApplyOutcome.IGNORED
+        val shipment = findShipmentForEvent(event) ?: return ApplyOutcome.UNMATCHED_RETRYABLE
+
+        if (shipment.status == ShipmentStatus.DELIVERED) return ApplyOutcome.PROCESSED
         // Keep happy-path statuses monotonic. Terminal exceptions may still
         // override (carrier reports a return/failure after transit).
         val rank =
@@ -157,11 +228,11 @@ class ShipmentWebhookService(
                 ShipmentStatus.IN_TRANSIT to 2,
                 ShipmentStatus.DELIVERED to 3,
             )
-        if (status in rank && (rank[shipment.status] ?: -1) > (rank[status] ?: -1)) return true
+        if (status in rank && (rank[shipment.status] ?: -1) > (rank[status] ?: -1)) return ApplyOutcome.PROCESSED
         shipment.status = status
         if (status == ShipmentStatus.DELIVERED) {
             shipment.deliveredAt = currentUtc()
-            val order = OrderDAO.findById(shipment.orderId.value) ?: return true
+            val order = OrderDAO.findById(shipment.orderId.value) ?: return ApplyOutcome.PROCESSED
             val relevantShipments =
                 ShipmentDAO.find { ShipmentTable.orderId eq order.id }
                     .filter { it.status !in listOf(ShipmentStatus.CANCELED, ShipmentStatus.FAILED) }
@@ -174,6 +245,6 @@ class ShipmentWebhookService(
                 OrderEvents.statusChangedTx(order, from, OrderStatus.DELIVERED, order.trackingNumber)
             }
         }
-        return true
+        return ApplyOutcome.PROCESSED
     }
 }

@@ -2,9 +2,20 @@
 
 Admin and seller statistics for revenue, orders, users, products and activity.
 
+## Revenue definition
+
+All revenue endpoints (admin summary, admin revenue range/daily, top products and seller dashboard)
+share one net revenue basis: paid, non-canceled orders converted to USD using each order's stored
+`fxRate`, minus partial refunds (merchandise + shipping + tax) on orders that remain `COMPLETED`.
+Fully refunded orders (`paymentStatus=REFUNDED`) are excluded once and never double-subtracted.
+Top-product revenue uses the same completed-order detection plus per-line refund subtraction.
+Seller dashboards, readiness and payout balances resolve the seller scope through active shop
+memberships and net seller debt from the shared payout balance service.
+
 ## Authentication
 
-All Dashboard endpoints require `ADMIN` role.
+Admin dashboard endpoints require an admin role with dashboard permission; seller dashboard and
+readiness routes require a seller or active shop member.
 
 ### Dashboard Endpoints
 

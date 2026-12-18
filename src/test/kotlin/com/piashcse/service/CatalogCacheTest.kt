@@ -22,4 +22,19 @@ class CatalogCacheTest {
             assertNull(cache.get<String>("recommendations:user:u:10"))
             assertEquals("order", cache.get<String>("orders:1"))
         }
+
+    @Test
+    fun `user recommendation invalidation only removes that user`() =
+        runBlocking {
+            val cache = MemoryCache()
+            cache.set("recommendations:user:u1:10", "a")
+            cache.set("recommendations:user:u2:10", "b")
+            cache.set("recommendations:best-sellers:10", "c")
+
+            CatalogCache.invalidateUserRecommendations("u1", cache)
+
+            assertNull(cache.get<String>("recommendations:user:u1:10"))
+            assertEquals("b", cache.get<String>("recommendations:user:u2:10"))
+            assertEquals("c", cache.get<String>("recommendations:best-sellers:10"))
+        }
 }

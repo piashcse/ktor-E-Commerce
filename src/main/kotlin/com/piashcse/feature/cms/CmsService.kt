@@ -87,7 +87,7 @@ class CmsService(
         if (repository.findBySlug(request.slug) != null) {
             throw ValidationException("Slug already exists")
         }
-        return repository.create(request, sanitizeHtml(request.body))
+        return repository.create(request, HtmlSanitizer.sanitize(request.body))
     }
 
     suspend fun update(
@@ -97,7 +97,7 @@ class CmsService(
         validateSlug(request.slug)
         val duplicate = repository.findBySlug(request.slug)
         if (duplicate != null && duplicate.id != id) throw ValidationException("Slug already exists")
-        return repository.update(id, request, sanitizeHtml(request.body)) ?: id.throwNotFound("Page")
+        return repository.update(id, request, HtmlSanitizer.sanitize(request.body)) ?: id.throwNotFound("Page")
     }
 
     suspend fun archive(id: String): Boolean = repository.archive(id)
@@ -182,26 +182,5 @@ class CmsService(
                 listOf(FieldViolation("slug", "Slug must be lowercase letters, digits and hyphens")),
             )
         }
-    }
-
-    private fun decodeNumericEntities(value: String): String =
-        Regex("&#(x?)([0-9a-fA-F]+);").replace(value) { match ->
-            val code =
-                match.groupValues[2].toIntOrNull(if (match.groupValues[1].isNotEmpty()) 16 else 10)
-            code?.takeIf { it in 0..0x10FFFF }?.let { String(Character.toChars(it)) } ?: match.value
-        }
-
-    private fun sanitizeHtml(html: String): String {
-        // Browsers decode numeric entities before resolving a URL, so
-        // `jav&#x61;script:` is executable even though the literal text does
-        // not match. Reject the document instead of trying to rewrite it.
-        val decoded = decodeNumericEntities(html)
-        if (Regex("(?i)(javascript|vbscript|data)\\s*:").containsMatchIn(decoded)) {
-            throw ValidationException("CMS body contains a disallowed URI scheme")
-        }
-        return html
-            .replace(Regex("(?is)<(script|style|iframe)[^>]*>.*?</\\1>"), "")
-            .replace(Regex("(?i)\\son\\w+\\s*=\\s*(\"[^\"]*\"|'[^']*'|[^\\s>]+)"), "")
-            .replace(Regex("(?i)javascript:"), "")
     }
 }

@@ -27,6 +27,7 @@ internal data class CheckoutShipping(
     val name: String,
     val price: BigDecimal,
     val shopId: String? = null,
+    val methodId: String? = null,
 )
 
 /** Validated fulfillment inputs shared by order placement and checkout preview. */
@@ -55,11 +56,18 @@ internal object CheckoutContextLoader {
     ): CheckoutContext {
         // Lock the cart for the duration of the checkout transaction. Two
         // concurrent placements must not both read (and fulfil) the same rows.
-        val cartItems = CartItemDAO.find { CartItemTable.userId eq userId }.forUpdate().toList()
-        if (cartItems.isEmpty()) throw ValidationException(Message.Cart.EMPTY_CART)
+        val rawCartItems = CartItemDAO.find { CartItemTable.userId eq userId }.forUpdate().toList()
+        if (rawCartItems.isEmpty()) throw ValidationException(Message.Cart.EMPTY_CART)
 
         val fulfillment = resolveFulfillment(userId, checkoutRequest)
-        val (productsMap, variantsMap) = loadCartCatalog(cartItems)
+        val (productsMap, variantsMap) = loadCartCatalog(rawCartItems)
+        // Soft-deleted products are hidden from checkout totals/lines and never ordered.
+        val cartItems =
+            rawCartItems.filter { item ->
+                val product = productsMap[item.productId.value]
+                product != null && product.deletedAt == null
+            }
+        if (cartItems.isEmpty()) throw ValidationException(Message.Cart.EMPTY_CART)
 
         val itemsByShop =
             cartItems.groupBy {
@@ -148,7 +156,8 @@ internal object CheckoutContextLoader {
                         checkoutRequest.shippingMethodId
                             ?: throw ValidationException(Message.Orders.SHIPPING_METHOD_NOT_FOUND),
                     ) ?: throw ValidationException(Message.Orders.SHIPPING_METHOD_NOT_FOUND)
-                CheckoutShipping(method.name, method.price, method.shopId?.value)
+                if (!method.isAvailable()) throw ValidationException(Message.Orders.SHIPPING_METHOD_NOT_FOUND)
+                CheckoutShipping(method.name, method.price, method.shopId?.value, method.id.value)
             }
         val fullAddress =
             if (pickupWarehouse != null) {

@@ -73,6 +73,8 @@ class B2bService(
         actorUserId: String? = null,
     ): B2bDunningResponse = invoices.runDunning(now, actorUserId)
 
+    suspend fun expireQuotes(now: LocalDateTime = currentUtc()): Int = quotes.expireQuotes(now)
+
     suspend fun createQuote(
         buyerUserId: String,
         request: QuoteRequest,

@@ -33,6 +33,7 @@ import com.piashcse.event.SendEmailEvent
 import com.piashcse.event.ShopStatusChangedEvent
 import com.piashcse.event.Subscriber
 import com.piashcse.event.UserRegisteredEvent
+import com.piashcse.feature.notification.NotificationDeliveryOutcome
 import com.piashcse.feature.notification.NotificationDispatcher
 import com.piashcse.feature.notification.NotificationMessage
 import com.piashcse.feature.notification.NotificationTemplates
@@ -72,6 +73,7 @@ class NotificationSubscriber(
                     body = content.body,
                     resourceType = "ORDER",
                     resourceId = event.orderId,
+                    dedupeKey = "ORDER_PLACED:${event.orderId}:${event.userId}",
                 )
             }
             is OrderStatusChangedEvent -> {
@@ -90,6 +92,7 @@ class NotificationSubscriber(
                     body = content.body,
                     resourceType = "ORDER",
                     resourceId = event.orderId,
+                    dedupeKey = "ORDER_${event.toStatus}:${event.orderId}:${event.userId}",
                 )
             }
             is PaymentCompletedEvent -> {
@@ -102,6 +105,7 @@ class NotificationSubscriber(
                     body = content.body,
                     resourceType = "PAYMENT",
                     resourceId = event.paymentId,
+                    dedupeKey = "PAYMENT_COMPLETED:${event.paymentId}:${event.userId}",
                 )
             }
             is RefundStatusChangedEvent -> {
@@ -115,6 +119,7 @@ class NotificationSubscriber(
                     body = content.body,
                     resourceType = "REFUND",
                     resourceId = event.refundId,
+                    dedupeKey = "REFUND_${event.toStatus}:${event.refundId}:${event.userId}",
                 )
             }
             is RmaStatusChangedEvent -> {
@@ -133,6 +138,7 @@ class NotificationSubscriber(
                     body = content.body,
                     resourceType = "RMA",
                     resourceId = event.rmaId,
+                    dedupeKey = "RMA_${event.toStatus}:${event.rmaId}:${event.userId}",
                 )
             }
             is UserRegisteredEvent -> {
@@ -145,6 +151,7 @@ class NotificationSubscriber(
                     body = content.body,
                     resourceType = "USER",
                     resourceId = event.userId,
+                    dedupeKey = "USER_REGISTERED:${event.userId}",
                 )
             }
             is SendEmailEvent, is AdminActionEvent -> null
@@ -175,7 +182,16 @@ class NotificationSubscriber(
         eventType: String,
         resourceType: String,
         resourceId: String?,
-    ) = NotificationMessage(userId, email, eventType, title, body, resourceType, resourceId)
+    ) = NotificationMessage(
+        userId,
+        email,
+        eventType,
+        title,
+        body,
+        resourceType,
+        resourceId,
+        dedupeKey = "$eventType:$resourceType:${resourceId.orEmpty()}:$userId".take(200),
+    )
 
     // Flat event fan-out is intentionally centralized so notification copy and
     // routing stay in one place; splitting it would hide the event matrix.
@@ -253,6 +269,7 @@ class NotificationSubscriber(
                             "Product ${event.productId} has ${event.stockQuantity} units left.",
                             "PRODUCT",
                             event.productId,
+                            dedupeKey = "LOW_STOCK:${event.productId}:${event.shopId}:$userId".take(200),
                         )
                 }
             }
@@ -359,7 +376,16 @@ class NotificationSubscriber(
             UserDAO.find {
                 (UserTable.userType inList listOf(UserType.ADMIN, UserType.SUPER_ADMIN)) and (UserTable.isActive eq true)
             }.map { user ->
-                NotificationMessage(user.id.value, user.email, "ADMIN_QUEUE", title, body, resourceType, resourceId)
+                NotificationMessage(
+                    user.id.value,
+                    user.email,
+                    "ADMIN_QUEUE",
+                    title,
+                    body,
+                    resourceType,
+                    resourceId,
+                    dedupeKey = "ADMIN_QUEUE:$resourceType:${resourceId.orEmpty()}:${title.hashCode()}:${user.id.value}",
+                )
             }
         }
 
@@ -373,8 +399,12 @@ class NotificationSubscriber(
         if (event is PaymentCompletedEvent) {
             val failures = mutableListOf<Throwable>()
             messagesFor(event).forEach { message ->
-                runCatching { dispatcher.dispatch(message) }
-                    .onFailure { failures += it }
+                runCatching {
+                    val outcome = dispatcher.dispatch(message)
+                    if (outcome.status == NotificationDeliveryOutcome.FAILED) {
+                        throw outcome.cause ?: IllegalStateException(outcome.message ?: "Notification dispatch failed")
+                    }
+                }.onFailure { failures += it }
             }
             captureSellerPayout(event)
             failures.firstOrNull()?.let { throw it }
@@ -382,8 +412,12 @@ class NotificationSubscriber(
         }
         val failures = mutableListOf<Throwable>()
         messagesFor(event).forEach { message ->
-            runCatching { dispatcher.dispatch(message) }
-                .onFailure { failures += it }
+            runCatching {
+                val outcome = dispatcher.dispatch(message)
+                if (outcome.status == NotificationDeliveryOutcome.FAILED) {
+                    throw outcome.cause ?: IllegalStateException(outcome.message ?: "Notification dispatch failed")
+                }
+            }.onFailure { failures += it }
         }
         // A failed email/SMS must reach the outbox ack policy so it is retried
         // instead of being marked delivered.
@@ -423,17 +457,22 @@ class NotificationSubscriber(
             val user = users[alert.userId.value] ?: return@forEach
             if (!user.isActive) return@forEach
             try {
-                dispatcher.dispatch(
-                    NotificationMessage(
-                        userId = user.id.value,
-                        email = user.email,
-                        eventType = "BACK_IN_STOCK",
-                        title = content.title,
-                        body = content.body,
-                        resourceType = "PRODUCT",
-                        resourceId = product.id.value,
-                    ),
-                )
+                val outcome =
+                    dispatcher.dispatch(
+                        NotificationMessage(
+                            userId = user.id.value,
+                            email = user.email,
+                            eventType = "BACK_IN_STOCK",
+                            title = content.title,
+                            body = content.body,
+                            resourceType = "PRODUCT",
+                            resourceId = product.id.value,
+                            dedupeKey = "BACK_IN_STOCK:${alert.id.value}:${user.id.value}",
+                        ),
+                    )
+                if (outcome.status == NotificationDeliveryOutcome.FAILED) {
+                    error(outcome.cause ?: IllegalStateException(outcome.message ?: "Back-in-stock dispatch failed"))
+                }
                 query { alert.notifiedAt = currentUtc() }
             } catch (e: Exception) {
                 log.error("Back-in-stock notification failed for ${user.id.value}", e)

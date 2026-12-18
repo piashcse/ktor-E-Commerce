@@ -39,7 +39,10 @@ Integration tests use `PostgresTestSupport`, which reuses one container per JVM.
 ```bash
 ./gradlew test
 ./gradlew test --tests 'com.piashcse.feature.coupon.*'
+./gradlew test --tests 'com.piashcse.service.CacheSerializationTest'
 ```
+
+CI also runs a Redis service job (`TEST_REDIS_URL`) for `RedisCacheIntegrationTest`, a migration-upgrade check, and OpenAPI/startup contract checks. Request bodies are capped (`MAX_JSON_BODY_BYTES`, `MAX_MULTIPART_BODY_BYTES`, `MAX_FORM_FIELD_BYTES`); oversized requests return `413` with `PAYLOAD_TOO_LARGE`.
 
 Coverage is written to `build/reports/jacoco/test/html/index.html`; the CI gate is configured by `COVERAGE_MIN` in `.github/workflows/ci.yml`.
 
@@ -48,8 +51,10 @@ Coverage is written to `build/reports/jacoco/test/html/index.html`; the CI gate 
 - Migrations live in `src/main/resources/db/migration`.
 - Name files `V<next>__<snake_case_description>.sql`.
 - Never edit an applied migration; add a new one.
-- Keep migrations safe for rolling deploys: add columns as nullable or with defaults, backfill, then enforce constraints in a later migration.
+- Keep migrations safe for rolling deploys (expand/contract): add columns as nullable or with defaults, backfill, then enforce constraints in a later migration. Avoid long exclusive locks on large tables; use `DB_STATEMENT_TIMEOUT_MS`/`DB_LOCK_TIMEOUT_MS` and take a backup before upgrading production.
 - Seed/repeatable data belongs in `R__*.sql`.
+- Keep Exposed table/entity declarations aligned with migration indexes (for example `LoginAttemptTable` mirrors V73's `(email, user_type, COALESCE(ip_address, ''))` uniqueness).
+- CI runs the migration-upgrade test (`MigrationUpgradeIntegrationTest`), which applies the V1 schema then migrates to latest, in addition to the fresh-database integration suite.
 
 ## Adding a feature
 

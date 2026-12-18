@@ -13,4 +13,12 @@ interface RefundReconciliationPort {
         status: String,
         amount: BigDecimal?,
     ): Boolean
+
+    /** Currency-aware variant used by signed provider webhooks. */
+    suspend fun reconcileProviderRefund(
+        providerRefundId: String,
+        status: String,
+        amount: BigDecimal?,
+        currency: String?,
+    ): Boolean = reconcileProviderRefund(providerRefundId, status, amount)
 }

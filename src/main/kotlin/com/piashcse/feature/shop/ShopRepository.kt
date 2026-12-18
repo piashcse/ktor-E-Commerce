@@ -69,6 +69,7 @@ interface ShopRepository {
         category: String? = null,
         limit: Int = 20,
         offset: Int = 0,
+        search: String? = null,
     ): PaginatedResponse<ShopResponse>
 
     /**

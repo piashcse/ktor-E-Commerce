@@ -37,6 +37,18 @@ Admin:
 Publishing sets `publishedAt`; unpublishing clears it. Slugs must match
 `^[a-z0-9]+(?:-[a-z0-9]+)*$`.
 
+### HTML sanitization
+
+Page bodies are sanitized by an allowlist tokenizer before storage (not regex rewriting):
+allowed tags are basic formatting/links/images/tables (`p`, headings, lists, `a`, `img`, `table`
+etc.), and only allowlisted attributes are emitted. Event handler attributes and raw-text/foreign
+elements (`script`, `style`, `iframe`, `svg`, `form`, etc.) are removed together with their
+contents, unclosed tags are balanced, and text/attributes are entity-decoded and re-escaped.
+URL attributes (`href`/`src`) are rejected with `400` when the decoded/normalized scheme is not
+`http`/`https` (plus `mailto`/`tel` for links); `javascript:`, `vbscript:` and `data:` (including
+`data:image/...`) are not allowed. Links with `target="_blank"` are emitted with
+`rel="noopener noreferrer"`.
+
 ## Endpoints
 
 | Method | Endpoint | Description | Authentication Required |

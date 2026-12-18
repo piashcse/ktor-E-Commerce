@@ -62,8 +62,11 @@ Admin approval:
 ```
 
 - Requires an `APPROVED` B2B account.
-- All items must belong to one seller/shop.
-- Initial prices use the product price/discount price.
+- All items must belong to one seller/shop; duplicate product lines in a quote request are rejected.
+- Initial prices use the product price/discount price converted with the FX rate when `currency`
+  is not USD (supported currency codes are validated; unsupported/stale FX fails closed).
+- `validDays` sets `validUntil`; overdue quotes are marked `EXPIRED` by the expiry sweep or when an
+  accept attempt finds the quote expired (the expiry status is committed before returning `400`).
 
 Seller response:
 
@@ -83,7 +86,9 @@ Seller response:
 }
 ```
 
-`status` may be `SENT` or `REJECTED`. Only the quote's seller can respond.
+`status` may be `SENT` or `REJECTED`. Only the quote's seller can respond. Duplicate product lines
+are rejected. An optional `taxRate` (0-1) is applied to the re-priced subtotal and stored as
+`taxAmount`; `total = subtotal + taxAmount`.
 
 Other endpoints:
 
@@ -98,10 +103,11 @@ Other endpoints:
   <span class="endpoint-path">/api/v1/b2b/quotes/{id}/accept</span>
 </div>
 
-- Available credit = `creditLimit - open purchase orders`.
+- Available credit = `creditLimit - open purchase orders - unpaid (PENDING/OVERDUE) invoices`.
+  Accounts with a non-positive credit limit cannot accept quotes.
 - Creates an `OPEN` purchase order with a unique PO number.
 - Sets `dueDate = now + paymentTermsDays`.
-- Marks the quote `ACCEPTED`.
+- Marks the quote `ACCEPTED`; repeating accept on an already accepted quote returns the existing PO.
 
 Buyer:
 
@@ -120,8 +126,10 @@ Admin:
 - `PUT /api/v1/admin/b2b/accounts/{userId}`
 - `GET /api/v1/admin/b2b/purchase-orders`
 
-PO statuses: `OPEN` → `FULFILLED`; `CANCELED` is reserved for future cancellation flows.
-The PO response includes the generated `orderId` after fulfillment.
+PO statuses: `OPEN` → `FULFILLED`; sellers may cancel an `OPEN` PO (`CANCELED`), which returns
+the accepted quote to `SENT` so the buyer can accept it again. The PO response includes the
+generated `orderId` and `invoiceId` after fulfillment. Fulfillment carries the quote tax amount into
+the generated order.
 
 ## Invoices and dunning
 
@@ -142,8 +150,11 @@ Admin actions:
   marks the invoice `PAID`, and marks the linked order payment `COMPLETED` (and `PAID` while it is
   still `PENDING`/`CONFIRMED`).
 
-Invoice statuses: `PENDING` → `OVERDUE` → `PAID`; `VOID` is reserved for cancellation/credit-note
-flows.
+Invoice statuses: `PENDING` → `OVERDUE` → `PAID` with `VOID` for unpaid cancellation/credit
+flows. A background `B2bWorker` runs dunning reminders and quote-expiry sweeps every few hours; the
+admin endpoints remain available for manual runs (`POST /api/v1/admin/b2b/quotes/expire`).
+Credit, currency and tax notes: `amount`/`taxAmount` are stored in the quote currency; net-terms
+orders use the quote currency and no FX conversion is re-applied at fulfillment.
 
 ## Limits
 

@@ -4,7 +4,7 @@
 
 All business endpoints are under `/api/v1`. Health and metrics endpoints are unversioned (`/health*`, `/metrics`). Breaking changes require a new version prefix; additive fields and new optional query parameters do not.
 
-The generated OpenAPI document is the machine-readable contract. Use `/swagger` for interactive exploration.
+The generated OpenAPI document is the machine-readable contract; it is generated at runtime from the route tree and served at `/swagger/documentation.yaml` (no committed static YAML file). Use `/swagger` for interactive exploration.
 
 ## Success responses
 
@@ -17,31 +17,32 @@ Lists use the pagination envelope `{ "data": [...], "metadata": { ... } }` for e
 
 ## Errors
 
-Every failure uses the `ApiError` shape (`message`, `code`, optional `errors`/`requestId`, plus RFC 9457 aliases). See [Error Handling](errors.md) for the schema and status mapping. Validation and business-rule failures both use `400`; there is no `422` mapping.
+Every failure uses the `ApiError` shape (`message`, `code`, optional `errors`/`requestId`, plus RFC 9457 aliases). See [Error Handling](errors.md) for the schema and status mapping. Validation and business-rule failures both use `400`; there is no `422` mapping. Unexpected server failures use `500` with `code: "INTERNAL"`.
 
 ## Idempotency
 
 Mutating endpoints that can be retried safely accept an `Idempotency-Key` header:
 
-- order placement/checkout
-- payment creation and confirmation
-- refunds
-- payout requests
-- B2B invoice settlement
+- order placement/checkout (including guest checkout)
+- payment intent creation
+- seller payout requests
+- POS sales and shipment label purchase
+- shipping label creation (body `idempotencyKey` fallback)
 
-Reuse the same key when retrying the same logical operation. A different payload with the same key is a client error. Keys are scoped per user where the endpoint is user-scoped.
+Reuse the same key when retrying the same logical operation. A different payload with the same key is a client error. Keys are scoped per user/shop where the endpoint is scoped; header values are capped (checkout/order keys at 60 characters, payment/payout keys at 100). Refund, RMA and B2B endpoints do not currently honor `Idempotency-Key` and rely on their state-transition guards instead.
 
 ## Authentication
 
 - `Authorization: Bearer <jwt>` for user, seller and admin endpoints.
-- API keys use the `X-API-Key` header and are scope-checked like roles.
+- Scoped API keys use the same bearer scheme: `Authorization: Bearer <apiKey>` (not `X-API-Key`) and are scope-checked like roles.
 - Webhooks are public but verified with the provider signature header (`Stripe-Signature`, `X-Webhook-Signature`, `X-Carrier-Signature`).
 
 ## Pagination and filtering
 
-- `limit` and `offset` are the canonical parameters (`page`/`size` aliases may be accepted on some endpoints).
-- Response metadata includes total count and current page information where supported.
-- Unknown query parameters are ignored; invalid values return `400`.
+- When `page`/`perPage` are present they take precedence; otherwise `limit`/`offset` are used. Both parameter families are supported on paginated endpoints.
+- Malformed (non-numeric) pagination values return `400`; numeric values outside safe bounds are clamped (`perPage`/`limit` to 1..100, `page` to >= 1, offset to <= 10000).
+- Response metadata includes total count, current page/perPage and hasNext/hasPrev where supported.
+- Unknown query parameters are ignored.
 
 ## Event catalog
 

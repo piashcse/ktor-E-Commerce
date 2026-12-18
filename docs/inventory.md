@@ -219,14 +219,36 @@ curl -X 'GET' \
 
 | Status Code | Description |
 |-------------|-------------|
-| `400` | Bad Request |
+| `400` | Bad Request (validation error, inactive warehouse, insufficient stock) |
 | `401` | Unauthorized |
-| `403` | Forbidden (User does not own the product) |
+| `403` | Forbidden (User does not own the product/shop/warehouse) |
 | `404` | Not Found |
+| `409` | Conflict (concurrent stock update or duplicate/collision; retry the request) |
+
+Stock adjustments lock the inventory row (`SELECT ... FOR UPDATE`). Transient
+database conflicts/deadlocks exhausted by retries are returned as `409` instead
+of `500`, so clients can safely retry with the same operation.
 
 ## Multi-warehouse
 
-Sellers manage physical locations at `/api/v1/seller/warehouses` (create/list/update/deactivate). Inventory rows are per `(product, shop, warehouse)`; `stockQuantity` is tracked per warehouse, and order placement allocates stock across warehouses oldest-first. Existing shops receive a `DEFAULT` warehouse via V24.
+Sellers manage physical locations at `/api/v1/seller/warehouses` (create/list/update/deactivate). Inventory rows are per `(product, shop, warehouse)`; `stockQuantity` is tracked per warehouse, and order placement allocates stock across active warehouses oldest warehouse first. Existing shops receive a `DEFAULT` warehouse via V24.
+
+- Stock updates resolve the explicit `warehouseId` when supplied; otherwise the
+  oldest active warehouse (the shop's default) is used. Inactive warehouses are
+  rejected for new adjustments.
+- `POST /api/v1/seller/inventories` and `PUT .../stock/{productId}` always
+  return the resolved `warehouseId` on the inventory row.
+- `reservedQuantity` is persisted from the inventory request (must not exceed
+  `stockQuantity`), and `lastRestocked` is set whenever stock increases.
+- Refunds, cancellations and RMA replacements restore stock to the exact
+  original warehouse recorded on the order's stock reservation, including when
+  that warehouse has since been deactivated. There is no silent fallback to a
+  different warehouse once a warehouse is recorded.
+- Each stock mutation writes an immutable row to the `inventory_movement`
+  ledger (`product_id`, `variant_id`, `warehouse_id`, `delta`,
+  `resulting_stock`, `reason`, `reference_type/reference_id`, `actor_user_id`,
+  `note`). Back-in-stock outbox events are emitted from the same central
+  mutation path for restocks, cancellations, refunds and RMA replacements.
 
 ## Variants
 
@@ -238,4 +260,4 @@ curl -X 'PUT' \
   -H 'Authorization: Bearer <seller_token>'
 ```
 
-See [Product Variants](product-variants.md).
+See [Product Variants](product-variants.md) and [Stock Alerts](stock-alerts.md).

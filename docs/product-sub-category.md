@@ -195,6 +195,14 @@ Permanently removes a product subcategory.
 
 ---
 
+## Subcategory behavior notes
+
+- Subcategory names are validated (non-blank, max 255 chars) and unique case-insensitively per parent category on create and rename.
+- `image` is accepted on create and can be replaced via `POST /api/v1/admin/product-subcategories/{id}/image` (same image upload rules as category images).
+- Responses include a deterministic `slug`.
+- Delete is blocked with `409 Conflict` while non-deleted products reference the subcategory; soft-deleted products do not block deletion.
+- Queries and saves always bind the parent `categoryId` as a `category` id (fixed entity-id bug).
+
 ## Error Handling
 
 !!! tip "Standard Error Responses"

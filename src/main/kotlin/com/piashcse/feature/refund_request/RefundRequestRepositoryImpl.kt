@@ -23,6 +23,7 @@ import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.neq
 import java.math.BigDecimal
 
 class RefundRequestRepositoryImpl(
@@ -130,12 +131,13 @@ class RefundRequestRepositoryImpl(
             refund.toRefundRequestResponse()
         }
 
+    @Suppress("CyclomaticComplexMethod")
     override suspend fun updateRefundStatus(
         refundId: String,
         request: UpdateRefundStatusRequest,
         userId: String,
     ): RefundRequestResponse {
-        val providerRefund = provider.prepare(refundId, request, userId)
+        val providerOutcome = provider.prepare(refundId, request, userId)
         val result =
             query {
                 val refundReq =
@@ -150,8 +152,12 @@ class RefundRequestRepositoryImpl(
                     throw ConflictException(Message.Refunds.invalidTransition(refundReq.status.name, request.status.name))
                 }
 
+                // Lock the order row to serialize shipping-refund reservations and
+                // provider-refund state transitions across concurrent requests.
                 val order =
-                    OrderDAO.findById(refundReq.orderId.value)
+                    OrderDAO.find { OrderTable.id eq refundReq.orderId }
+                        .forUpdate()
+                        .firstOrNull()
                         ?: throw ValidationException(Message.Orders.NOT_FOUND)
                 val orderItem =
                     OrderItemDAO.findById(refundReq.orderItemId.value)
@@ -166,7 +172,7 @@ class RefundRequestRepositoryImpl(
                     )
                 }
                 val maxRefundAmount = provider.maxRefundableAmount(order, orderItem, refundReq.quantity)
-                provider.validateAmounts(order, orderItem, refundReq.quantity, request, maxRefundAmount)
+                provider.validateAmounts(order, orderItem, refundReq.quantity, request, maxRefundAmount, refundId)
                 if (request.status == RefundStatus.REFUNDED && request.refundAmount == null && refundReq.refundAmount == null) {
                     throw ValidationException(Message.Refunds.REFUND_AMOUNT_REQUIRED)
                 }
@@ -182,24 +188,45 @@ class RefundRequestRepositoryImpl(
                 request.refundTaxAmount?.let { refundReq.taxRefund = it }
                 request.refundMethod?.let { refundReq.refundMethod = it }
 
-                val providerPending =
-                    providerRefund != null &&
-                        providerRefund.status?.lowercase() !in setOf("succeeded", "refunded", "completed")
-                if (request.status == RefundStatus.REFUNDED && providerPending) {
-                    // The provider has accepted the refund but has not settled
-                    // it. Keep the local request open; the signed webhook
-                    // reconciles it to REFUNDED when the money actually moves.
-                    refundReq.status = fromStatus
-                    refundReq.resolvedAt = null
-                } else if (request.status == RefundStatus.REFUNDED) {
-                    RefundEffects.applyRefunded(refundReq, order, orderItem, maxRefundAmount)
-                }
-                providerRefund?.let {
-                    refundReq.providerRefundId = it.providerRefundId
-                    refundReq.providerRefundStatus = it.status
+                when (providerOutcome) {
+                    RefundProviderService.ProviderRefundOutcome.NoProviderStep -> {
+                        if (request.status == RefundStatus.REFUNDED) {
+                            RefundEffects.applyRefunded(refundReq, order, orderItem, maxRefundAmount)
+                        }
+                    }
+                    is RefundProviderService.ProviderRefundOutcome.ProviderResult -> {
+                        val result = providerOutcome.result
+                        val providerPending = !ProviderRefundState.isSettled(result.status)
+                        if (request.status == RefundStatus.REFUNDED && providerPending) {
+                            // The provider has accepted the refund but has not settled
+                            // it. Keep the local request open; the signed webhook
+                            // reconciles it to REFUNDED when the money actually moves.
+                            refundReq.status = fromStatus
+                            refundReq.resolvedAt = null
+                        } else if (request.status == RefundStatus.REFUNDED) {
+                            RefundEffects.applyRefunded(refundReq, order, orderItem, maxRefundAmount)
+                        }
+                        result.providerRefundId?.let { providerRefundId ->
+                            val duplicate =
+                                RefundRequestDAO.find {
+                                    (RefundRequestTable.providerRefundId eq providerRefundId) and
+                                        (RefundRequestTable.id neq refundReq.id)
+                                }.firstOrNull()
+                            if (duplicate != null) {
+                                throw ValidationException(
+                                    "Provider refund $providerRefundId is already linked to another refund request",
+                                )
+                            }
+                            refundReq.providerRefundId = providerRefundId
+                        }
+                        refundReq.providerRefundStatus =
+                            ProviderRefundState.normalize(result.status) ?: result.status
+                    }
                 }
                 if (request.status == RefundStatus.REJECTED) AppMetrics.refundsRejected.increment()
-                eventFor(refundReq, fromStatus.name, refundReq.status.name)
+                if (refundReq.status != fromStatus) {
+                    eventFor(refundReq, fromStatus.name, refundReq.status.name)
+                }
                 refundReq.toRefundRequestResponse()
             }
         CatalogCache.invalidate()
@@ -211,6 +238,13 @@ class RefundRequestRepositoryImpl(
         status: String,
         amount: BigDecimal?,
     ): Boolean = provider.reconcile(providerRefundId, status, amount)
+
+    override suspend fun reconcileProviderRefund(
+        providerRefundId: String,
+        status: String,
+        amount: BigDecimal?,
+        currency: String?,
+    ): Boolean = provider.reconcile(providerRefundId, status, amount, currency)
 
     override suspend fun shipRefund(
         refundId: String,

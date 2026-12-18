@@ -235,6 +235,16 @@ curl -X 'GET' \
 
 ---
 
+## Wishlist behavior notes
+
+- Add, list and move-to-cart only accept/return products from `APPROVED` shops; products from
+  pending/rejected/suspended shops are rejected on add/move-to-cart and hidden from list results.
+- `addToWishlist` requires an ACTIVE, non-deleted product from an approved shop.
+- `moveToCart` also validates the same shop/status rules and stock before removing the wishlist row.
+- Wishlist mutations invalidate the caller's personalized recommendation cache so recommendations
+  immediately reflect the saved/cart state.
+- Wishlist product cards report variant-aware effective stock and `inStock`.
+
 ## Error Handling
 
 This API follows industry-standard error handling patterns (Stripe, GitHub, OpenAI):

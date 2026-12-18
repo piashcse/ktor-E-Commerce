@@ -53,6 +53,8 @@ data class CarrierRate(
 data class CarrierLabelRequest(
     val rateId: String,
     val orderId: String,
+    /** Stable provider idempotency key so retries never buy a second label. */
+    val idempotencyKey: String? = null,
 )
 
 data class CarrierLabelResult(
@@ -65,6 +67,24 @@ data class CarrierLabelResult(
     val amount: BigDecimal? = null,
     val currency: String = AppConstants.DEFAULT_CURRENCY,
     val message: String? = null,
+    /**
+     * False when the carrier outcome is ambiguous (timeout/5xx/queued) and a
+     * label may have been created. Callers must keep the shipment PENDING
+     * instead of marking it FAILED.
+     */
+    val definitive: Boolean = true,
+)
+
+data class CarrierCancelRequest(
+    val providerReference: String?,
+    val trackingNumber: String?,
+    val carrier: String? = null,
+)
+
+data class CarrierCancelResult(
+    val success: Boolean,
+    val message: String? = null,
+    val definitive: Boolean = true,
 )
 
 data class CarrierWebhookEvent(
@@ -87,6 +107,13 @@ interface CarrierGateway {
     suspend fun quote(request: CarrierQuoteRequest): List<CarrierRate>
 
     suspend fun purchaseLabel(request: CarrierLabelRequest): CarrierLabelResult
+
+    /**
+     * Voids/cancels an already purchased label. Providers that cannot void a
+     * label should leave the default (definitive unsupported failure).
+     */
+    suspend fun cancelLabel(request: CarrierCancelRequest): CarrierCancelResult =
+        CarrierCancelResult(false, "Carrier does not support label cancellation", definitive = true)
 
     fun verifyWebhook(
         payload: String,

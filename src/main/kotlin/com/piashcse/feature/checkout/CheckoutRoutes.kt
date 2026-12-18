@@ -109,7 +109,7 @@ fun Route.checkoutRoutes() {
             call.respondOk(guestCheckoutService.quote(call.receive<GuestCheckoutRequest>()))
         }.describe {
             summary = "Guest checkout quote"
-            description = "Totals, tax, cheapest shipping and coupon validity before an order exists"
+            description = "Totals, tax, chosen shipping method, coupon and gift-card validity before an order exists"
             requestBody { jsonBody<GuestCheckoutRequest>() }
             responses { ok<CheckoutSummaryResponse>("Checkout totals") }
         }

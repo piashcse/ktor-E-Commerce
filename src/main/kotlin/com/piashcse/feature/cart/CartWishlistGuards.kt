@@ -2,11 +2,13 @@ package com.piashcse.feature.cart
 
 import com.piashcse.constants.Message
 import com.piashcse.constants.ProductStatus
+import com.piashcse.constants.ShopStatus
 import com.piashcse.database.entities.CartItemDAO
 import com.piashcse.database.entities.CartItemTable
 import com.piashcse.database.entities.ProductDAO
 import com.piashcse.database.entities.ProductVariantDAO
 import com.piashcse.database.entities.ProductVariantTable
+import com.piashcse.database.entities.ShopDAO
 import com.piashcse.database.entities.WishlistDAO
 import com.piashcse.database.entities.WishlistTable
 import com.piashcse.database.entities.effectiveStock
@@ -26,6 +28,26 @@ fun requireProduct(
     productId: String,
     resourceName: String = "Product",
 ): ProductDAO = ProductDAO.findById(productId) ?: productId.throwNotFound(resourceName)
+
+/**
+ * Catalog visibility requires the product to belong to an approved shop.
+ * Used by wishlist flows so suspended/pending shops cannot be saved or moved
+ * into the cart.
+ */
+fun requireApprovedProductShop(
+    product: ProductDAO,
+    resourceName: String = "Product",
+) {
+    val shopId =
+        product.shopId?.value
+            ?: throw ValidationException("$resourceName is not available from an approved shop")
+    val shop =
+        ShopDAO.findById(shopId)
+            ?: throw ValidationException("$resourceName is not available from an approved shop")
+    if (shop.status != ShopStatus.APPROVED) {
+        throw ValidationException("$resourceName is not available from an approved shop")
+    }
+}
 
 fun requireProductWithStock(
     productId: String,

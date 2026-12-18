@@ -9,7 +9,9 @@ object DotEnv {
             directory = "./"
             filename = ".env"
             ignoreIfMissing = true
-            ignoreIfMalformed = true
+            // Malformed lines are configuration bugs: fail at startup instead of
+            // silently dropping a key and falling back to defaults.
+            ignoreIfMalformed = false
         }
 
     // 12-factor: process environment wins over a local .env file so container
@@ -24,7 +26,11 @@ object DotEnv {
     fun getInt(
         key: String,
         defaultValue: Int,
-    ): Int = (System.getenv(key) ?: source[key])?.toIntOrNull() ?: defaultValue
+    ): Int {
+        val raw = (System.getenv(key) ?: source[key])?.trim() ?: return defaultValue
+        if (raw.isEmpty()) return defaultValue
+        return raw.toIntOrNull() ?: error("$key must be an integer (was '$raw').")
+    }
 
     data class RateLimitConfig(val limit: Int, val refillMinutes: Long)
 
@@ -33,22 +39,43 @@ object DotEnv {
         defaultLimit: Int,
         defaultPeriodMinutes: Long,
     ): RateLimitConfig {
-        val value = System.getenv(key) ?: source[key]
-        if (value != null) {
-            val parts = value.split(":")
-            if (parts.size == 2) {
-                val limit = parts[0].toIntOrNull()
-                val minutes = parts[1].toLongOrNull()
-                if (limit != null && minutes != null) {
-                    return RateLimitConfig(limit, minutes)
-                }
-            }
+        val raw = (System.getenv(key) ?: source[key])?.trim()
+        return parseRateLimit(key, raw, defaultLimit, defaultPeriodMinutes)
+    }
+
+    internal fun parseRateLimit(
+        key: String,
+        raw: String?,
+        defaultLimit: Int,
+        defaultPeriodMinutes: Long,
+    ): RateLimitConfig {
+        val trimmed = raw?.trim()
+        if (trimmed.isNullOrEmpty()) return RateLimitConfig(defaultLimit, defaultPeriodMinutes)
+        val parts = trimmed.split(":")
+        require(parts.size == 2) {
+            "$key must use the format limit:refillMinutes (was '$trimmed')."
         }
-        return RateLimitConfig(defaultLimit, defaultPeriodMinutes)
+        val limit =
+            parts[0].trim().toIntOrNull()
+                ?: error("$key limit must be an integer (was '${parts[0]}').")
+        val minutes =
+            parts[1].trim().toLongOrNull()
+                ?: error("$key refill period must be an integer number of minutes (was '${parts[1]}').")
+        require(limit > 0) { "$key limit must be positive (was $limit)." }
+        require(minutes > 0) { "$key refill period must be positive (was $minutes)." }
+        return RateLimitConfig(limit, minutes)
     }
 
     fun getBoolean(
         key: String,
         defaultValue: Boolean,
-    ): Boolean = (System.getenv(key) ?: source[key])?.toBoolean() ?: defaultValue
+    ): Boolean {
+        val raw = (System.getenv(key) ?: source[key])?.trim() ?: return defaultValue
+        if (raw.isEmpty()) return defaultValue
+        return when (raw.lowercase()) {
+            "true", "1", "yes", "on" -> true
+            "false", "0", "no", "off" -> false
+            else -> error("$key must be a boolean (true/false, was '$raw').")
+        }
+    }
 }

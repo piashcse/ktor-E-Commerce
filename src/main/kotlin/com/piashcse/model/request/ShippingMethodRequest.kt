@@ -14,6 +14,8 @@ data class ShippingMethodRequest(
     val type: String? = null,
     @Contextual val price: BigDecimal,
     val deliveryTime: String? = null,
+    /** Optional admin/seller toggle; defaults to active on create, unchanged on update when omitted. */
+    val isActive: Boolean? = null,
 ) {
     init {
         validate(this) {

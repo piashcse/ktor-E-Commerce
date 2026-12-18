@@ -57,16 +57,24 @@ fun CouponDAO.toSnapshot(): CouponSnapshot =
 object CouponRules {
     fun normalize(code: String): String = code.trim().uppercase()
 
-    /** Lifecycle/usage rejection reason, or null when the coupon may be used. */
+    /**
+     * Lifecycle/usage rejection reason, or null when the coupon may be used.
+     *
+     * [usages] is the number of usage rows this checkout will atomically
+     * reserve (one per split-shop order); limits are checked against the full
+     * reservation before any row is written.
+     */
     fun rejection(
         coupon: CouponSnapshot,
         now: LocalDateTime,
         usedByUser: Int = 0,
+        usages: Int = 1,
     ): String? =
         when {
             !coupon.isActive -> Message.Orders.INVALID_COUPON
             now.isBefore(coupon.startDate) || now.isAfter(coupon.endDate) -> Message.Orders.COUPON_EXPIRED
-            coupon.usageLimit?.let { coupon.usageCount >= it } == true -> Message.Orders.COUPON_LIMIT_REACHED
+            coupon.usageLimit?.let { coupon.usageCount + usages.coerceAtLeast(1) > it } == true ->
+                Message.Orders.COUPON_LIMIT_REACHED
             usedByUser >= coupon.perUserLimit -> Message.Orders.COUPON_LIMIT_REACHED
             else -> null
         }

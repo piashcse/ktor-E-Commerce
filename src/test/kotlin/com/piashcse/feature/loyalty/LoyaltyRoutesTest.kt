@@ -105,7 +105,7 @@ class LoyaltyRoutesTest {
     @Test
     fun `admin credits a wallet`() =
         testApplication {
-            coEvery { loyalty.adminCredit("user-1", any()) } returns wallet()
+            coEvery { loyalty.adminCredit("user-1", "user-1", any()) } returns wallet()
             setup()
             val res =
                 client.post("/api/v1/admin/wallets/user-1/credit") {
@@ -120,7 +120,7 @@ class LoyaltyRoutesTest {
     @Test
     fun `customer can check a gift-card balance`() =
         testApplication {
-            coEvery { loyalty.giftCard("GIFT1234") } returns giftCard()
+            coEvery { loyalty.giftCard("GIFT1234", "user-1") } returns giftCard()
             setup()
             val res =
                 client.get("/api/v1/wallet/gift-cards/GIFT1234") {

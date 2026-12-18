@@ -232,4 +232,33 @@ class ReviewRoutesTest {
             val res = client.post("/api/v1/reviews/rev-1/helpful")
             assertEquals(HttpStatusCode.Unauthorized, res.status)
         }
+
+    @Test
+    fun `update review with title forwards title`() =
+        testApplication {
+            coEvery { reviewRepo.updateReviewRating(any(), any(), any(), any(), "Nice") } returns
+                sampleReview().copy(reviewText = "Updated", rating = 4, title = "Nice")
+            setup()
+            val res =
+                client.put("/api/v1/reviews/rev-1") {
+                    header(HttpHeaders.Authorization, authHeader(userType = "CUSTOMER"))
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"review":"Updated","rating":4,"title":"Nice"}""")
+                }
+            assertEquals(HttpStatusCode.OK, res.status)
+            assertContains(res.bodyAsText(), "Nice")
+        }
+
+    @Test
+    fun `unhelpful vote removes vote`() =
+        testApplication {
+            coEvery { reviewRepo.markHelpful("user-1", "rev-1", false) } returns sampleReview().copy(helpfulCount = 0)
+            setup()
+            val res =
+                client.post("/api/v1/reviews/rev-1/helpful?helpful=false") {
+                    header(HttpHeaders.Authorization, authHeader(userType = "CUSTOMER"))
+                }
+            assertEquals(HttpStatusCode.OK, res.status)
+            io.mockk.coVerify { reviewRepo.markHelpful("user-1", "rev-1", false) }
+        }
 }

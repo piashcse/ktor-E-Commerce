@@ -24,13 +24,12 @@ fun Application.configureSwagger() {
 
     routing {
         swaggerUI(path = "swagger") {
+            // The OpenAPI document is generated from the live route tree; there is no
+            // committed static YAML file that could drift from the implementation.
             source =
-                OpenApiDocSource.FirstOf(
-                    OpenApiDocSource.File("openapi/documentation.yaml"),
-                    OpenApiDocSource.Routing(
-                        contentType = ContentType.Application.Yaml,
-                        serializeModel = OpenApiDocs::render,
-                    ),
+                OpenApiDocSource.Routing(
+                    contentType = ContentType.Application.Yaml,
+                    serializeModel = OpenApiDocs::render,
                 )
             info =
                 OpenApiInfo(

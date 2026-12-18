@@ -34,6 +34,16 @@ class PermissionAuthorizationTest {
                         get { call.respond(HttpStatusCode.OK, "customer") }
                     }
                 }
+                route("/api/v1/seller") {
+                    sellerAuth {
+                        route("orders") {
+                            get { call.respond(HttpStatusCode.OK, "seller-orders") }
+                        }
+                        route("unmapped") {
+                            get { call.respond(HttpStatusCode.OK, "should-not-pass") }
+                        }
+                    }
+                }
             }
         }
     }
@@ -123,6 +133,60 @@ class PermissionAuthorizationTest {
                             userType = "SELLER",
                             isApiKey = true,
                             scopes = setOf("api_key:manage"),
+                        ),
+                    )
+                }
+            assertEquals(HttpStatusCode.Forbidden, res.status)
+        }
+
+    @Test
+    fun `seller api key is allowed on mapped routes with matching scope`() =
+        testApplication {
+            setup()
+            val res =
+                client.get("/api/v1/seller/orders") {
+                    header(
+                        HttpHeaders.Authorization,
+                        authHeader(
+                            userType = "SELLER",
+                            isApiKey = true,
+                            scopes = setOf("order:manage"),
+                        ),
+                    )
+                }
+            assertEquals(HttpStatusCode.OK, res.status)
+        }
+
+    @Test
+    fun `seller api key fails closed on unmapped seller paths`() =
+        testApplication {
+            setup()
+            val res =
+                client.get("/api/v1/seller/unmapped") {
+                    header(
+                        HttpHeaders.Authorization,
+                        authHeader(
+                            userType = "SELLER",
+                            isApiKey = true,
+                            scopes = setOf("order:manage"),
+                        ),
+                    )
+                }
+            assertEquals(HttpStatusCode.Forbidden, res.status)
+        }
+
+    @Test
+    fun `customer api key cannot access seller routes`() =
+        testApplication {
+            setup()
+            val res =
+                client.get("/api/v1/seller/orders") {
+                    header(
+                        HttpHeaders.Authorization,
+                        authHeader(
+                            userType = "CUSTOMER",
+                            isApiKey = true,
+                            scopes = setOf("order:manage"),
                         ),
                     )
                 }

@@ -147,4 +147,10 @@ interface ProductRepository {
      * @return The deleted product ID.
      */
     suspend fun deleteProductAsAdmin(productId: String): String
+
+    /** Admin merchandising/moderation update for hotDeal/featured/bestSeller/status. */
+    suspend fun curateProduct(
+        productId: String,
+        request: ProductCurationRequest,
+    ): ProductResponse
 }

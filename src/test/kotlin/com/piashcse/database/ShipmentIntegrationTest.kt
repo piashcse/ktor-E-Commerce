@@ -8,12 +8,16 @@ import com.piashcse.constants.PaymentStatus
 import com.piashcse.constants.ShipmentStatus
 import com.piashcse.constants.ShopStatus
 import com.piashcse.constants.UserType
+import com.piashcse.constants.WebhookEventStatus
+import com.piashcse.database.entities.CarrierWebhookEventDAO
+import com.piashcse.database.entities.CarrierWebhookEventTable
 import com.piashcse.database.entities.OrderDAO
 import com.piashcse.database.entities.OrderItemDAO
 import com.piashcse.database.entities.ProductCategoryDAO
 import com.piashcse.database.entities.ProductDAO
 import com.piashcse.database.entities.SellerDAO
 import com.piashcse.database.entities.ShipmentDAO
+import com.piashcse.database.entities.ShipmentTable
 import com.piashcse.database.entities.ShopCategoryDAO
 import com.piashcse.database.entities.ShopDAO
 import com.piashcse.database.entities.UserDAO
@@ -23,6 +27,7 @@ import com.piashcse.feature.shipping.CarrierLabelResult
 import com.piashcse.feature.shipping.CarrierQuoteRequest
 import com.piashcse.feature.shipping.CarrierRate
 import com.piashcse.feature.shipping.CarrierWebhookEvent
+import com.piashcse.feature.shipping.ManualShipmentRequest
 import com.piashcse.feature.shipping.PurchaseShipmentRequest
 import com.piashcse.feature.shipping.ShipmentAddressRequest
 import com.piashcse.feature.shipping.ShipmentItemRequest
@@ -30,6 +35,7 @@ import com.piashcse.feature.shipping.ShipmentParcelRequest
 import com.piashcse.feature.shipping.ShipmentQuoteRequest
 import com.piashcse.feature.shipping.ShipmentService
 import com.piashcse.feature.shipping.ShippoCarrierGateway
+import com.piashcse.utils.extension.entityID
 import com.piashcse.utils.validator.ForbiddenException
 import com.piashcse.utils.validator.ValidationException
 import kotlinx.serialization.json.Json
@@ -37,6 +43,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.flywaydb.core.Flyway
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -45,6 +52,7 @@ import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Partial fulfillment, label purchase and tracking webhooks against PostgreSQL. */
@@ -122,14 +130,14 @@ class ShipmentIntegrationTest {
                 UserDAO.new {
                     email = "ship-customer-$suffix@example.com"
                     userType = UserType.CUSTOMER
-                    password = "hashed"
+                    this.password = "hashed"
                     isVerified = true
                 }
             val sellerUser =
                 UserDAO.new {
                     email = "ship-seller-$suffix@example.com"
                     userType = UserType.SELLER
-                    password = "hashed"
+                    this.password = "hashed"
                     isVerified = true
                 }
             customerId = customer.id.value
@@ -303,5 +311,153 @@ class ShipmentIntegrationTest {
         }
 
         assertEquals(2, kotlinx.coroutines.runBlocking { service.list(orderId, customerId) }.size)
+    }
+
+    @Test
+    fun `early webhook retries until manual shipment exists and manual shipments cancel`() {
+        PostgresTestSupport.withDatabase { jdbcUrl, user, password ->
+            Flyway.configure()
+                .dataSource(jdbcUrl, user, password)
+                .locations("classpath:db/migration")
+                .load()
+                .migrate()
+            Database.connect(jdbcUrl, user = user, password = password)
+            val suffix = UUID.randomUUID().toString().take(8)
+            lateinit var customerId: String
+            lateinit var sellerUserId: String
+            lateinit var orderId: String
+            lateinit var itemId: String
+            transaction {
+                val customer =
+                    UserDAO.new {
+                        email = "early-customer-$suffix@example.com"
+                        userType = UserType.CUSTOMER
+                        this.password = "hashed"
+                        isVerified = true
+                    }
+                val sellerUser =
+                    UserDAO.new {
+                        email = "early-seller-$suffix@example.com"
+                        userType = UserType.SELLER
+                        this.password = "hashed"
+                        isVerified = true
+                    }
+                customerId = customer.id.value
+                sellerUserId = sellerUser.id.value
+                val shopCategory = ShopCategoryDAO.new { name = "Early Ship $suffix" }
+                val shop =
+                    ShopDAO.new {
+                        userId = sellerUser.id
+                        categoryId = shopCategory.id
+                        name = "Early Ship Shop $suffix"
+                        status = ShopStatus.APPROVED
+                    }
+                SellerDAO.new {
+                    userId = sellerUser.id
+                    shopId = shop.id
+                    status = ShopStatus.APPROVED
+                    kycStatus = KycStatus.NOT_SUBMITTED
+                }
+                val category =
+                    ProductCategoryDAO.find { com.piashcse.database.entities.ProductCategoryTable.name eq "Electronics" }
+                        .firstOrNull() ?: ProductCategoryDAO.new { name = "Electronics" }
+                val product =
+                    ProductDAO.new {
+                        userId = sellerUser.id
+                        shopId = shop.id
+                        categoryId = category.id
+                        name = "Early Ship Product $suffix"
+                        description = "early webhook test"
+                        sku = "EARLY-$suffix"
+                        price = BigDecimal("10.00")
+                    }
+                val order =
+                    OrderDAO.new {
+                        userId = customer.id
+                        shopId = shop.id
+                        orderNumber = "EARLY-$suffix"
+                        subTotal = BigDecimal("20.00")
+                        total = BigDecimal("20.00")
+                        status = OrderStatus.PAID
+                        paymentStatus = PaymentStatus.COMPLETED
+                    }
+                orderId = order.id.value
+                itemId =
+                    OrderItemDAO.new {
+                        this.orderId = order.id
+                        productId = product.id
+                        shopId = shop.id
+                        quantity = 2
+                        price = BigDecimal("10.00")
+                        total = BigDecimal("20.00")
+                        productName = product.name
+                    }.id.value
+            }
+            val service = ShipmentService(FakeCarrier())
+            val deliveredPayload =
+                """{"tracking":"TRACK-EARLY-$suffix","status":"DELIVERED"}"""
+            val early =
+                kotlinx.coroutines.runBlocking {
+                    service.handleWebhook("shippo", deliveredPayload, "sig")
+                }
+            assertFalse(early.accepted)
+            transaction {
+                val record =
+                    CarrierWebhookEventDAO.find {
+                        CarrierWebhookEventTable.eventId eq ShippoCarrierGateway.sha256(deliveredPayload)
+                    }.single()
+                assertEquals(WebhookEventStatus.RECEIVED, record.status)
+                assertEquals(null, record.processedAt)
+            }
+
+            val manualCancel =
+                kotlinx.coroutines.runBlocking {
+                    service.createManualShipment(
+                        orderId,
+                        sellerUserId,
+                        ManualShipmentRequest(
+                            trackingNumber = "MANUAL-CANCEL-$suffix",
+                            items = listOf(ShipmentItemRequest(itemId, 1)),
+                        ),
+                    )
+                }
+            assertEquals(ShipmentStatus.IN_TRANSIT, manualCancel.status)
+            val canceled =
+                kotlinx.coroutines.runBlocking {
+                    service.cancelShipment(manualCancel.id, sellerUserId)
+                }
+            assertEquals(ShipmentStatus.CANCELED, canceled.status)
+
+            val manualDelivered =
+                kotlinx.coroutines.runBlocking {
+                    service.createManualShipment(
+                        orderId,
+                        sellerUserId,
+                        ManualShipmentRequest(
+                            trackingNumber = "TRACK-EARLY-$suffix",
+                            items = listOf(ShipmentItemRequest(itemId, 2)),
+                        ),
+                    )
+                }
+            assertEquals(ShipmentStatus.IN_TRANSIT, manualDelivered.status)
+            transaction { assertEquals(OrderStatus.SHIPPED, OrderDAO.findById(orderId)!!.status) }
+
+            val replayed =
+                kotlinx.coroutines.runBlocking {
+                    service.handleWebhook("shippo", deliveredPayload, "sig")
+                }
+            assertTrue(replayed.accepted)
+            assertFalse(replayed.duplicate)
+            transaction {
+                assertEquals(OrderStatus.DELIVERED, OrderDAO.findById(orderId)!!.status)
+                assertEquals(
+                    ShipmentStatus.DELIVERED,
+                    ShipmentDAO.find {
+                        (ShipmentTable.orderId eq orderId.entityID(com.piashcse.database.entities.OrderTable)) and
+                            (ShipmentTable.trackingNumber eq "TRACK-EARLY-$suffix")
+                    }.single().status,
+                )
+            }
+        }
     }
 }

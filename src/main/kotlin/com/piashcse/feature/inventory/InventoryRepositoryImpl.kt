@@ -3,15 +3,13 @@ package com.piashcse.feature.inventory
 import com.piashcse.constants.InventoryStatus
 import com.piashcse.constants.Message
 import com.piashcse.database.entities.*
-import com.piashcse.event.BackInStockEvent
-import com.piashcse.event.LowStockEvent
-import com.piashcse.event.OutboxAggregate
-import com.piashcse.event.OutboxPublisher
 import com.piashcse.mapper.toInventoryResponse
 import com.piashcse.model.request.InventoryRequest
 import com.piashcse.model.response.InventoryResponse
 import com.piashcse.utils.common.PaginatedResponse
+import com.piashcse.utils.db.isUniqueViolation
 import com.piashcse.utils.extension.*
+import com.piashcse.utils.validator.ConflictException
 import com.piashcse.utils.validator.ForbiddenException
 import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.SortOrder
@@ -25,6 +23,8 @@ import org.jetbrains.exposed.v1.core.lowerCase
 import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import java.sql.SQLException
+import java.sql.SQLTransientException
 
 class InventoryRepositoryImpl : InventoryRepository {
     companion object {
@@ -59,6 +59,11 @@ class InventoryRepositoryImpl : InventoryRepository {
             InventoryTable.variantId eq variantId.entityID(ProductVariantTable)
         }
 
+    /**
+     * Resolves the explicitly requested warehouse or the oldest active
+     * warehouse (the shop's default). Inactive warehouses are never used for
+     * stock adjustments.
+     */
     private fun resolveWarehouse(
         shopId: String,
         warehouseId: String?,
@@ -69,36 +74,80 @@ class InventoryRepositoryImpl : InventoryRepository {
             if (!warehouse.isActive) throw ValidationException("Warehouse is inactive")
             return warehouse
         }
-        return WarehouseDAO.find {
-            (WarehouseTable.shopId eq shopId.entityID(ShopTable)) and (WarehouseTable.isActive eq true)
-        }.orderBy(WarehouseTable.createdAt to org.jetbrains.exposed.v1.core.SortOrder.ASC)
-            .firstOrNull()
-            ?: WarehouseDAO.new {
-                this.shopId = shopId.entityID(ShopTable)
-                name = "Default"
-                code = "DEFAULT"
-            }
-    }
+        val active =
+            WarehouseDAO.find {
+                (WarehouseTable.shopId eq shopId.entityID(ShopTable)) and (WarehouseTable.isActive eq true)
+            }.orderBy(WarehouseTable.createdAt to SortOrder.ASC)
+                .firstOrNull()
+        if (active != null) return active
 
-    private fun enqueueBackInStock(
-        productId: String,
-        variantId: String?,
-        previousStock: Int,
-        newStock: Int,
-    ) {
-        if (previousStock <= 0 && newStock > 0) {
-            OutboxPublisher.enqueueTx(OutboxAggregate.PRODUCT, productId, BackInStockEvent(productId, variantId))
+        val anyWarehouse =
+            WarehouseDAO.find { WarehouseTable.shopId eq shopId.entityID(ShopTable) }
+                .orderBy(WarehouseTable.createdAt to SortOrder.ASC)
+                .firstOrNull()
+        if (anyWarehouse != null) throw ValidationException("Shop has no active warehouse")
+        return WarehouseDAO.new {
+            this.shopId = shopId.entityID(ShopTable)
+            name = "Default"
+            code = "DEFAULT"
         }
     }
+
+    private fun requireValidStockLevels(
+        stockQuantity: Int,
+        minimumStockLevel: Int?,
+        maximumStockLevel: Int?,
+        existingMinimum: Int? = null,
+        existingMaximum: Int? = null,
+    ) {
+        if (stockQuantity < 0) throw ValidationException(Message.Inventory.NEGATIVE_STOCK)
+        if (minimumStockLevel != null && minimumStockLevel < 0) {
+            throw ValidationException(Message.Validation.negativeValue("Minimum stock level"))
+        }
+        if (maximumStockLevel != null && maximumStockLevel < 0) {
+            throw ValidationException(Message.Validation.negativeValue("Maximum stock level"))
+        }
+        val effectiveMin = minimumStockLevel ?: existingMinimum ?: DEFAULT_MIN_STOCK
+        val effectiveMax = maximumStockLevel ?: existingMaximum ?: DEFAULT_MAX_STOCK
+        if (effectiveMin > effectiveMax) {
+            throw ValidationException("Minimum stock level cannot exceed maximum stock level")
+        }
+        if (stockQuantity > effectiveMax) {
+            throw ValidationException("Maximum stock level cannot be below the current stock quantity")
+        }
+    }
+
+    private suspend fun <T> inventoryWrite(block: () -> T): T =
+        try {
+            retryQuery(block = block)
+        } catch (error: Exception) {
+            if (error.isUniqueViolation()) {
+                throw ConflictException("Inventory was updated concurrently; retry the request")
+            }
+            if (generateSequence<Throwable>(error) { it.cause }.any {
+                    it is SQLTransientException ||
+                        (it is SQLException && it.sqlState?.startsWith("40") == true)
+                }
+            ) {
+                throw ConflictException("Inventory is temporarily locked by a concurrent update; retry the request")
+            }
+            throw error
+        }
 
     override suspend fun createOrUpdateInventory(
         inventoryRequest: InventoryRequest,
         actorUserId: String,
     ): InventoryResponse =
-        retryQuery {
+        inventoryWrite {
             inventoryRequest.productId.requireNotBlank("Product ID")
             inventoryRequest.shopId.requireNotBlank("Shop ID")
             if (inventoryRequest.stockQuantity < 0) throw ValidationException(Message.Inventory.NEGATIVE_STOCK)
+            if (inventoryRequest.reservedQuantity < 0) {
+                throw ValidationException(Message.Validation.negativeValue("Reserved quantity"))
+            }
+            if (inventoryRequest.reservedQuantity > inventoryRequest.stockQuantity) {
+                throw ValidationException("Reserved quantity cannot exceed stock quantity")
+            }
             if (inventoryRequest.minimumStockLevel != null && inventoryRequest.minimumStockLevel < 0) {
                 throw ValidationException(Message.Validation.negativeValue("Minimum stock level"))
             }
@@ -121,50 +170,44 @@ class InventoryRepositoryImpl : InventoryRepository {
 
             val existing =
                 InventoryDAO.find {
-                    (InventoryTable.productId eq inventoryRequest.productId) and
-                        (InventoryTable.shopId eq inventoryRequest.shopId) and
+                    (InventoryTable.productId eq product.id) and
+                        (InventoryTable.shopId eq sellerShopId.entityID(ShopTable)) and
                         (InventoryTable.warehouseId eq warehouse.id) and
                         variantOp(inventoryRequest.variantId)
                 }.forUpdate().firstOrNull()
 
-            val effectiveMax = inventoryRequest.maximumStockLevel ?: existing?.maximumStockLevel ?: DEFAULT_MAX_STOCK
-            if (inventoryRequest.stockQuantity > effectiveMax) {
-                throw ValidationException("Maximum stock level cannot be below the current stock quantity")
-            }
+            requireValidStockLevels(
+                inventoryRequest.stockQuantity,
+                inventoryRequest.minimumStockLevel,
+                inventoryRequest.maximumStockLevel,
+                existing?.minimumStockLevel,
+                existing?.maximumStockLevel,
+            )
 
-            val previousStock = existing?.stockQuantity ?: 0
             val inventory =
-                existing?.apply {
-                    stockQuantity = inventoryRequest.stockQuantity
-                    minimumStockLevel = inventoryRequest.minimumStockLevel ?: minimumStockLevel
-                    maximumStockLevel = inventoryRequest.maximumStockLevel ?: maximumStockLevel
-                    status = InventoryStatus.fromStockLevel(stockQuantity, minimumStockLevel)
-                } ?: InventoryDAO.new {
-                    productId = inventoryRequest.productId.entityID(ProductTable)
+                existing ?: InventoryDAO.new {
+                    productId = product.id
                     variantId = variant?.id
-                    shopId = inventoryRequest.shopId.entityID(ShopTable)
+                    shopId = sellerShopId.entityID(ShopTable)
                     warehouseId = warehouse.id
-                    stockQuantity = inventoryRequest.stockQuantity
-                    minimumStockLevel = inventoryRequest.minimumStockLevel ?: DEFAULT_MIN_STOCK
-                    maximumStockLevel = inventoryRequest.maximumStockLevel ?: DEFAULT_MAX_STOCK
-                    status = InventoryStatus.fromStockLevel(inventoryRequest.stockQuantity, minimumStockLevel)
+                    stockQuantity = 0
+                    reservedQuantity = 0
+                    minimumStockLevel = DEFAULT_MIN_STOCK
+                    maximumStockLevel = DEFAULT_MAX_STOCK
+                    status = InventoryStatus.OUT_OF_STOCK
                 }
-            enqueueBackInStock(product.id.value, inventoryRequest.variantId, previousStock, inventory.stockQuantity)
-            val previousStatus = InventoryStatus.fromStockLevel(previousStock, inventory.minimumStockLevel)
-            if (inventory.status.needsAttention && inventory.status != previousStatus) {
-                OutboxPublisher.enqueueTx(
-                    OutboxAggregate.PRODUCT,
-                    product.id.value,
-                    LowStockEvent(
-                        product.id.value,
-                        inventory.variantId?.value,
-                        inventory.shopId.value,
-                        inventory.stockQuantity,
-                    ),
-                )
-            }
+            inventory.minimumStockLevel = inventoryRequest.minimumStockLevel ?: inventory.minimumStockLevel
+            inventory.maximumStockLevel = inventoryRequest.maximumStockLevel ?: inventory.maximumStockLevel
+            inventory.reservedQuantity = inventoryRequest.reservedQuantity
+            inventory.applyStockChange(
+                inventoryRequest.stockQuantity,
+                reason = if (existing == null) "INVENTORY_CREATED" else "INVENTORY_UPSERT",
+                actorUserId = actorUserId,
+                referenceType = "INVENTORY",
+                referenceId = inventory.id.value,
+            )
             product.refreshProductStatus()
-            inventory.toInventoryResponse()
+            inventory.toInventoryResponse(product.name, product.sku)
         }
 
     override suspend fun getInventoryByProduct(
@@ -176,8 +219,10 @@ class InventoryRepositoryImpl : InventoryRepository {
             val product = requireOwnedProduct(actorUserId, productId)
             requireVariant(product.id.value, variantId)
             InventoryDAO.find {
-                (InventoryTable.productId eq productId) and variantOp(variantId)
-            }.firstOrNull()?.toInventoryResponse(product.name, product.sku)
+                (InventoryTable.productId eq product.id) and variantOp(variantId)
+            }.orderBy(InventoryTable.createdAt to SortOrder.ASC)
+                .firstOrNull()
+                ?.toInventoryResponse(product.name, product.sku)
         }
 
     override suspend fun updateStock(
@@ -188,24 +233,20 @@ class InventoryRepositoryImpl : InventoryRepository {
         warehouseId: String?,
         variantId: String?,
     ): InventoryResponse =
-        retryQuery {
+        inventoryWrite {
             val product = requireOwnedProduct(actorUserId, productId)
             requireVariant(product.id.value, variantId)
-            product.shopId?.value?.let { resolveWarehouse(it, warehouseId) }
-            val shopCondition =
-                product.shopId?.let { InventoryTable.shopId eq it } ?: InventoryTable.shopId.isNull()
-            val inventoryQuery =
+            val shopId = product.shopId?.value ?: throw ForbiddenException(Message.Errors.FORBIDDEN)
+            val warehouse = resolveWarehouse(shopId, warehouseId)
+            val inventory =
                 InventoryDAO.find {
                     (InventoryTable.productId eq product.id) and
-                        shopCondition and variantOp(variantId) and
-                        if (warehouseId == null) {
-                            org.jetbrains.exposed.v1.core.Op.TRUE
-                        } else {
-                            InventoryTable.warehouseId eq warehouseId.entityID(WarehouseTable)
-                        }
+                        (InventoryTable.shopId eq shopId.entityID(ShopTable)) and
+                        (InventoryTable.warehouseId eq warehouse.id) and
+                        variantOp(variantId)
                 }.forUpdate()
-            val inventory =
-                inventoryQuery.orderBy(InventoryTable.createdAt to SortOrder.ASC).firstOrNull()
+                    .orderBy(InventoryTable.createdAt to SortOrder.ASC)
+                    .firstOrNull()
                     ?: productId.throwNotFound("Inventory")
 
             val normalizedOp = operation.lowercase()
@@ -241,25 +282,15 @@ class InventoryRepositoryImpl : InventoryRepository {
                 throw ValidationException("Stock cannot exceed the maximum level ${inventory.maximumStockLevel}")
             }
 
-            val previousStock = inventory.stockQuantity
-            inventory.stockQuantity = newStock
-            inventory.status = InventoryStatus.fromStockLevel(newStock, inventory.minimumStockLevel)
-            enqueueBackInStock(product.id.value, inventory.variantId?.value, previousStock, newStock)
-            val previousStatus = InventoryStatus.fromStockLevel(previousStock, inventory.minimumStockLevel)
-            if (inventory.status.needsAttention && inventory.status != previousStatus) {
-                OutboxPublisher.enqueueTx(
-                    OutboxAggregate.PRODUCT,
-                    product.id.value,
-                    LowStockEvent(
-                        product.id.value,
-                        inventory.variantId?.value,
-                        inventory.shopId.value,
-                        newStock,
-                    ),
-                )
-            }
+            inventory.applyStockChange(
+                newStock,
+                reason = "STOCK_${normalizedOp.uppercase()}",
+                actorUserId = actorUserId,
+                referenceType = "MANUAL_ADJUSTMENT",
+                referenceId = product.id.value,
+            )
             product.refreshProductStatus()
-            inventory.toInventoryResponse()
+            inventory.toInventoryResponse(product.name, product.sku)
         }
 
     override suspend fun getLowStockProducts(

@@ -2,7 +2,6 @@ package com.piashcse.feature.order
 
 import com.piashcse.constants.OrderStatus
 import com.piashcse.constants.PaymentStatus
-import com.piashcse.constants.PayoutStatus
 import com.piashcse.database.entities.CouponDAO
 import com.piashcse.database.entities.CouponUsageDAO
 import com.piashcse.database.entities.CouponUsageTable
@@ -16,8 +15,6 @@ import com.piashcse.database.entities.PaymentTable
 import com.piashcse.database.entities.ProductDAO
 import com.piashcse.database.entities.ProductTable
 import com.piashcse.database.entities.ReservationStatus
-import com.piashcse.database.entities.SellerPayoutDAO
-import com.piashcse.database.entities.SellerPayoutTable
 import com.piashcse.database.entities.StockReservationDAO
 import com.piashcse.database.entities.StockReservationTable
 import com.piashcse.database.entities.UserTable
@@ -26,6 +23,7 @@ import com.piashcse.database.entities.removeSales
 import com.piashcse.database.entities.restoreStockFor
 import com.piashcse.feature.loyalty.LoyaltyService
 import com.piashcse.feature.promotion.PromotionService
+import com.piashcse.feature.seller.PayoutLedger
 import com.piashcse.feature.seller.SellerLedger
 import com.piashcse.service.DigitalDeliveryService
 import com.piashcse.utils.extension.entityID
@@ -93,7 +91,9 @@ object OrderCancellation {
                     val product = products[allocation.first] ?: return@forEach
                     val remaining =
                         rows.sumOf { (it.quantity - it.restoredQuantity).coerceAtLeast(0) }
-                    if (remaining > 0) {
+                    // Digital lines carry reservation rows for cleanup timing but
+                    // never consume physical inventory.
+                    if (remaining > 0 && !product.isDigital) {
                         product.restoreStockFor(allocation.second, remaining, allocation.third)
                     }
                     rows.forEach { it.restoredQuantity = it.quantity }
@@ -141,10 +141,9 @@ object OrderCancellation {
     private fun reverseSellerTotals(order: OrderDAO) = SellerLedger.reverseOrder(order)
 
     private fun reverseSellerPayout(order: OrderDAO) {
-        SellerPayoutDAO.find { SellerPayoutTable.orderId eq order.id }.forEach { payout ->
-            if (payout.status != PayoutStatus.PAID.name) {
-                payout.status = PayoutStatus.REFUNDED.name
-            }
-        }
+        // Zero the payout amount and detach canceled rows from open payout
+        // requests so settlement can never pay/resurrect them. PayoutLedger
+        // records a seller debt adjustment when the row was already PAID.
+        PayoutLedger.voidForCanceledOrderTx(order)
     }
 }

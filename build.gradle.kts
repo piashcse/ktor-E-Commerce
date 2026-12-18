@@ -44,8 +44,9 @@ dependencies {
     implementation(libs.ktor.server.auth.jwt)
     implementation(libs.ktor.server.host.common)
 
-    // Logging
+    // Logging / coroutine-aware MDC
     implementation(libs.logback.classic)
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-slf4j:1.11.0")
 
     // Database & migration
     implementation(libs.postgresql)

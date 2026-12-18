@@ -120,55 +120,77 @@ class ShopMembershipService {
         userId: String,
         token: String,
     ): ShopMemberResponse {
+        if (token.isBlank()) throw ValidationException("Invitation token is required")
         val hash = sha256Hex(token)
-        val (invitation, member) =
-            query {
-                val invitation =
-                    ShopInvitationDAO.find { ShopInvitationTable.tokenHash eq hash }.firstOrNull()
-                        ?: throw ValidationException("Invitation not found")
-                if (invitation.status != InvitationStatus.PENDING) throw ValidationException("Invitation is no longer active")
-                if (invitation.expiresAt.isBefore(currentUtc())) {
-                    invitation.status = InvitationStatus.EXPIRED
-                    throw ValidationException("Invitation has expired")
-                }
-                val user = UserDAO.findById(userId) ?: userId.throwNotFound("User")
-                if (!user.email.equals(invitation.email, ignoreCase = true)) {
-                    throw ForbiddenException("Invitation belongs to another email address")
-                }
-                val member =
-                    ShopMemberDAO.find {
-                        (ShopMemberTable.shopId eq invitation.shopId) and (ShopMemberTable.userId eq user.id)
-                    }.firstOrNull() ?: ShopMemberDAO.new {
-                        shopId = invitation.shopId
-                        this.userId = user.id
-                        status = MembershipStatus.ACTIVE
-                        isOwner = false
-                        invitedBy = invitation.invitedBy
-                        joinedAt = currentUtc()
-                    }
-                member.status = MembershipStatus.ACTIVE
-                member.joinedAt = currentUtc()
-                invitation.status = InvitationStatus.ACCEPTED
-                invitation.acceptedAt = currentUtc()
-                val invitedRoleIds = invitation.roleIds.split(',').filter { it.isNotBlank() }.distinct()
-                val invitedRoles = rolesByIds(invitedRoleIds).values
-                if (invitedRoles.size != invitedRoleIds.size) {
-                    throw ValidationException("One or more invited roles no longer exist")
-                }
-                if (invitedRoles.any { it.scopeType != RoleScope.SHOP }) {
-                    throw ValidationException("Invitations may only contain SHOP roles")
-                }
-                ShopMemberRoleTable.deleteWhere { ShopMemberRoleTable.memberId eq member.id }
-                invitedRoleIds.forEach { roleId ->
-                    ShopMemberRoleTable.insert {
-                        it[ShopMemberRoleTable.memberId] = member.id
-                        it[ShopMemberRoleTable.roleId] = roleId.entityID(AuthRoleTable)
-                    }
-                }
-                user.authzVersion += 1
-                invitation to member
+        var expired = false
+        var acceptedMemberId: String? = null
+        var acceptedShopId: String? = null
+        query {
+            val invitation =
+                ShopInvitationDAO.find { ShopInvitationTable.tokenHash eq hash }.forUpdate().firstOrNull()
+                    ?: throw ValidationException("Invitation not found")
+            if (invitation.status != InvitationStatus.PENDING) throw ValidationException("Invitation is no longer active")
+            if (!invitation.expiresAt.isAfter(currentUtc())) {
+                // Commit the expiry transition instead of throwing inside the
+                // transaction (which would roll the status update back).
+                invitation.status = InvitationStatus.EXPIRED
+                invitation.updatedAt = currentUtc()
+                expired = true
+                return@query
             }
-        return query { member.toMember().copy(roles = memberRoleCodes(member.id.value)) }
+            val user = UserDAO.findById(userId) ?: userId.throwNotFound("User")
+            if (!user.email.equals(invitation.email, ignoreCase = true)) {
+                throw ForbiddenException("Invitation belongs to another email address")
+            }
+            val invitedRoleIds = invitation.roleIds.split(',').filter { it.isNotBlank() }.distinct()
+            val invitedRoles = rolesByIds(invitedRoleIds).values
+            if (invitedRoles.size != invitedRoleIds.size) {
+                throw ValidationException("One or more invited roles no longer exist")
+            }
+            if (invitedRoles.any { it.scopeType != RoleScope.SHOP }) {
+                throw ValidationException("Invitations may only contain SHOP roles")
+            }
+            val member =
+                ShopMemberDAO.find {
+                    (ShopMemberTable.shopId eq invitation.shopId) and (ShopMemberTable.userId eq user.id)
+                }.firstOrNull() ?: ShopMemberDAO.new {
+                    shopId = invitation.shopId
+                    this.userId = user.id
+                    status = MembershipStatus.ACTIVE
+                    isOwner = false
+                    invitedBy = invitation.invitedBy
+                    joinedAt = currentUtc()
+                }
+            member.status = MembershipStatus.ACTIVE
+            member.joinedAt = currentUtc()
+            invitation.status = InvitationStatus.ACCEPTED
+            invitation.acceptedAt = currentUtc()
+            ShopMemberRoleTable.deleteWhere { ShopMemberRoleTable.memberId eq member.id }
+            invitedRoleIds.forEach { roleId ->
+                ShopMemberRoleTable.insert {
+                    it[ShopMemberRoleTable.memberId] = member.id
+                    it[ShopMemberRoleTable.roleId] = roleId.entityID(AuthRoleTable)
+                }
+            }
+            user.authzVersion += 1
+            acceptedMemberId = member.id.value
+            acceptedShopId = invitation.shopId.value
+        }
+        if (expired) throw ValidationException("Invitation has expired")
+        val memberId = acceptedMemberId ?: throw ValidationException("Invitation was not accepted")
+        invalidateMembershipCaches(userId)
+        AdminAudit.publish(
+            userId,
+            "SHOP_MEMBER_INVITATION_ACCEPTED",
+            "SHOP_MEMBER",
+            memberId,
+            "shop=${acceptedShopId.orEmpty()}",
+        )
+        return query {
+            ShopMemberDAO.findById(memberId)
+                ?.let { it.toMember().copy(roles = memberRoleCodes(memberId)) }
+                ?: memberId.throwNotFound("Shop member")
+        }
     }
 
     suspend fun updateShopMemberRoles(
@@ -194,6 +216,7 @@ class ShopMembershipService {
                 user?.let { it.authzVersion += 1 }
                 member
             }
+        invalidateMembershipCaches(member.userId.value)
         AdminAudit.publish(actorUserId, "SHOP_MEMBER_ROLES_UPDATED", "SHOP_MEMBER", memberId, roleIds.joinToString())
         return query { member.toMember().copy(roles = memberRoleCodes(member.id.value)) }
     }
@@ -203,6 +226,7 @@ class ShopMembershipService {
         memberId: String,
     ) {
         val shopId = ownerShopId(actorUserId)
+        var removedUserId: String? = null
         query {
             val member = ShopMemberDAO.findById(memberId) ?: memberId.throwNotFound("Shop member")
             if (member.shopId.value != shopId) throw ForbiddenException("Member belongs to another shop")
@@ -210,8 +234,10 @@ class ShopMembershipService {
             member.status = MembershipStatus.REMOVED
             ShopMemberRoleTable.deleteWhere { ShopMemberRoleTable.memberId eq member.id }
             MemberWarehouseTable.deleteWhere { MemberWarehouseTable.memberId eq member.id }
+            removedUserId = member.userId.value
             UserDAO.findById(member.userId.value)?.let { it.authzVersion += 1 }
         }
+        removedUserId?.let { invalidateMembershipCaches(it) }
         AdminAudit.publish(actorUserId, "SHOP_MEMBER_REMOVED", "SHOP_MEMBER", memberId)
     }
 

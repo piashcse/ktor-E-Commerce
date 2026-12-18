@@ -267,7 +267,7 @@ class OrderFlowIntegrationTest {
             kotlinx.coroutines.runBlocking {
                 orders.placeOrder(
                     customerId,
-                    checkout.copy(idempotencyKey = "order-wallet-$suffix", walletCredit = BigDecimal("50.00")),
+                    checkout.copy(idempotencyKey = "order-wallet-$suffix", walletCredit = BigDecimal("20.00")),
                 )
             }.first()
         val walletAfter = kotlinx.coroutines.runBlocking { loyalty.wallet(customerId) }

@@ -14,14 +14,22 @@ object OrderItemTable : BaseIdTable("order_item") {
     val variantId = reference("variant_id", ProductVariantTable.id).nullable() // Variant at the time of order
     val shopId = reference("shop_id", ShopTable.id) // Shop that sold this item
     val quantity = integer("quantity")
-    val price = decimal("price", 10, 2) // Price of the product at the time of the order
-    val discountAmount = decimal("discount_amount", 10, 2).default(BigDecimal("0.00")) // Discount applied to this item
-    val taxAmount = decimal("tax_amount", 10, 2).default(BigDecimal("0.00")) // Tax applied to this item
+    val price = decimal("price", 12, 2) // Order-currency unit price snapshot at the time of the order
+    val discountAmount = decimal("discount_amount", 12, 2).default(BigDecimal("0.00")) // Coupon/promotion discount allocated to this line
+    val taxAmount = decimal("tax_amount", 12, 2).default(BigDecimal("0.00")) // Tax on the post-discount taxable line amount
     val taxRate = decimal("tax_rate", 6, 4).default(BigDecimal.ZERO)
     val taxInclusive = bool("tax_inclusive").default(false)
     val taxClassId = reference("tax_class_id", TaxClassTable.id).nullable()
     val isDigital = bool("is_digital").default(false)
-    val total = decimal("total", 10, 2) // Total for this order item (quantity * price - discount + tax)
+
+    /**
+     * Pre-discount line gross in the order currency: `quantity * price`.
+     * For inclusive-tax lines this includes the tax; for exclusive-tax lines it
+     * excludes tax. Discounts live in [discountAmount], tax in [taxAmount], so
+     * post-discount net = total - discountAmount (minus carved-out inclusive tax
+     * when applicable). This matches refund, seller and invoice calculations.
+     */
+    val total = decimal("total", 12, 2)
     val sku = varchar("sku", 100).nullable() // SKU of the product at the time of order
     val productName = varchar("product_name", 255).nullable() // Name of the product at the time of order
     val variantName = varchar("variant_name", 255).nullable() // Variant label at the time of order

@@ -30,6 +30,7 @@ internal object WalletRedemption {
         val creditUsd = walletCreditUsd?.min(account.creditBalance)?.max(BigDecimal.ZERO) ?: BigDecimal.ZERO
         val giftUsd =
             giftCardCode?.takeIf { it.isNotBlank() }?.let { code ->
+                GiftCardGuard.ensureLookupAllowed(userId)
                 GiftCardDAO.find { GiftCardTable.code eq code.trim().uppercase() }
                     .firstOrNull()
                     ?.takeIf { it.isUsable() }
@@ -117,7 +118,7 @@ internal object WalletRedemption {
                 this.userId = userId.entityID(com.piashcse.database.entities.UserTable)
                 this.type = WalletEntryType.ADMIN_ADJUSTMENT
                 this.creditDelta = request.amount
-                this.note = request.note ?: "Admin store-credit adjustment"
+                this.note = request.note ?: "Admin store-credit adjustment by $actorUserId"
             }
             com.piashcse.event.AdminAudit.publish(
                 actorUserId,

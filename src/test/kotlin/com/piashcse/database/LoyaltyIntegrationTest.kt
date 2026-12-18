@@ -7,6 +7,7 @@ import com.piashcse.database.entities.UserDAO
 import com.piashcse.feature.loyalty.AdminCreditRequest
 import com.piashcse.feature.loyalty.GiftCardIssueRequest
 import com.piashcse.feature.loyalty.LoyaltyService
+import com.piashcse.utils.validator.FieldValidationException
 import org.flywaydb.core.Flyway
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -14,6 +15,7 @@ import java.math.BigDecimal
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /** Loyalty points, referrals, store credit and gift cards against PostgreSQL. */
@@ -65,7 +67,7 @@ class LoyaltyIntegrationTest {
                     orderNumber = "LOYALTY-$suffix"
                     subTotal = BigDecimal("100.00")
                     total = BigDecimal("100.00")
-                    paymentStatus = PaymentStatus.COMPLETED
+                    paymentStatus = PaymentStatus.PENDING
                 }
             orderId = order.id.value
         }
@@ -106,17 +108,30 @@ class LoyaltyIntegrationTest {
         assertEquals(0, creditUsd.compareTo(BigDecimal("10.00")))
         assertEquals("15.00", kotlinx.coroutines.runBlocking { loyalty.wallet(referrerId) }.creditBalance)
 
+        kotlinx.coroutines.runBlocking {
+            assertFailsWith<FieldValidationException> {
+                loyalty.issueGiftCard(referrerId, GiftCardIssueRequest(BigDecimal("10.00"), code = "SHORT"))
+            }
+        }
         val gift =
             kotlinx.coroutines.runBlocking {
                 loyalty.issueGiftCard(referrerId, GiftCardIssueRequest(BigDecimal("20.00")))
             }
+        assertEquals(16, gift.code.length)
+        val maskedLookup = kotlinx.coroutines.runBlocking { loyalty.giftCard(gift.code, refereeId) }
+        assertTrue(maskedLookup.code.contains("****"))
+        assertTrue(maskedLookup.code != gift.code)
+        assertEquals("20.00", maskedLookup.balance)
         val giftUsd = transaction { loyalty.redeemGiftCardTx(gift.code, refereeId, orderId, BigDecimal("7.00")) }
         assertEquals(0, giftUsd.compareTo(BigDecimal("7.00")))
-        assertEquals("13.00", kotlinx.coroutines.runBlocking { loyalty.giftCard(gift.code) }.balance)
+        // Replaying redemption for the same gift card/order is a no-op.
+        val replayed = transaction { loyalty.redeemGiftCardTx(gift.code, refereeId, orderId, BigDecimal("7.00")) }
+        assertEquals(0, replayed.compareTo(BigDecimal.ZERO))
+        assertEquals("13.00", kotlinx.coroutines.runBlocking { loyalty.giftCard(gift.code, refereeId) }.balance)
 
         // Cancelling/refunding the order restores the gift-card balance.
         transaction { loyalty.reverseOrderTx(refereeId, orderId) }
-        assertEquals("20.00", kotlinx.coroutines.runBlocking { loyalty.giftCard(gift.code) }.balance)
+        assertEquals("20.00", kotlinx.coroutines.runBlocking { loyalty.giftCard(gift.code, refereeId) }.balance)
 
         val ledger = kotlinx.coroutines.runBlocking { loyalty.ledger(refereeId, 20, 0) }
         assertTrue(ledger.data.any { it.type.name == "POINTS_EARN" })

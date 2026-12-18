@@ -18,10 +18,16 @@ object OrderTable : BaseIdTable("order") {
     val shopId = reference("shop_id", ShopTable.id).nullable().index()
     val orderNumber = varchar("order_number", 50).uniqueIndex() // Unique order number for tracking
     val idempotencyKey = varchar("idempotency_key", 100).nullable() // Per-user idempotency key (partial unique index in SQL)
+    val idempotencyHash = varchar("idempotency_hash", 64).nullable() // SHA-256 of the checkout payload for replay safety
     val subTotal = decimal("sub_total", 12, 2)
     val shippingCost = decimal("shipping_cost", 12, 2).default(BigDecimal("0.00"))
+    val shippingTaxAmount = decimal("shipping_tax_amount", 12, 2).default(BigDecimal("0.00"))
     val taxAmount = decimal("tax_amount", 12, 2).default(BigDecimal("0.00"))
     val discountAmount = decimal("discount_amount", 12, 2).default(BigDecimal("0.00"))
+    val couponId = reference("coupon_id", CouponTable.id).nullable()
+    val couponDiscountAmount = decimal("coupon_discount_amount", 12, 2).default(BigDecimal("0.00"))
+    val promotionId = reference("promotion_id", PromotionTable.id).nullable()
+    val promotionDiscountAmount = decimal("promotion_discount_amount", 12, 2).default(BigDecimal("0.00"))
     val couponCode = varchar("coupon_code", 50).nullable()
     val total = decimal("total", 12, 2)
     val currency = varchar("currency", 3).default(AppConstants.DEFAULT_CURRENCY) // Currency of the order
@@ -50,6 +56,8 @@ object OrderTable : BaseIdTable("order") {
     val status = enumerationByName<OrderStatus>("status", 30).default(OrderStatus.PENDING)
     val notes = text("notes").nullable() // Additional notes from customer
     val shippingMethod = varchar("shipping_method", 50).nullable() // Name of the shipping method
+    val shippingMethodId = reference("shipping_method_id", ShippingMethodTable.id).nullable().index()
+    val shippingMethodPrice = decimal("shipping_method_price", 10, 2).nullable() // Observed base price (USD) at placement
     val trackingNumber = varchar("tracking_number", 100).nullable()
     val contactEmail = varchar("contact_email", 255).nullable()
     val shippingAddress = text("shipping_address").nullable() // Complete shipping address
@@ -63,6 +71,7 @@ object OrderTable : BaseIdTable("order") {
     init {
         index(customIndexName = "order_status_idx", isUnique = false, status)
         index(customIndexName = "order_created_at_idx", isUnique = false, createdAt)
+        // Partial unique index in SQL: ON "order"(user_id, idempotency_key) WHERE idempotency_key IS NOT NULL.
         uniqueIndex(customIndexName = "order_user_idempotency_unique", userId, idempotencyKey)
     }
 }
@@ -74,10 +83,16 @@ class OrderDAO(id: EntityID<String>) : BaseEntity(id, OrderTable) {
     var shopId by OrderTable.shopId
     var orderNumber by OrderTable.orderNumber
     var idempotencyKey by OrderTable.idempotencyKey
+    var idempotencyHash by OrderTable.idempotencyHash
     var subTotal by OrderTable.subTotal
     var shippingCost by OrderTable.shippingCost
+    var shippingTaxAmount by OrderTable.shippingTaxAmount
     var taxAmount by OrderTable.taxAmount
     var discountAmount by OrderTable.discountAmount
+    var couponId by OrderTable.couponId
+    var couponDiscountAmount by OrderTable.couponDiscountAmount
+    var promotionId by OrderTable.promotionId
+    var promotionDiscountAmount by OrderTable.promotionDiscountAmount
     var couponCode by OrderTable.couponCode
     var total by OrderTable.total
     var currency by OrderTable.currency
@@ -104,6 +119,8 @@ class OrderDAO(id: EntityID<String>) : BaseEntity(id, OrderTable) {
     var status by OrderTable.status
     var notes by OrderTable.notes
     var shippingMethod by OrderTable.shippingMethod
+    var shippingMethodId by OrderTable.shippingMethodId
+    var shippingMethodPrice by OrderTable.shippingMethodPrice
     var trackingNumber by OrderTable.trackingNumber
     var contactEmail by OrderTable.contactEmail
     var shippingAddress by OrderTable.shippingAddress

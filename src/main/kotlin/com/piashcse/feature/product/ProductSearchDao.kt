@@ -5,6 +5,7 @@ import com.piashcse.model.request.ProductSearchRequest
 import com.piashcse.model.response.FacetCount
 import com.piashcse.model.response.SearchFacets
 import com.piashcse.utils.db.bindParams
+import com.piashcse.utils.extension.escapeLike
 import org.jetbrains.exposed.v1.jdbc.transactions.TransactionManager
 import java.sql.Connection
 
@@ -18,13 +19,62 @@ internal object ProductSearchDao {
     private const val RELEVANCE_FORMULA =
         "((COALESCE(p.total_sales, 0) * 0.4) + (COALESCE(p.view_count, 0) * 0.3) + " +
             "(COALESCE(p.discount_percentage, 0) * 0.3)) %s"
+    private const val EFFECTIVE_PRICE = "COALESCE(p.discount_price, p.price)"
+    private const val TRIGRAM_THRESHOLD = 0.15
+
+    private fun likePattern(term: String) = "%${term.trim().escapeLike()}%"
+
+    private fun activeVariantStockSql(status: String) =
+        """
+        EXISTS (
+            SELECT 1 FROM inventory i
+            WHERE i.product_id = p.id AND i.variant_id IS NOT NULL AND i.stock_quantity > 0
+              AND i.warehouse_id IN (SELECT id FROM warehouse WHERE is_active = TRUE)
+              AND i.variant_id IN (
+                  SELECT v.id FROM product_variant v WHERE v.product_id = p.id AND v.status = '$status'
+              )
+        )
+        """.trimIndent()
+
+    private fun baseStockSql() =
+        """
+        (
+            NOT EXISTS (SELECT 1 FROM product_variant v WHERE v.product_id = p.id)
+            AND EXISTS (
+                SELECT 1 FROM inventory i
+                WHERE i.product_id = p.id AND i.variant_id IS NULL AND i.stock_quantity > 0
+                  AND i.warehouse_id IN (SELECT id FROM warehouse WHERE is_active = TRUE)
+            )
+        )
+        """.trimIndent()
+
+    private fun stockConditionSql() = "(${activeVariantStockSql(ProductStatus.ACTIVE.name)} OR ${baseStockSql()})"
+
+    private fun trigramMatchSql() =
+        "(similarity(p.name, ?) > ? OR similarity(COALESCE(p.description, ''), ?) > ? " +
+            "OR p.search_vector @@ websearch_to_tsquery('english', ?) " +
+            "OR EXISTS (SELECT 1 FROM product_translation pt WHERE pt.product_id = p.id " +
+            "AND (similarity(pt.name, ?) > ? OR similarity(COALESCE(pt.description, ''), ?) > ?)))"
+
+    private fun trigramMatchParams(name: String): List<Any> =
+        listOf<Any>(name, TRIGRAM_THRESHOLD, name, TRIGRAM_THRESHOLD, name, name, TRIGRAM_THRESHOLD, name, TRIGRAM_THRESHOLD)
+
+    private fun substringMatchSql() =
+        "(p.name ILIKE ? OR p.description ILIKE ? OR p.search_vector @@ websearch_to_tsquery('english', ?) " +
+            "OR EXISTS (SELECT 1 FROM product_translation pt WHERE pt.product_id = p.id " +
+            "AND (pt.name ILIKE ? OR pt.description ILIKE ?)))"
+
+    private fun substringMatchParams(name: String): List<Any> {
+        val pattern = likePattern(name)
+        return listOf<Any>(pattern, pattern, name, pattern, pattern)
+    }
 
     fun queryIds(
         request: ProductSearchRequest,
         useTrigram: Boolean,
     ): Pair<List<String>, Int> {
         val dir = if (request.sortOrder?.lowercase() == "asc") "ASC" else "DESC"
-        val threshold = 0.15
+        val name = request.name.trim()
 
         // Sold-out products stay discoverable so shoppers can request a restock
         // alert; `inStockOnly` narrows the listing to purchasable rows.
@@ -33,9 +83,7 @@ internal object ProductSearchDao {
         if (request.inStockOnly == true) {
             whereClauses.add("p.status = ?")
             whereParams.add(ProductStatus.ACTIVE.name)
-            whereClauses.add(
-                "EXISTS (SELECT 1 FROM inventory i WHERE i.product_id = p.id AND i.stock_quantity > 0)",
-            )
+            whereClauses.add(stockConditionSql())
         } else {
             whereClauses.add("p.status IN (?, ?)")
             whereParams.add(ProductStatus.ACTIVE.name)
@@ -45,36 +93,31 @@ internal object ProductSearchDao {
         whereClauses.add("p.shop_id IN (SELECT id FROM shop WHERE status = 'APPROVED')")
 
         if (useTrigram) {
-            whereClauses.add(
-                "(similarity(p.name, ?) > ? OR similarity(COALESCE(p.description, ''), ?) > ? " +
-                    "OR p.search_vector @@ websearch_to_tsquery('english', ?))",
-            )
-            whereParams.add(request.name)
-            whereParams.add(threshold)
-            whereParams.add(request.name)
-            whereParams.add(threshold)
-            whereParams.add(request.name)
+            whereClauses.add(trigramMatchSql())
+            whereParams.addAll(trigramMatchParams(name))
         } else {
-            whereClauses.add("(p.name ILIKE ? OR p.description ILIKE ? OR p.search_vector @@ websearch_to_tsquery('english', ?))")
-            whereParams.add("%${request.name}%")
-            whereParams.add("%${request.name}%")
-            whereParams.add(request.name)
+            whereClauses.add(substringMatchSql())
+            whereParams.addAll(substringMatchParams(name))
         }
 
         if (!request.categoryId.isNullOrEmpty()) {
             whereClauses.add("p.category_id = ?")
             whereParams.add(request.categoryId)
         }
+        if (!request.subCategoryId.isNullOrEmpty()) {
+            whereClauses.add("p.sub_category_id = ?")
+            whereParams.add(request.subCategoryId)
+        }
         if (!request.brandId.isNullOrEmpty()) {
             whereClauses.add("p.brand_id = ?")
             whereParams.add(request.brandId)
         }
         if (request.minPrice != null) {
-            whereClauses.add("p.price >= ?")
+            whereClauses.add("$EFFECTIVE_PRICE >= ?")
             whereParams.add(request.minPrice)
         }
         if (request.maxPrice != null) {
-            whereClauses.add("p.price <= ?")
+            whereClauses.add("$EFFECTIVE_PRICE <= ?")
             whereParams.add(request.maxPrice)
         }
         if (request.minRating != null) {
@@ -83,20 +126,23 @@ internal object ProductSearchDao {
         }
         val whereSql = whereClauses.joinToString(" AND ")
 
-        val isRelevance = request.sortBy?.lowercase() !in listOf("price", "newest", "best-selling", "top-rated")
+        val sortKey = request.sortBy?.lowercase()
+        val isRelevance =
+            sortKey !in listOf("price", "name", "newest", "createdat", "created_at", "best-selling", "top-rated")
         val orderClause =
-            when (request.sortBy?.lowercase()) {
-                "price" -> "p.price $dir"
-                "newest" -> "p.created_at $dir"
-                "best-selling" -> "p.total_sales $dir"
-                "top-rated" -> "p.rating $dir"
+            when (sortKey) {
+                "price" -> "$EFFECTIVE_PRICE $dir, p.id ASC"
+                "name" -> "p.name $dir, p.id ASC"
+                "newest", "createdat", "created_at" -> "p.created_at $dir, p.id ASC"
+                "best-selling" -> "p.total_sales $dir, p.id ASC"
+                "top-rated" -> "p.rating $dir, p.id ASC"
                 else -> {
                     val composite = RELEVANCE_FORMULA.format(dir)
                     if (useTrigram) {
                         "ts_rank_cd(p.search_vector, websearch_to_tsquery('english', ?)) DESC, " +
-                            "GREATEST(similarity(p.name, ?), similarity(COALESCE(p.description, ''), ?)) DESC, $composite"
+                            "GREATEST(similarity(p.name, ?), similarity(COALESCE(p.description, ''), ?)) DESC, $composite, p.id ASC"
                     } else {
-                        "ts_rank_cd(p.search_vector, websearch_to_tsquery('english', ?)) DESC, $composite"
+                        "ts_rank_cd(p.search_vector, websearch_to_tsquery('english', ?)) DESC, $composite, p.id ASC"
                     }
                 }
             }
@@ -104,9 +150,9 @@ internal object ProductSearchDao {
             if (!isRelevance) {
                 emptyList<Any>()
             } else if (useTrigram) {
-                listOf<Any>(request.name, request.name, request.name)
+                listOf<Any>(name, name, name)
             } else {
-                listOf<Any>(request.name)
+                listOf<Any>(name)
             }
 
         val countSql = "SELECT COUNT(*) FROM product p WHERE $whereSql"
@@ -125,8 +171,8 @@ internal object ProductSearchDao {
         conn.prepareStatement(dataSql).use { stmt ->
             var nextIdx = stmt.bindParams(whereParams)
             nextIdx = stmt.bindParams(orderParams, nextIdx)
-            stmt.setInt(whereParams.size + orderParams.size + 1, request.limit)
-            stmt.setInt(whereParams.size + orderParams.size + 2, request.offset)
+            stmt.setInt(nextIdx, request.limit)
+            stmt.setInt(nextIdx + 1, request.offset)
             val rs = stmt.executeQuery()
             while (rs.next()) ids.add(rs.getString("id"))
         }
@@ -140,51 +186,43 @@ internal object ProductSearchDao {
         useTrigram: Boolean,
     ): SearchFacets {
         val statusName = ProductStatus.ACTIVE.name
+        val trimmedTerm = term.trim()
 
         val matchClause =
-            if (useTrigram && term.length >= 3) {
-                "(similarity(p.name, ?) > ? OR similarity(COALESCE(p.description, ''), ?) > ? " +
-                    "OR p.search_vector @@ websearch_to_tsquery('english', ?))"
+            if (useTrigram && trimmedTerm.length >= 3) {
+                trigramMatchSql()
             } else {
-                "(p.name ILIKE ? OR p.description ILIKE ? OR p.search_vector @@ websearch_to_tsquery('english', ?))"
+                substringMatchSql()
             }
         val matchParams =
-            if (useTrigram && term.length >= 3) {
-                listOf<Any>(term, 0.15, term, 0.15, term)
+            if (useTrigram && trimmedTerm.length >= 3) {
+                trigramMatchParams(trimmedTerm)
             } else {
-                listOf<Any>("%$term%", "%$term%", term)
+                substringMatchParams(trimmedTerm)
             }
 
+        // Facets are disjunctive: keep price/rating/stock narrowing but ignore
+        // the currently selected category/brand/subcategory so users can switch
+        // facets without losing the counts of sibling values.
         val extraClauses = mutableListOf<String>()
         val extraParams = mutableListOf<Any>()
-        if (!request.categoryId.isNullOrEmpty()) {
-            extraClauses.add("p.category_id = ?")
-            extraParams.add(request.categoryId)
-        }
-        if (!request.brandId.isNullOrEmpty()) {
-            extraClauses.add("p.brand_id = ?")
-            extraParams.add(request.brandId)
-        }
         if (request.minPrice != null) {
-            extraClauses.add("p.price >= ?")
+            extraClauses.add("$EFFECTIVE_PRICE >= ?")
             extraParams.add(request.minPrice)
         }
         if (request.maxPrice != null) {
-            extraClauses.add("p.price <= ?")
+            extraClauses.add("$EFFECTIVE_PRICE <= ?")
             extraParams.add(request.maxPrice)
         }
         if (request.minRating != null) {
             extraClauses.add("p.rating >= ?")
             extraParams.add(request.minRating)
         }
-        if (request.inStockOnly == true) {
-            extraClauses.add("EXISTS (SELECT 1 FROM inventory i WHERE i.product_id = p.id AND i.stock_quantity > 0)")
-        }
 
         val extraSql = if (extraClauses.isNotEmpty()) " AND ${extraClauses.joinToString(" AND ")}" else ""
         val statusSql =
             if (request.inStockOnly == true) {
-                "p.status = '$statusName'"
+                "p.status = '$statusName' AND ${stockConditionSql()}"
             } else {
                 "p.status IN ('$statusName', '${ProductStatus.OUT_OF_STOCK.name}')"
             }

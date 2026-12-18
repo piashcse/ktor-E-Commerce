@@ -73,24 +73,51 @@ class ShippoCarrierGateway(
                 put("rate", request.rateId)
                 put("label_file_type", "PDF")
                 put("async", false)
+                request.idempotencyKey?.let { key ->
+                    put(
+                        "metadata",
+                        buildJsonObject {
+                            put("order_id", request.orderId)
+                            put("idempotency_key", key)
+                        },
+                    )
+                }
             }
+        val headers = authHeaders().toMutableMap()
+        request.idempotencyKey?.let { headers["Idempotency-Key"] = it }
         val response =
             transport.postJson(
                 url = "$baseUrl/transactions/",
-                headers = authHeaders(),
+                headers = headers,
                 body = body.toString(),
             )
         val root = runCatching { json.parseToJsonElement(response.body).jsonObject }.getOrNull()
         if (response.status !in 200..299) {
-            return CarrierLabelResult(false, message = "Shippo label purchase failed (HTTP ${response.status})")
+            val ambiguous = response.status >= 500 || response.status == 429
+            return CarrierLabelResult(
+                false,
+                message = "Shippo label purchase failed (HTTP ${response.status})",
+                definitive = !ambiguous,
+            )
         }
-        val status = root?.string("status") ?: "UNKNOWN"
+        if (root == null) {
+            return CarrierLabelResult(
+                false,
+                message = "Shippo label purchase returned an unreadable response",
+                definitive = false,
+            )
+        }
+        val status = root.string("status") ?: "UNKNOWN"
         if (status != "SUCCESS") {
             val message =
-                root?.get("messages")?.jsonArray?.joinToString("; ") {
+                root.get("messages")?.jsonArray?.joinToString("; ") {
                     it.jsonObject.string("text") ?: ""
                 }?.takeIf { it.isNotBlank() } ?: "Shippo transaction returned $status"
-            return CarrierLabelResult(false, message = message)
+            return CarrierLabelResult(
+                false,
+                message = message,
+                definitive = status == "ERROR" || status == "FAILED",
+            )
         }
         val rate = root?.get("rate")?.jsonObject
         return CarrierLabelResult(
@@ -103,6 +130,52 @@ class ShippoCarrierGateway(
             amount = rate?.string("amount")?.toBigDecimalOrNull(),
             currency = rate?.string("currency") ?: AppConstants.DEFAULT_CURRENCY,
         )
+    }
+
+    override suspend fun cancelLabel(request: CarrierCancelRequest): CarrierCancelResult {
+        if (apiToken.isBlank()) {
+            return CarrierCancelResult(false, "Shippo is not configured")
+        }
+        val reference =
+            request.providerReference?.takeIf { it.isNotBlank() }
+                ?: return CarrierCancelResult(false, "Shipment has no provider transaction reference", definitive = true)
+        val body =
+            buildJsonObject {
+                put("transaction", reference)
+                put("async", false)
+            }
+        val response =
+            try {
+                transport.postJson(
+                    url = "$baseUrl/refunds/",
+                    headers = authHeaders(),
+                    body = body.toString(),
+                )
+            } catch (error: Exception) {
+                return CarrierCancelResult(
+                    false,
+                    error.message ?: "Shippo label cancellation request failed",
+                    definitive = false,
+                )
+            }
+        val root = runCatching { json.parseToJsonElement(response.body).jsonObject }.getOrNull()
+        if (response.status !in 200..299) {
+            val ambiguous = response.status >= 500 || response.status == 429
+            return CarrierCancelResult(
+                false,
+                "Shippo label cancellation failed (HTTP ${response.status})",
+                definitive = !ambiguous,
+            )
+        }
+        val status = root?.string("status")
+        if (status == "ERROR" || status == "FAILED") {
+            val message =
+                root?.get("messages")?.jsonArray?.joinToString("; ") {
+                    it.jsonObject.string("text") ?: ""
+                }?.takeIf { it.isNotBlank() } ?: "Shippo refund returned $status"
+            return CarrierCancelResult(false, message, definitive = true)
+        }
+        return CarrierCancelResult(true)
     }
 
     override fun verifyWebhook(

@@ -121,6 +121,58 @@ class StripePaymentGatewayTest {
         }
 
     @Test
+    fun `zero decimal and three decimal currencies use currency-aware minor units`() =
+        runBlocking {
+            val transport =
+                FakeTransport { form ->
+                    if ("amount" in form && form["currency"] == "jpy") {
+                        GatewayHttpResponse(200, """{"id":"pi_jpy","status":"succeeded"}""")
+                    } else if (form["currency"] == "kwd") {
+                        GatewayHttpResponse(200, """{"id":"pi_kwd","status":"succeeded"}""")
+                    } else {
+                        GatewayHttpResponse(200, """{"id":"re_1","status":"succeeded"}""")
+                    }
+                }
+            val gw = gateway(transport)
+            gw.charge("order-jpy", BigDecimal("1500"), "JPY", PaymentMethod.CREDIT_CARD, null)
+            assertEquals("1500", transport.requests.last().second["amount"])
+            gw.charge("order-kwd", BigDecimal("1.234"), "KWD", PaymentMethod.CREDIT_CARD, null)
+            assertEquals("1234", transport.requests.last().second["amount"])
+            gw.refund("pi_jpy", BigDecimal("1500"), "JPY", "refund:jpy")
+            assertEquals("1500", transport.requests.last().second["amount"])
+
+            val parsed =
+                gw.parseWebhook(
+                    """
+                    {"id":"evt_jpy","type":"payment_intent.succeeded",
+                     "data":{"object":{"id":"pi_jpy","status":"succeeded","amount_received":1500,"currency":"jpy"}}}
+                    """.trimIndent(),
+                )
+            assertEquals(BigDecimal("1500.00"), parsed.amount)
+        }
+
+    @Test
+    fun `parses provider dispute webhooks`() {
+        val gateway = gateway(FakeTransport { GatewayHttpResponse(200, "{}") })
+        val dispute =
+            gateway.parseWebhook(
+                """
+                {"id":"evt_dispute","type":"charge.dispute.created",
+                 "data":{"object":{"id":"dp_1","payment_intent":"pi_123","amount":2500,"currency":"usd",
+                   "status":"needs_response","reason":"fraudulent",
+                   "evidence_details":{"due_by":1700000000}}}}
+                """.trimIndent(),
+            )
+        assertEquals(GatewayEventType.DISPUTE_UPDATED, dispute.type)
+        assertEquals("dp_1", dispute.dispute?.providerDisputeId)
+        assertEquals("pi_123", dispute.dispute?.paymentReference)
+        assertEquals(BigDecimal("25.00"), dispute.dispute?.amount)
+        assertEquals("needs_response", dispute.dispute?.status)
+        assertEquals("fraudulent", dispute.dispute?.reason)
+        assertTrue(dispute.dispute?.evidenceDueAt != null)
+    }
+
+    @Test
     fun `webhook signature is verified against the raw payload`() {
         val payload = """{"id":"evt_1","type":"payment_intent.succeeded"}"""
         val timestamp = now / 1000
@@ -231,12 +283,14 @@ class StripePaymentGatewayTest {
     }
 
     @Test
-    fun `manual gateway only supports cash on delivery`() =
+    fun `manual gateway supports cash on delivery and bank transfer`() =
         runBlocking {
             val gateway = ManualPaymentGateway()
             assertEquals(PaymentProvider.MANUAL, gateway.provider)
             assertTrue(gateway.supports(PaymentMethod.COD))
+            assertTrue(gateway.supports(PaymentMethod.BANK_TRANSFER))
             assertFalse(gateway.supports(PaymentMethod.CREDIT_CARD))
+            assertFalse(gateway.ownsProviderReference("offline:order-1"))
             assertFalse(gateway.verifyWebhook("{}", "sig"))
             assertFalse(gateway.refund("pi_1", BigDecimal.ONE, "USD", "refund:1").success)
         }

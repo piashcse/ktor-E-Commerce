@@ -116,7 +116,11 @@ class SupportAdminService {
                 }
                 if (it == TicketStatus.OPEN) ticket.resolvedAt = null
             }
-            request.priority?.let { ticket.priority = it }
+            request.priority?.let {
+                ticket.priority = it
+                ticket.responseDueAt = ticket.createdAt.plusHours(responseHours(it))
+                ticket.resolutionDueAt = ticket.createdAt.plusHours(resolutionHours(it))
+            }
             request.category?.let { ticket.category = it }
             request.assignedTo?.let { assigned ->
                 if (assigned.isBlank()) {

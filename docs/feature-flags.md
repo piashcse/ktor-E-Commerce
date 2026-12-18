@@ -25,6 +25,10 @@ Update body:
 | `guest_checkout` | Enables `POST /api/v1/checkout/guest` |
 
 Unknown flags default to disabled (`FeatureFlags.isEnabled` returns `false`).
+
+Flag lookups are cached in the shared cache (`FEATURE_FLAG_CACHE_SECONDS`, default 60 seconds) to
+avoid a database round-trip per request. Updates (`PUT`) invalidate and refresh the flag cache and
+the cached list immediately; cache failures degrade to reading the database.
 ## Endpoint Details
 
 ### 1. List feature flags

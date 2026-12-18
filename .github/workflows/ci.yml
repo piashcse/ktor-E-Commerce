@@ -27,6 +27,15 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       DB_HOST: localhost
       DB_PORT: 5432
@@ -36,6 +45,7 @@ jobs:
       JWT_SECRET: ci-test-secret-at-least-32-chars-long
       EMAIL_USERNAME: ci@example.com
       EMAIL_PASSWORD: ci-test
+      TEST_REDIS_URL: redis://localhost:6379
       # Integration-aware gate: CI runs the Postgres-backed suites.
       COVERAGE_MIN: 0.50
       COVERAGE_ENFORCE_DB: true
@@ -72,8 +82,57 @@ jobs:
       - name: Static analysis
         run: ./gradlew detekt ktlintCheck --no-daemon
 
+      - name: Migration upgrade contract
+        run: ./gradlew test --tests 'com.piashcse.database.MigrationUpgradeIntegrationTest' --no-daemon
+
+      - name: Redis, OpenAPI and platform contract tests
+        run: >-
+          ./gradlew test --no-daemon
+          --tests 'com.piashcse.service.CacheSerializationTest'
+          --tests 'com.piashcse.service.RedisCacheIntegrationTest'
+          --tests 'com.piashcse.plugin.PlatformHardeningTest'
+          --tests 'com.piashcse.plugin.OpenApiGenerationTest'
+          --tests 'com.piashcse.plugin.OpenApiDocumentationTest'
+          --tests 'com.piashcse.architecture.DocumentationContractTest'
+
       - name: Build distribution
         run: ./gradlew installDist --no-daemon -x test
+
+      - name: Startup and shutdown smoke
+        env:
+          APP_ENV: development
+          PORT: 18080
+          HOST: 127.0.0.1
+          PUBLIC_BASE_URL: http://127.0.0.1:18080
+          STOREFRONT_URL: http://127.0.0.1:18080
+          ALLOWED_ORIGINS: http://127.0.0.1:18080
+          MFA_ENCRYPTION_KEY: ci-smoke-mfa-key
+          DIGITAL_URL_SECRET: ci-smoke-digital-key
+        run: |
+          ./build/install/ktor-ecom/bin/ktor-ecom > /tmp/ktor-ecom-smoke.log 2>&1 &
+          APP_PID=$!
+          trap 'kill -TERM $APP_PID 2>/dev/null || true' EXIT
+          READY=0
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18080/health/live >/tmp/health-live.json 2>/dev/null; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$READY" != "1" ]; then
+            cat /tmp/ktor-ecom-smoke.log
+            exit 1
+          fi
+          grep -q '"status":"UP"' /tmp/health-live.json
+          curl -fsS http://127.0.0.1:18080/health/ready | grep -q 'READY'
+          curl -fsS http://127.0.0.1:18080/swagger/documentation.yaml | grep -q 'openapi:'
+          kill -TERM $APP_PID
+          wait $APP_PID
+          if grep -qi 'Address already in use\|Exception in thread' /tmp/ktor-ecom-smoke.log; then
+            cat /tmp/ktor-ecom-smoke.log
+            exit 1
+          fi
 
   dependency-review:
     if: github.event_name == 'pull_request'

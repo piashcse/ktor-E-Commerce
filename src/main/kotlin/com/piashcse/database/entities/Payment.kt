@@ -16,7 +16,7 @@ import org.jetbrains.exposed.v1.core.dao.id.EntityID
 object PaymentTable : BaseIdTable("payment") {
     val orderId = reference("order_id", OrderTable.id)
     val userId = reference("user_id", UserTable.id)
-    val amount = decimal("amount", 10, 2)
+    val amount = decimal("amount", 12, 2)
     val currency = varchar("currency", 3).default(AppConstants.DEFAULT_CURRENCY)
     val status = enumerationByName("status", 30, PaymentStatus::class).clientDefault { PaymentStatus.PENDING }
     val paymentMethod = enumerationByName("payment_method", 50, PaymentMethod::class)

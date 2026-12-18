@@ -4,6 +4,7 @@ import com.piashcse.constants.AppConstants
 import com.piashcse.database.entities.ApiKeyDAO
 import com.piashcse.database.entities.ApiKeyTable
 import com.piashcse.database.entities.RefreshTokenDAO
+import com.piashcse.database.entities.RefreshTokenRevokedReason
 import com.piashcse.database.entities.RefreshTokenTable
 import com.piashcse.database.entities.UserDAO
 import com.piashcse.database.entities.UserTable
@@ -61,6 +62,7 @@ class AuthTokenService {
     fun storeRefreshTokenTx(
         userId: String,
         refreshToken: String,
+        familyId: String? = null,
     ) {
         val tokenHash = hashRefreshToken(refreshToken)
         val expiresAt = AppClock.now().plusSeconds(AppConstants.Authentication.REFRESH_TOKEN_EXPIRY_SECONDS)
@@ -68,6 +70,7 @@ class AuthTokenService {
             this.userId = userId.entityID(UserTable)
             this.tokenHash = tokenHash
             this.expiresAt = expiresAt
+            this.familyId = familyId ?: UUID.randomUUID().toString()
         }
     }
 
@@ -76,14 +79,52 @@ class AuthTokenService {
             RefreshTokenDAO.find { RefreshTokenTable.tokenHash eq tokenHash }.singleOrNull()
         }
 
-    suspend fun revokeRefreshToken(tokenHash: String): Boolean =
+    suspend fun revokeRefreshToken(
+        tokenHash: String,
+        reason: String = RefreshTokenRevokedReason.REVOKED,
+    ): Boolean =
         query {
             RefreshTokenDAO.find { RefreshTokenTable.tokenHash eq tokenHash }.singleOrNull()
-                ?.let {
-                    it.revokedAt = AppClock.now()
+                ?.let { token ->
+                    if (token.revokedAt == null) {
+                        token.revokedAt = AppClock.now()
+                        token.revokedReason = reason
+                    }
                     true
                 } ?: false
         }
+
+    /** Revokes a refresh token only when it belongs to [userId] (logout ownership). */
+    fun revokeRefreshTokenForUserTx(
+        userId: String,
+        tokenHash: String,
+        reason: String,
+    ): Boolean {
+        val token =
+            RefreshTokenDAO.find { RefreshTokenTable.tokenHash eq tokenHash }.forUpdate().singleOrNull()
+                ?: return false
+        if (token.userId.value != userId) return false
+        if (token.revokedAt == null) {
+            token.revokedAt = AppClock.now()
+            token.revokedReason = reason
+        }
+        return true
+    }
+
+    /** Revokes every active refresh token in one session family. */
+    fun revokeFamilyTx(
+        familyId: String,
+        reason: String,
+    ) {
+        val now = AppClock.now()
+        RefreshTokenDAO.find { RefreshTokenTable.familyId eq familyId }
+            .forEach { token ->
+                if (token.revokedAt == null) {
+                    token.revokedAt = now
+                    token.revokedReason = reason
+                }
+            }
+    }
 
     suspend fun revokeAllUserTokens(userId: String): Boolean =
         query {
@@ -91,9 +132,23 @@ class AuthTokenService {
             true
         }
 
-    fun revokeAllUserTokensTx(userId: String) {
+    /** Revoke refresh tokens without touching machine API keys (logout-all). */
+    fun revokeAllRefreshTokensTx(
+        userId: String,
+        reason: String,
+    ) {
+        val now = AppClock.now()
         RefreshTokenDAO.find { RefreshTokenTable.userId eq userId.entityID(UserTable) }
-            .forEach { it.revokedAt = AppClock.now() }
+            .forEach { token ->
+                if (token.revokedAt == null) {
+                    token.revokedAt = now
+                    token.revokedReason = reason
+                }
+            }
+    }
+
+    fun revokeAllUserTokensTx(userId: String) {
+        revokeAllRefreshTokensTx(userId, RefreshTokenRevokedReason.REVOKED_ALL)
         // Role changes, password resets and deactivation must invalidate API keys
         // as well; otherwise an old key keeps the previous role's access.
         ApiKeyDAO.find {

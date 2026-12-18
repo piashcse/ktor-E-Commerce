@@ -53,5 +53,9 @@ data class CheckoutRequest(
         if (locale.trim().lowercase().substringBefore('-').substringBefore('_') !in Localization.CODES) {
             throw ValidationException("Unsupported locale: $locale")
         }
+        if (usePoints < 0) throw ValidationException("usePoints cannot be negative")
+        if (walletCredit != null && walletCredit < BigDecimal.ZERO) {
+            throw ValidationException("walletCredit cannot be negative")
+        }
     }
 }

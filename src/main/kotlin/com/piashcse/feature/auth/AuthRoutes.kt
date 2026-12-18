@@ -201,12 +201,14 @@ private fun Route.mfaRoutes() {
                 throw ValidationException("Invalid password")
             }
             mfaService.enable(call.currentUserId, body.code)
-            call.respondMessage("MFA enabled")
+            val recoveryCodes = mfaService.issueRecoveryCodes(call.currentUserId)
+            call.respondOk(MfaEnableResponse(recoveryCodes = recoveryCodes))
         }.describe {
             summary = "Enable MFA"
+            description = "Returns one-time recovery codes in addition to enabling TOTP"
             requestBody { jsonBody<MfaCodeRequest>() }
             responses {
-                ok<MessageResponse>("MFA enabled")
+                ok<MfaEnableResponse>("MFA enabled")
                 standardErrors()
             }
         }
@@ -230,6 +232,27 @@ private fun Route.mfaRoutes() {
             requestBody { jsonBody<MfaCodeRequest>() }
             responses {
                 ok<MessageResponse>("MFA disabled")
+                standardErrors()
+            }
+        }
+
+        /**
+         * Regenerate MFA backup recovery codes after password step-up.
+         */
+        post("mfa/recovery-codes") {
+            call.requireJwtSession()
+            val body = call.receive<MfaSetupRequest>()
+            if (!authRepo.verifyUserPassword(call.currentUserId, body.password)) {
+                throw ValidationException("Invalid password")
+            }
+            val recoveryCodes = mfaService.issueRecoveryCodes(call.currentUserId)
+            call.respondOk(MfaRecoveryCodesResponse(recoveryCodes))
+        }.describe {
+            summary = "Regenerate MFA recovery codes"
+            description = "Password re-authentication is required; previous recovery codes are invalidated"
+            requestBody { jsonBody<MfaSetupRequest>() }
+            responses {
+                ok<MfaRecoveryCodesResponse>("Recovery codes")
                 standardErrors()
             }
         }
@@ -305,7 +328,7 @@ private fun Route.authCredentialRoutes() {
          */
         post("social/google") {
             val body = call.receive<SocialLoginRequest>()
-            call.respondOk(socialAuthService.googleLogin(body.idToken, body.mfaCode))
+            call.respondOk(socialAuthService.googleLogin(body.idToken, body.mfaCode, call.clientIp))
         }.describe {
             summary = "Google social login"
             description = "Verifies a Google ID token and returns app tokens"
@@ -326,7 +349,7 @@ private fun Route.authCredentialRoutes() {
          * Passkey login assertion
          */
         post("passkeys/login") {
-            call.respondOk(passkeyService.login(call.receive<PasskeyLoginRequest>()))
+            call.respondOk(passkeyService.login(call.receive<PasskeyLoginRequest>(), call.clientIp))
         }.describe {
             summary = "Finish passkey login"
             requestBody { jsonBody<PasskeyLoginRequest>() }

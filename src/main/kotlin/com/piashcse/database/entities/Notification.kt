@@ -21,6 +21,9 @@ object NotificationTable : BaseIdTable("notification") {
     val resourceId = varchar("resource_id", 50).nullable()
     val isRead = bool("is_read").default(false)
 
+    /** Deterministic per-event recipient key; lets retries dedupe in-app rows. */
+    val eventKey = varchar("event_key", 200).nullable().uniqueIndex()
+
     init {
         index(customIndexName = "notification_user_read_idx", isUnique = false, userId, isRead)
     }
@@ -37,4 +40,5 @@ class NotificationDAO(id: EntityID<String>) : BaseEntity(id, NotificationTable) 
     var resourceType by NotificationTable.resourceType
     var resourceId by NotificationTable.resourceId
     var isRead by NotificationTable.isRead
+    var eventKey by NotificationTable.eventKey
 }

@@ -17,9 +17,10 @@ Public shop discovery; no authentication required.
 
 | Parameter | Type | Description |
 |---|---|---|
-| `search` | string | Match shop name/description |
-| `categoryId` | string | Filter by shop category |
+| `search` (alias `q`) | string | Case-insensitive match on shop name/description (LIKE wildcards escaped) |
+| `categoryId` (alias `category`) | string | Filter by shop category |
 | `limit` / `offset` | number | Offset pagination (or `page`/`perPage`) |
+| `status` | string | Optional; only `APPROVED` is accepted because public discovery filters approved shops only |
 
 ```bash
 curl -X 'GET' \
@@ -28,6 +29,11 @@ curl -X 'GET' \
 
 Only shops with `status = APPROVED` are returned. Pending/suspended shops return `404` from the
 public detail endpoint and are excluded from all public lists.
+
+`GET /api/v1/shops/featured` lists approved shops ranked by reputation (rating descending, then
+review count descending, then newest). There is no manual shop `featured` flag in the schema; the
+endpoint is a computed "featured" ordering. All public shop responses include a deterministic
+`slug` (name + id) for SEO/canonical URLs.
 ## Endpoint Details
 
 ### 1. Retrieve detailed information about a specific shop

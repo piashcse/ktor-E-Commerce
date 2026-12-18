@@ -1,5 +1,6 @@
 package com.piashcse.feature.b2b
 
+import com.piashcse.constants.AppConstants
 import com.piashcse.constants.B2bAccountStatus
 import com.piashcse.constants.B2bInvoiceStatus
 import com.piashcse.constants.B2bQuoteStatus
@@ -74,10 +75,18 @@ data class QuoteRequest(
     val items: List<QuoteItemRequest>,
     val notes: String? = null,
     val validDays: Int = 14,
+    val currency: String = AppConstants.DEFAULT_CURRENCY,
 ) {
     init {
-        if (items.isEmpty()) throw FieldValidationException(listOf(FieldViolation("items", "At least one item is required")))
-        if (validDays <= 0) throw FieldValidationException(listOf(FieldViolation("validDays", "validDays must be positive")))
+        val violations =
+            buildList {
+                if (items.isEmpty()) add(FieldViolation("items", "At least one item is required"))
+                if (validDays <= 0) add(FieldViolation("validDays", "validDays must be positive"))
+                if (items.groupBy { it.productId }.any { (_, lines) -> lines.size > 1 }) {
+                    add(FieldViolation("items", "Duplicate product lines are not allowed"))
+                }
+            }
+        if (violations.isNotEmpty()) throw FieldValidationException(violations)
     }
 }
 
@@ -101,7 +110,27 @@ data class QuoteRespondRequest(
     val items: List<QuotePricedItem>? = null,
     val notes: String? = null,
     val validUntil: String? = null,
-)
+    /** Optional tax rate (0.15 = 15%) applied to the quoted subtotal. */
+    @Contextual val taxRate: BigDecimal? = null,
+) {
+    init {
+        val violations =
+            buildList {
+                items?.let { lines ->
+                    if (lines.isEmpty()) add(FieldViolation("items", "At least one item is required"))
+                    if (lines.groupBy { it.productId }.any { (_, duplicates) -> duplicates.size > 1 }) {
+                        add(FieldViolation("items", "Duplicate product lines are not allowed"))
+                    }
+                }
+                taxRate?.let {
+                    if (it < BigDecimal.ZERO || it > BigDecimal.ONE) {
+                        add(FieldViolation("taxRate", "Tax rate must be between 0 and 1"))
+                    }
+                }
+            }
+        if (violations.isNotEmpty()) throw FieldValidationException(violations)
+    }
+}
 
 @Serializable
 data class QuoteItemResponse(
@@ -170,3 +199,6 @@ data class B2bInvoiceResponse(
 
 @Serializable
 data class B2bDunningResponse(val reminded: Int)
+
+@Serializable
+data class B2bQuoteExpiryResponse(val expired: Int)

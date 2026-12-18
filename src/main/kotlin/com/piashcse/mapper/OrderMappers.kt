@@ -82,6 +82,14 @@ fun OrderDAO.toOrderResponse(
     pickupCode = pickupCode.takeIf { includeSensitive },
     pickupStatus = pickupStatus,
     pickedUpAt = pickedUpAt,
+    shippingMethodId = shippingMethodId?.value,
+    shippingMethodPrice = shippingMethodPrice?.let { Money.str(it) },
+    shippingTaxAmount = Money.str(shippingTaxAmount),
+    couponId = couponId?.value,
+    couponDiscountAmount = Money.str(couponDiscountAmount),
+    promotionId = promotionId?.value,
+    promotionDiscountAmount = Money.str(promotionDiscountAmount),
+    fxRate = fxRate.toPlainString(),
 )
 
 fun OrderItemDAO.toOrderItemResponse() =

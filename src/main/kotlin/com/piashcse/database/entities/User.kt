@@ -31,6 +31,9 @@ object UserTable : BaseIdTable("user") {
     val socialSubject = varchar("social_subject", 255).nullable()
     val mfaLastUsedStep = long("mfa_last_used_step").nullable()
 
+    /** Comma-separated SHA-256 hashes of single-use MFA recovery codes. */
+    val mfaRecoveryCodes = text("mfa_recovery_codes").nullable()
+
     /** Incremented on credential changes; access tokens carrying an older version are rejected. */
     val tokenVersion = integer("token_version").default(0)
 
@@ -60,6 +63,7 @@ class UserDAO(id: EntityID<String>) : BaseEntity(id, UserTable) {
     var socialProvider by UserTable.socialProvider
     var socialSubject by UserTable.socialSubject
     var mfaLastUsedStep by UserTable.mfaLastUsedStep
+    var mfaRecoveryCodes by UserTable.mfaRecoveryCodes
     var tokenVersion by UserTable.tokenVersion
     var authzVersion by UserTable.authzVersion
 

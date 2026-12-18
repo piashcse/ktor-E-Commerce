@@ -3,6 +3,7 @@
 package com.piashcse.feature.shipping
 
 import com.piashcse.constants.Permission
+import com.piashcse.plugin.created
 import com.piashcse.plugin.jsonBody
 import com.piashcse.plugin.ok
 import com.piashcse.plugin.requireAdminPermission
@@ -29,7 +30,6 @@ fun Route.orderShipmentRoutes() {
          * Return live carrier rates for the order's destination and parcels.
          */
         post("{id}/shipping-quotes") {
-            call.requireAdminPermission(Permission.ORDER_MANAGE)
             val body = call.receive<ShipmentQuoteRequest>()
             call.respondOk(service.quote(call.requirePathParameter("id"), call.currentUserId, body))
         }.describe {
@@ -45,7 +45,6 @@ fun Route.orderShipmentRoutes() {
          * List shipments/parcels for an order.
          */
         get("{id}/shipments") {
-            call.requireAdminPermission(Permission.ORDER_MANAGE)
             call.respondOk(service.list(call.requirePathParameter("id"), call.currentUserId))
         }.describe { summary = "List order shipments" }
 
@@ -64,6 +63,20 @@ fun Route.orderShipmentRoutes() {
                 ok<ShipmentResponse>("Shipment created")
                 standardErrors()
             }
+        }
+
+        /**
+         * Record a manually fulfilled parcel with tracking (no carrier label).
+         */
+        post("{id}/shipments/manual") {
+            call.requireAdminPermission(Permission.ORDER_MANAGE)
+            val body = call.receive<ManualShipmentRequest>()
+            call.respondCreated(service.createManualShipment(call.requirePathParameter("id"), call.currentUserId, body))
+        }.describe {
+            summary = "Record a manual shipment"
+            description = "Supports partial fulfillment without a carrier label; sellers/admins only"
+            requestBody { jsonBody<ManualShipmentRequest>() }
+            responses { created<ShipmentResponse>("Manual shipment created") }
         }
     }
 }
@@ -101,8 +114,15 @@ fun Route.shipmentRoutes() {
          * Retrieve one shipment by ID.
          */
         get("{id}") {
-            call.requireAdminPermission(Permission.ORDER_MANAGE)
             call.respondOk(service.get(call.requirePathParameter("id"), call.currentUserId))
         }.describe { summary = "Retrieve a shipment" }
+
+        /**
+         * Cancel/void a pending or purchased-label shipment (seller/admin).
+         */
+        post("{id}/cancel") {
+            call.requireAdminPermission(Permission.ORDER_MANAGE)
+            call.respondOk(service.cancelShipment(call.requirePathParameter("id"), call.currentUserId))
+        }.describe { summary = "Cancel or void a shipment" }
     }
 }

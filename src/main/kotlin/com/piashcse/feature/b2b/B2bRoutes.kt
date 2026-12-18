@@ -192,6 +192,10 @@ fun Route.b2bAdminRoutes() {
             call.respondOk(service.runDunning(actorUserId = call.currentUserId))
         }.describe { summary = "Admin: send B2B invoice reminders" }
 
+        post("quotes/expire") {
+            call.respondOk(B2bQuoteExpiryResponse(service.expireQuotes()))
+        }.describe { summary = "Admin: expire overdue B2B quotes" }
+
         post("invoices/{id}/pay") {
             val reference = call.request.queryParameters["providerReference"]
             call.respondOk(service.markInvoicePaid(call.requirePathParameter("id"), reference, call.currentUserId))

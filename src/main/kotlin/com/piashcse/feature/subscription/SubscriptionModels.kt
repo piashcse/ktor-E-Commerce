@@ -81,6 +81,7 @@ data class BillingRunResponse(
     val paid: Int = 0,
     val failed: Int = 0,
     val expired: Int = 0,
+    val pendingExpired: Int = 0,
 )
 
 @Serializable
@@ -94,4 +95,32 @@ data class SubscriptionInvoiceResponse(
     val periodEnd: String,
     val providerReference: String?,
     val paidAt: String?,
+    val attemptCount: Int = 0,
+    val failureReason: String? = null,
+    val nextRetryAt: String? = null,
+    val receiptNumber: String? = null,
+)
+
+@Serializable
+data class ChangeSubscriptionPlanRequest(val newPlanId: String)
+
+@Serializable
+data class UpdateSubscriptionPaymentMethodRequest(
+    /** Provider token (e.g. Stripe pm_...); send both null/blank to fall back to manual renewal. */
+    val paymentMethodReference: String? = null,
+    val providerCustomerReference: String? = null,
+)
+
+@Serializable
+data class SubscriptionPlanChangePreviewResponse(
+    val subscriptionId: String,
+    val currentPlanId: String,
+    val newPlanId: String,
+    val currentPeriodEnd: String,
+    val prorationCredit: String,
+    val proratedCharge: String,
+    val amountDue: String,
+    val currency: String,
+    val immediate: Boolean,
+    val downgrade: Boolean,
 )

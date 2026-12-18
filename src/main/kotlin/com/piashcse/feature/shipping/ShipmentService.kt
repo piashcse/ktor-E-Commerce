@@ -60,6 +60,16 @@ data class ShipmentItemRequest(
 )
 
 @Serializable
+data class ManualShipmentRequest(
+    val trackingNumber: String,
+    val carrier: String = "MANUAL",
+    val service: String? = null,
+    /** Empty means every remaining unit on the order is fulfilled by this shipment. */
+    val items: List<ShipmentItemRequest> = emptyList(),
+    val idempotencyKey: String? = null,
+)
+
+@Serializable
 data class ShipmentItemResponse(
     val orderItemId: String,
     val quantity: Int,
@@ -130,6 +140,17 @@ class ShipmentService(
         userId: String,
         request: PurchaseShipmentRequest,
     ): ShipmentResponse = labels.purchaseLabel(orderId, userId, request)
+
+    suspend fun createManualShipment(
+        orderId: String,
+        userId: String,
+        request: ManualShipmentRequest,
+    ): ShipmentResponse = labels.createManualShipment(orderId, userId, request)
+
+    suspend fun cancelShipment(
+        shipmentId: String,
+        userId: String,
+    ): ShipmentResponse = labels.cancelShipment(shipmentId, userId)
 
     suspend fun list(
         orderId: String,

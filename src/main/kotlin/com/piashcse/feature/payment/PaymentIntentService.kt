@@ -23,6 +23,7 @@ import kotlinx.coroutines.sync.withLock
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.isNotNull
+import org.jetbrains.exposed.v1.core.or
 import org.slf4j.LoggerFactory
 import java.util.UUID
 
@@ -50,13 +51,39 @@ class PaymentIntentService(
     private fun findPaymentByTxForCaller(
         txId: String,
         callerUserId: String,
+        requestedOrderId: String,
     ): PaymentDAO? {
         val existing = PaymentDAO.find { PaymentTable.transactionId eq txId }.forUpdate().firstOrNull() ?: return null
         val existingOrder = OrderDAO.findById(existing.orderId.value)
         if (existingOrder == null || existingOrder.userId.value != callerUserId) {
             throw ForbiddenException(Message.Errors.FORBIDDEN)
         }
+        if (existing.orderId.value != requestedOrderId) {
+            throw ValidationException("transactionId is already bound to another order")
+        }
         return existing
+    }
+
+    private fun ensureReplayMatches(
+        existing: PaymentDAO,
+        paymentRequest: PaymentRequest,
+    ) {
+        if (existing.orderId.value != paymentRequest.orderId) {
+            throw ValidationException("Idempotency key is already bound to another order")
+        }
+        if (existing.amount.compareTo(paymentRequest.amount) != 0) {
+            throw ValidationException("Idempotency key was already used with a different amount")
+        }
+        if (existing.paymentMethod != paymentRequest.paymentMethod) {
+            throw ValidationException("Idempotency key was already used with a different payment method")
+        }
+        if (existing.providerReference == null &&
+            paymentRequest.transactionId != null &&
+            existing.transactionId != null &&
+            existing.transactionId != paymentRequest.transactionId
+        ) {
+            throw ValidationException("Idempotency key was already used with a different transactionId")
+        }
     }
 
     suspend fun createPayment(
@@ -70,7 +97,7 @@ class PaymentIntentService(
         }
         return try {
             PaymentChargeLocks.withLock(paymentRequest.orderId) {
-                createPaymentLocked(paymentRequest, callerUserId, ipAddress)
+                createPaymentLocked(paymentRequest, callerUserId, ipAddress, leaseOwner)
             }
         } finally {
             runCatching { PaymentChargeLocks.release(paymentRequest.orderId, leaseOwner) }
@@ -81,13 +108,21 @@ class PaymentIntentService(
         paymentRequest: PaymentRequest,
         callerUserId: String,
         ipAddress: String?,
+        leaseOwner: String? = null,
     ): PaymentResponse {
         findReplay(paymentRequest, callerUserId)?.let { return it }
         findExistingIntent(paymentRequest, callerUserId)?.let { return it }
 
         val authorized = charges.authorize(paymentRequest, callerUserId, ipAddress)
         return try {
-            persistCharge(paymentRequest, callerUserId, authorized.risk, authorized.charge)
+            persistCharge(
+                paymentRequest,
+                callerUserId,
+                authorized.payable.currency,
+                authorized.risk,
+                authorized.charge,
+                leaseOwner,
+            )
         } catch (e: Exception) {
             charges.compensate(paymentRequest, authorized.payable.currency, authorized.charge)
             throw e
@@ -101,14 +136,18 @@ class PaymentIntentService(
         query {
             paymentRequest.idempotencyKey?.let { key ->
                 findExistingByIdempotencyKey(key, callerUserId)?.let { existing ->
-                    if (existing.orderId.value != paymentRequest.orderId) {
-                        throw ValidationException("Idempotency key is already bound to another order")
-                    }
+                    ensureReplayMatches(existing, paymentRequest)
                     return@query existing.toPaymentResponse()
                 }
             }
             paymentRequest.transactionId?.let { txId ->
-                findPaymentByTxForCaller(txId, callerUserId)?.let { existing ->
+                findPaymentByTxForCaller(txId, callerUserId, paymentRequest.orderId)?.let { existing ->
+                    if (existing.amount.compareTo(paymentRequest.amount) != 0) {
+                        throw ValidationException("transactionId was already used with a different amount")
+                    }
+                    if (existing.paymentMethod != paymentRequest.paymentMethod) {
+                        throw ValidationException("transactionId was already used with a different payment method")
+                    }
                     return@query existing.toPaymentResponse()
                 }
             }
@@ -129,7 +168,15 @@ class PaymentIntentService(
                         (PaymentTable.provider eq PaymentProvider.MANUAL)
                 }.firstOrNull()
             }
-        if (offlinePayment != null) return offlinePayment.toPaymentResponse()
+        if (offlinePayment != null) {
+            if (offlinePayment.amount.compareTo(paymentRequest.amount) != 0) {
+                throw ValidationException("Payment amount does not match the existing offline payment")
+            }
+            if (offlinePayment.paymentMethod != paymentRequest.paymentMethod) {
+                throw ValidationException("Payment method does not match the existing offline payment")
+            }
+            return offlinePayment.toPaymentResponse()
+        }
 
         // Never leave two live provider intents for the same order.
         val openIntent =
@@ -149,57 +196,93 @@ class PaymentIntentService(
     private suspend fun persistCharge(
         paymentRequest: PaymentRequest,
         callerUserId: String,
+        currency: String,
         risk: RiskAssessment,
         charge: GatewayChargeResult,
-    ): PaymentResponse =
-        retryQuery {
-            // Re-lock and re-validate: the order may have changed while the gateway ran.
-            val snapshot = PaymentOrders.load(paymentRequest, callerUserId, forUpdate = true)
-            val order =
-                OrderDAO.find { OrderTable.id eq snapshot.orderId }.firstOrNull()
-                    ?: paymentRequest.orderId.throwNotFound("Order")
-
-            val payment =
-                try {
-                    PaymentDAO.new {
-                        this.orderId = order.id
-                        this.userId = order.userId
-                        this.amount = paymentRequest.amount
-                        this.currency = order.currency
-                        this.paymentMethod = paymentRequest.paymentMethod
-                        this.transactionId = charge.gatewayTransactionId ?: paymentRequest.transactionId
-                        this.idempotencyKey = paymentRequest.idempotencyKey
-                        this.provider = gateway.provider
-                        this.providerReference = charge.gatewayTransactionId
-                        this.clientSecret = charge.clientSecret
-                        this.nextActionUrl = charge.nextActionUrl
-                        this.scaStatus = charge.scaStatus
-                        this.providerStatus = charge.providerStatus
-                        this.status = if (charge.captured) PaymentStatus.COMPLETED else PaymentStatus.PENDING
-                    }
-                } catch (e: Exception) {
-                    // Idempotency / transaction-id race: return the winner idempotently.
-                    if (e.isUniqueViolation()) {
-                        paymentRequest.idempotencyKey
-                            ?.let { key -> findExistingByIdempotencyKey(key, callerUserId) }
-                            ?.let { return@retryQuery it.toPaymentResponse() }
-                        paymentRequest.transactionId
-                            ?.let { tx -> findPaymentByTxForCaller(tx, callerUserId) }
-                            ?.let { return@retryQuery it.toPaymentResponse() }
-                    }
-                    throw e
+        leaseOwner: String?,
+    ): PaymentResponse {
+        val inserted: PaymentResponse? =
+            try {
+                retryQuery {
+                    persistChargeTx(paymentRequest, callerUserId, risk, charge, leaseOwner)
                 }
-            fraudService.recordRisk(
-                payment,
-                risk.copy(avsStatus = charge.avsStatus, cvvStatus = charge.cvvStatus),
-            )
-
-            AppMetrics.paymentsCreated.increment()
-            if (payment.status == PaymentStatus.COMPLETED) {
-                PaymentCompletion.completeIfFullyPaid(order, payment, loyaltyService, digitalDelivery)
+            } catch (e: Exception) {
+                // Idempotency / transaction-id unique races roll back the whole
+                // transaction. Recovery MUST run in a fresh transaction because a
+                // PostgreSQL transaction aborted by a unique violation rejects queries.
+                if (!e.isUniqueViolation()) throw e
+                val winner =
+                    query {
+                        paymentRequest.idempotencyKey?.let { key ->
+                            findExistingByIdempotencyKey(key, callerUserId)
+                        } ?: paymentRequest.transactionId?.let { tx ->
+                            findPaymentByTxForCaller(tx, callerUserId, paymentRequest.orderId)
+                        } ?: charge.gatewayTransactionId?.let { reference ->
+                            PaymentDAO.find {
+                                (PaymentTable.providerReference eq reference) or
+                                    (PaymentTable.transactionId eq reference)
+                            }.firstOrNull()
+                        }
+                    }
+                if (winner == null) throw e
+                val winnerReference = winner.providerReference ?: winner.transactionId
+                val chargeReference = charge.gatewayTransactionId
+                if (charge.captured && chargeReference != null && chargeReference != winnerReference) {
+                    // The race loser captured a second (duplicate) charge: refund it
+                    // idempotently before returning the idempotent winner.
+                    charges.compensate(paymentRequest, currency, charge)
+                }
+                return winner.toPaymentResponse()
             }
-            payment.toPaymentResponse()
+        return inserted ?: error("Payment persistence returned no result")
+    }
+
+    /** Runs inside the transaction opened by [retryQuery]. */
+    private fun persistChargeTx(
+        paymentRequest: PaymentRequest,
+        callerUserId: String,
+        risk: RiskAssessment,
+        charge: GatewayChargeResult,
+        leaseOwner: String?,
+    ): PaymentResponse {
+        // Fence stale leases before mutating money state.
+        if (leaseOwner != null && !PaymentChargeLocks.isLeaseOwnerTx(paymentRequest.orderId, leaseOwner)) {
+            throw ConflictException("Payment charge lease was lost or expired; retry the payment")
         }
+        // Re-lock and re-validate: the order may have changed while the gateway ran.
+        val snapshot = PaymentOrders.load(paymentRequest, callerUserId, forUpdate = true)
+        val order =
+            OrderDAO.find { OrderTable.id eq snapshot.orderId }.firstOrNull()
+                ?: paymentRequest.orderId.throwNotFound("Order")
+
+        val payment =
+            PaymentDAO.new {
+                this.orderId = order.id
+                this.userId = order.userId
+                this.amount = paymentRequest.amount
+                this.currency = order.currency
+                this.paymentMethod = paymentRequest.paymentMethod
+                this.transactionId = charge.gatewayTransactionId ?: paymentRequest.transactionId
+                this.idempotencyKey = paymentRequest.idempotencyKey
+                this.provider = gateway.provider
+                this.providerReference = charge.gatewayTransactionId
+                this.clientSecret = charge.clientSecret
+                this.nextActionUrl = charge.nextActionUrl
+                this.scaStatus = charge.scaStatus
+                this.providerStatus = charge.providerStatus
+                this.status = if (charge.captured) PaymentStatus.COMPLETED else PaymentStatus.PENDING
+            }
+        fraudService.recordRisk(
+            payment,
+            risk.copy(avsStatus = charge.avsStatus, cvvStatus = charge.cvvStatus),
+        )
+
+        AppMetrics.paymentsCreated.increment()
+        if (payment.status == PaymentStatus.COMPLETED) {
+            PaymentCompletion.completeIfFullyPaid(order, payment, loyaltyService, digitalDelivery)
+        }
+        return payment.toPaymentResponse()
+    }
 
     suspend fun releaseReview(
         paymentId: String,

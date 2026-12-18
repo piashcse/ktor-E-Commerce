@@ -30,6 +30,7 @@ import com.piashcse.feature.subscription.SubscribeRequest
 import com.piashcse.feature.subscription.SubscriptionBillingService
 import com.piashcse.feature.subscription.SubscriptionPlanRequest
 import com.piashcse.feature.subscription.SubscriptionService
+import com.piashcse.feature.subscription.SubscriptionTokenVerifier
 import com.piashcse.service.DigitalDeliveryService
 import com.piashcse.service.payment.*
 import com.piashcse.service.payment.GatewayChargeResult
@@ -317,10 +318,24 @@ class SubscriptionIntegrationTest {
             }
         val recurringDeliveries = DigitalDeliveryService()
         val gateway = FakeRecurringGateway()
+        val tokenVerifier =
+            object : SubscriptionTokenVerifier {
+                override suspend fun verifyPaymentMethod(
+                    userId: String,
+                    providerCustomerReference: String,
+                    paymentMethodReference: String,
+                ): Boolean = providerCustomerReference == "cus_test" && paymentMethodReference.startsWith("pm_")
+            }
         val recurring =
             SubscriptionService(
                 recurringDeliveries,
-                SubscriptionBillingService(recurringDeliveries, gateway, graceDays = 3, maxAttempts = 2),
+                SubscriptionBillingService(
+                    recurringDeliveries,
+                    gateway,
+                    graceDays = 3,
+                    maxAttempts = 2,
+                    tokenVerifier = tokenVerifier,
+                ),
             )
         val recurringSubscription =
             kotlinx.coroutines.runBlocking {
@@ -369,6 +384,7 @@ class SubscriptionIntegrationTest {
                         dunningPlan.id,
                         paymentReference = "pay_dunning_initial",
                         paymentMethodReference = "pm_declined",
+                        providerCustomerReference = "cus_test",
                     ),
                 )
             }

@@ -82,7 +82,9 @@ SLA targets by priority:
 | `LOW` | 48 hours | 120 hours |
 
 Ticket responses include `firstResponseAt`, `responseDueAt`, `resolutionDueAt` and `slaBreached`.
-The first admin reply records `firstResponseAt`.
+Deadlines are persisted on the ticket when it is created and recomputed if an admin changes the
+priority; legacy rows without stored deadlines fall back to the SLA table above. The first admin
+reply records `firstResponseAt`.
 
 - `RESOLVED` / `CLOSED` record `resolvedAt`.
 - `OPEN` clears `resolvedAt`.
@@ -134,8 +136,10 @@ required.
 
 `POST /api/v1/support/tickets/{id}/attachments` accepts a single multipart image from the ticket
 owner. Send one file part (`image/jpeg`, `image/png` or `image/webp`; maximum **5 MB**). The field
-name is not enforced; the examples use `file`. `GET /api/v1/support/tickets/{id}/attachments/{attachmentId}`
-and the admin counterpart serve the file privately with `Cache-Control: private, no-store`.
+name is not enforced; the examples use `file`. Files uploaded during a failed validation/insert are
+deleted immediately, and erasure deletes attachment files from disk. Downloads are served privately
+with `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`, an allowlisted
+`Content-Type`, and a sanitized RFC 5987 `Content-Disposition` filename.
 
 Attachments appear in ticket responses:
 
@@ -167,7 +171,7 @@ Attachments appear in ticket responses:
 
 - Score must be between 1 and 5.
 - Only the ticket owner can rate, and only after the ticket is `RESOLVED` or `CLOSED`.
-- Re-rating replaces the previous score/comment.
+- Satisfaction is one-time: once rated, a second rating attempt is rejected (`400`).
 ## Endpoint Details
 
 ### 3. List my support tickets

@@ -343,4 +343,31 @@ class ProductRoutesTest {
                 }
             assertEquals(HttpStatusCode.Forbidden, res.status)
         }
+
+    @Test
+    fun `admin curation endpoint updates merchandising flags`() =
+        testApplication {
+            coEvery { productRepo.curateProduct("prod-1", any()) } returns sampleProduct().copy(hotDeal = true)
+            setup()
+            val res =
+                client.put("/api/v1/admin/products/prod-1/curation") {
+                    header(HttpHeaders.Authorization, authHeader(userType = "ADMIN"))
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"hotDeal":true}""")
+                }
+            assertEquals(HttpStatusCode.OK, res.status)
+            assertContains(res.bodyAsText(), "Phone")
+        }
+
+    @Test
+    fun `product detail does not increment view count when missing`() =
+        testApplication {
+            coEvery { productRepo.getProductDetail("missing") } throws
+                com.piashcse.utils.validator.NotFoundException("ProductResponse not found")
+            coEvery { productRepo.incrementViewCount(any()) } returns Unit
+            setup()
+            val res = client.get("/api/v1/products/missing")
+            assertEquals(HttpStatusCode.NotFound, res.status)
+            io.mockk.coVerify(exactly = 0) { productRepo.incrementViewCount(any()) }
+        }
 }
