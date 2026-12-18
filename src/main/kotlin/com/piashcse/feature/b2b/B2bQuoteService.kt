@@ -68,9 +68,10 @@ class B2bQuoteService {
             query {
                 requireApprovedAccount(buyerUserId)
                 val products =
-                    ProductDAO.find {
-                        ProductTable.id inList requestedProductIds.map { it.entityID(ProductTable) }
-                    }.associateBy { it.id.value }
+                    ProductDAO
+                        .find {
+                            ProductTable.id inList requestedProductIds.map { it.entityID(ProductTable) }
+                        }.associateBy { it.id.value }
                 if (products.size != requestedProductIds.distinct().size) {
                     throw ValidationException("One or more products were not found")
                 }
@@ -129,7 +130,8 @@ class B2bQuoteService {
         offset: Int,
     ): PaginatedResponse<QuoteResponse> =
         query {
-            B2bQuoteTable.selectAll()
+            B2bQuoteTable
+                .selectAll()
                 .where { B2bQuoteTable.buyerUserId eq buyerUserId.entityID(UserTable) }
                 .orderBy(B2bQuoteTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { B2bQuoteDAO.wrapRow(it).toResponse() }
@@ -165,7 +167,8 @@ class B2bQuoteService {
     ): PaginatedResponse<QuoteResponse> =
         query {
             val seller = requireSellerByUserId(sellerUserId)
-            B2bQuoteTable.selectAll()
+            B2bQuoteTable
+                .selectAll()
                 .where { B2bQuoteTable.sellerId eq seller.id }
                 .orderBy(B2bQuoteTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { B2bQuoteDAO.wrapRow(it).toResponse() }
@@ -190,10 +193,11 @@ class B2bQuoteService {
                 request.items?.let { items ->
                     items.forEach { item ->
                         val row =
-                            B2bQuoteItemDAO.find {
-                                (B2bQuoteItemTable.quoteId eq quote.id) and
-                                    (B2bQuoteItemTable.productId eq item.productId.entityID(ProductTable))
-                            }.firstOrNull() ?: throw ValidationException("Quote item not found: ${item.productId}")
+                            B2bQuoteItemDAO
+                                .find {
+                                    (B2bQuoteItemTable.quoteId eq quote.id) and
+                                        (B2bQuoteItemTable.productId eq item.productId.entityID(ProductTable))
+                                }.firstOrNull() ?: throw ValidationException("Quote item not found: ${item.productId}")
                         if (item.unitPrice <= BigDecimal.ZERO) throw ValidationException("Unit price must be positive")
                         row.quantity = item.quantity
                         row.unitPrice = item.unitPrice
@@ -203,7 +207,8 @@ class B2bQuoteService {
                     // request. Omitted lines must not disappear from the total while
                     // fulfill() still ships them.
                     val storedTotal =
-                        B2bQuoteItemDAO.find { B2bQuoteItemTable.quoteId eq quote.id }
+                        B2bQuoteItemDAO
+                            .find { B2bQuoteItemTable.quoteId eq quote.id }
                             .fold(BigDecimal.ZERO) { acc, row -> acc.add(row.total) }
                     quote.subtotal = Money.scale2(storedTotal)
                     val taxAmount =
@@ -233,13 +238,15 @@ class B2bQuoteService {
             query {
                 val account = requireApprovedAccount(buyerUserId, forUpdate = true)
                 val quote =
-                    B2bQuoteDAO.find { B2bQuoteTable.id eq quoteId.entityID(B2bQuoteTable) }
+                    B2bQuoteDAO
+                        .find { B2bQuoteTable.id eq quoteId.entityID(B2bQuoteTable) }
                         .forUpdate()
                         .firstOrNull()
                         ?: quoteId.throwNotFound("Quote")
                 if (quote.buyerUserId.value != buyerUserId) throw ForbiddenException("Quote belongs to another buyer")
                 if (quote.status == B2bQuoteStatus.ACCEPTED) {
-                    B2bPurchaseOrderDAO.find { B2bPurchaseOrderTable.quoteId eq quote.id }
+                    B2bPurchaseOrderDAO
+                        .find { B2bPurchaseOrderTable.quoteId eq quote.id }
                         .firstOrNull()
                         ?.let { return@query AcceptOutcome.Success(it.toResponse()) }
                 }
@@ -251,16 +258,18 @@ class B2bQuoteService {
                     return@query AcceptOutcome.Expired
                 }
                 val openTotal =
-                    B2bPurchaseOrderDAO.find {
-                        (B2bPurchaseOrderTable.buyerUserId eq buyerUserId.entityID(UserTable)) and
-                            (B2bPurchaseOrderTable.status eq PurchaseOrderStatus.OPEN)
-                    }.fold(BigDecimal.ZERO) { acc, po -> acc.add(po.total) }
+                    B2bPurchaseOrderDAO
+                        .find {
+                            (B2bPurchaseOrderTable.buyerUserId eq buyerUserId.entityID(UserTable)) and
+                                (B2bPurchaseOrderTable.status eq PurchaseOrderStatus.OPEN)
+                        }.fold(BigDecimal.ZERO) { acc, po -> acc.add(po.total) }
                 // Fulfilled POs become unpaid invoices; those still consume credit.
                 val unpaidInvoices =
-                    B2bInvoiceDAO.find {
-                        (B2bInvoiceTable.buyerUserId eq buyerUserId.entityID(UserTable)) and
-                            (B2bInvoiceTable.status inList listOf(B2bInvoiceStatus.PENDING, B2bInvoiceStatus.OVERDUE))
-                    }.fold(BigDecimal.ZERO) { acc, invoice -> acc.add(invoice.amount) }
+                    B2bInvoiceDAO
+                        .find {
+                            (B2bInvoiceTable.buyerUserId eq buyerUserId.entityID(UserTable)) and
+                                (B2bInvoiceTable.status inList listOf(B2bInvoiceStatus.PENDING, B2bInvoiceStatus.OVERDUE))
+                        }.fold(BigDecimal.ZERO) { acc, invoice -> acc.add(invoice.amount) }
                 val exposure = openTotal.add(unpaidInvoices)
                 if (account.creditLimit <= BigDecimal.ZERO || exposure.add(quote.total) > account.creditLimit) {
                     throw ValidationException(
@@ -296,11 +305,12 @@ class B2bQuoteService {
         val expiredIds =
             query {
                 val expired =
-                    B2bQuoteDAO.find {
-                        (B2bQuoteTable.status inList listOf(B2bQuoteStatus.REQUESTED, B2bQuoteStatus.SENT)) and
-                            B2bQuoteTable.validUntil.isNotNull() and
-                            (B2bQuoteTable.validUntil less now)
-                    }.toList()
+                    B2bQuoteDAO
+                        .find {
+                            (B2bQuoteTable.status inList listOf(B2bQuoteStatus.REQUESTED, B2bQuoteStatus.SENT)) and
+                                B2bQuoteTable.validUntil.isNotNull() and
+                                (B2bQuoteTable.validUntil less now)
+                        }.toList()
                 expired.forEach { it.status = B2bQuoteStatus.EXPIRED }
                 expired.map { it.id.value }
             }
@@ -309,14 +319,17 @@ class B2bQuoteService {
     }
 
     private sealed interface AcceptOutcome {
-        data class Success(val purchaseOrder: PurchaseOrderResponse) : AcceptOutcome
+        data class Success(
+            val purchaseOrder: PurchaseOrderResponse,
+        ) : AcceptOutcome
 
         data object Expired : AcceptOutcome
     }
 
     private suspend fun cachedQuote(quoteId: String): QuoteResponse? =
         runCatching {
-            CacheService.cache.get<String>("b2b:quote:$quoteId")
+            CacheService.cache
+                .get<String>("b2b:quote:$quoteId")
                 ?.let { quoteJson.decodeFromString<QuoteResponse>(it) }
         }.getOrNull()
 

@@ -86,7 +86,8 @@ class MfaSecretCipher(
                         "MFA_ENCRYPTION_KEY is not configured; deriving a fallback key from JWT_SECRET. " +
                             "Configure a stable MFA_ENCRYPTION_KEY (and MFA_ENCRYPTION_KEY_ID) before rotating JWT_SECRET.",
                     )
-                    com.piashcse.utils.common.hmacSha256Hex(DotEnvConfig.jwtSecret, "ktor-ecom:mfa-secret-encryption")
+                    com.piashcse.utils.common
+                        .hmacSha256Hex(DotEnvConfig.jwtSecret, "ktor-ecom:mfa-secret-encryption")
                 }
             val previous =
                 (DotEnv.get("MFA_ENCRYPTION_PREVIOUS_KEYS", "") + "," + DotEnv.get("MFA_ENCRYPTION_KEYS", ""))

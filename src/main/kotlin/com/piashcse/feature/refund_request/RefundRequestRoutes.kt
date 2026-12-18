@@ -103,7 +103,8 @@ fun Route.refundRequestRoutes() {
             // Object-level authorization: the requested file must belong to this
             // refund, not merely live in the shared refund-images directory.
             val ownedFiles =
-                refund.images.orEmpty()
+                refund.images
+                    .orEmpty()
                     .split(',')
                     .map { it.trim().substringAfterLast('/').substringAfterLast('\\') }
                     .filter { it.isNotBlank() }
@@ -268,14 +269,15 @@ fun Route.refundAdminRoutes() {
             "refunds.csv",
             listOf("id", "order_number", "customer_email", "product", "status", "refund_amount", "decision_reason", "created_at"),
             fetch = { limit, offset ->
-                refundRequestRepo.listAll(
-                    call.request.queryParameters["status"]?.parseEnum<RefundStatus>("refund status"),
-                    call.request.queryParameters["q"],
-                    call.queryInstant("from"),
-                    call.queryInstant("to"),
-                    limit,
-                    offset,
-                ).data
+                refundRequestRepo
+                    .listAll(
+                        call.request.queryParameters["status"]?.parseEnum<RefundStatus>("refund status"),
+                        call.request.queryParameters["q"],
+                        call.queryInstant("from"),
+                        call.queryInstant("to"),
+                        limit,
+                        offset,
+                    ).data
             },
             row = {
                 listOf(

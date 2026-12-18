@@ -29,7 +29,10 @@ fun Route.adminUserRoutes() {
         generalRateLimit {
             get {
                 val (limit, offset) = call.pageRequest()
-                val search = call.request.queryParameters["query"]?.trim()?.lowercase()
+                val search =
+                    call.request.queryParameters["query"]
+                        ?.trim()
+                        ?.lowercase()
                 val userType = call.request.queryParameters["userType"]?.parseEnum<UserType>("userType")
                 val active = call.queryBooleanOrNull("active")
                 val verified = call.queryBooleanOrNull("verified")

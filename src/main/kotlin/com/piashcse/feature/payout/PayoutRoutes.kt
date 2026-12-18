@@ -84,12 +84,14 @@ fun Route.payoutSellerRoutes() {
         }
         get("statement/export") {
             val rows =
-                repo.statement(
-                    call.currentUserId,
-                    call.request.queryParameters["from"],
-                    call.request.queryParameters["to"],
-                    call.request.queryParameters["currency"],
-                ).rows.take(MAX_PAYOUT_EXPORT_ROWS)
+                repo
+                    .statement(
+                        call.currentUserId,
+                        call.request.queryParameters["from"],
+                        call.request.queryParameters["to"],
+                        call.request.queryParameters["currency"],
+                    ).rows
+                    .take(MAX_PAYOUT_EXPORT_ROWS)
             call.respondCsv(
                 "statement.csv",
                 listOf("payout_id", "order_id", "sub_total", "commission", "payout", "currency", "status", "created_at"),
@@ -264,14 +266,15 @@ fun Route.payoutAdminRoutes() {
                         emptyList()
                     } else {
                         val boundedLimit = minOf(limit, MAX_PAYOUT_EXPORT_ROWS - offset)
-                        repo.allPayouts(
-                            boundedLimit,
-                            offset,
-                            call.request.queryParameters["status"]?.parseEnum<PayoutStatus>("payout status"),
-                            call.request.queryParameters["seller"],
-                            call.queryLocalDate("from"),
-                            call.queryLocalDate("to"),
-                        ).data
+                        repo
+                            .allPayouts(
+                                boundedLimit,
+                                offset,
+                                call.request.queryParameters["status"]?.parseEnum<PayoutStatus>("payout status"),
+                                call.request.queryParameters["seller"],
+                                call.queryLocalDate("from"),
+                                call.queryLocalDate("to"),
+                            ).data
                     }
                 },
                 row = {

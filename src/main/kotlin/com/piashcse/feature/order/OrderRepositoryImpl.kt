@@ -23,7 +23,8 @@ class OrderRepositoryImpl(
         setOf(OrderStatus.SHIPPED, OrderStatus.DELIVERED, OrderStatus.RECEIVED, OrderStatus.CANCELED)
 
     private fun findOrderForUpdate(orderId: String): OrderDAO =
-        OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
+        OrderDAO
+            .find { OrderTable.id eq orderId.entityID(OrderTable) }
             .forUpdate()
             .firstOrNull()
             ?: throw ValidationException(Message.Orders.NOT_FOUND)

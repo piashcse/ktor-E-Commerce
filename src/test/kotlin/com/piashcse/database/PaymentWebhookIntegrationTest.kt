@@ -56,7 +56,8 @@ class PaymentWebhookIntegrationTest {
     @Test
     fun `duplicate captured payment is auto-refunded idempotently`() {
         PostgresTestSupport.withDatabase { jdbcUrl, user, password ->
-            Flyway.configure()
+            Flyway
+                .configure()
                 .dataSource(jdbcUrl, user, password)
                 .locations("classpath:db/migration")
                 .load()
@@ -93,17 +94,18 @@ class PaymentWebhookIntegrationTest {
                     transactionId = "pi_first_$suffix"
                 }
                 duplicatePaymentId =
-                    PaymentDAO.new {
-                        this.orderId = order.id
-                        this.userId = customer.id
-                        amount = BigDecimal("10.00")
-                        currency = "USD"
-                        paymentMethod = PaymentMethod.CREDIT_CARD
-                        status = PaymentStatus.PENDING
-                        provider = PaymentProvider.STRIPE
-                        providerReference = "pi_dup_$suffix"
-                        transactionId = "pi_dup_$suffix"
-                    }.id.value
+                    PaymentDAO
+                        .new {
+                            this.orderId = order.id
+                            this.userId = customer.id
+                            amount = BigDecimal("10.00")
+                            currency = "USD"
+                            paymentMethod = PaymentMethod.CREDIT_CARD
+                            status = PaymentStatus.PENDING
+                            provider = PaymentProvider.STRIPE
+                            providerReference = "pi_dup_$suffix"
+                            transactionId = "pi_dup_$suffix"
+                        }.id.value
             }
             val refundedKeys = mutableListOf<String>()
             val gateway =
@@ -175,7 +177,8 @@ class PaymentWebhookIntegrationTest {
     @Test
     fun `amount mismatch webhook is recorded failed and flagged for review`() {
         PostgresTestSupport.withDatabase { jdbcUrl, user, password ->
-            Flyway.configure()
+            Flyway
+                .configure()
                 .dataSource(jdbcUrl, user, password)
                 .locations("classpath:db/migration")
                 .load()
@@ -199,17 +202,18 @@ class PaymentWebhookIntegrationTest {
                         total = BigDecimal("10.00")
                     }
                 paymentId =
-                    PaymentDAO.new {
-                        this.orderId = order.id
-                        this.userId = customer.id
-                        amount = BigDecimal("10.00")
-                        currency = "USD"
-                        paymentMethod = PaymentMethod.CREDIT_CARD
-                        status = PaymentStatus.PENDING
-                        provider = PaymentProvider.STRIPE
-                        providerReference = "pi_mismatch_$suffix"
-                        transactionId = "pi_mismatch_$suffix"
-                    }.id.value
+                    PaymentDAO
+                        .new {
+                            this.orderId = order.id
+                            this.userId = customer.id
+                            amount = BigDecimal("10.00")
+                            currency = "USD"
+                            paymentMethod = PaymentMethod.CREDIT_CARD
+                            status = PaymentStatus.PENDING
+                            provider = PaymentProvider.STRIPE
+                            providerReference = "pi_mismatch_$suffix"
+                            transactionId = "pi_mismatch_$suffix"
+                        }.id.value
             }
             val gateway =
                 object : PaymentGateway {
@@ -279,7 +283,8 @@ class PaymentWebhookIntegrationTest {
     @Test
     fun `refund webhook for unknown provider refund id stays retryable`() {
         PostgresTestSupport.withDatabase { jdbcUrl, user, password ->
-            Flyway.configure()
+            Flyway
+                .configure()
                 .dataSource(jdbcUrl, user, password)
                 .locations("classpath:db/migration")
                 .load()
@@ -355,7 +360,8 @@ class PaymentWebhookIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -468,7 +474,8 @@ class PaymentWebhookIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -513,14 +520,15 @@ class PaymentWebhookIntegrationTest {
                 }
             paymentId = payment.id.value
             replayEventId =
-                PaymentWebhookEventDAO.new {
-                    provider = PaymentProvider.STRIPE
-                    eventId = "replay-$suffix"
-                    eventType = "PAYMENT_SUCCEEDED"
-                    this.payload = "{}"
-                    status = WebhookEventStatus.IGNORED
-                    error = "Stored for replay test"
-                }.id.value
+                PaymentWebhookEventDAO
+                    .new {
+                        provider = PaymentProvider.STRIPE
+                        eventId = "replay-$suffix"
+                        eventType = "PAYMENT_SUCCEEDED"
+                        this.payload = "{}"
+                        status = WebhookEventStatus.IGNORED
+                        error = "Stored for replay test"
+                    }.id.value
         }
 
         val gateway =

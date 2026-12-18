@@ -191,19 +191,20 @@ object MaintenanceCleanup {
         while (true) {
             val ticketIds =
                 query {
-                    SupportTicketTable.select(SupportTicketTable.id)
+                    SupportTicketTable
+                        .select(SupportTicketTable.id)
                         .where {
                             (SupportTicketTable.resolvedAt.isNotNull()) and
                                 (SupportTicketTable.resolvedAt less ticketCutoff)
-                        }
-                        .limit(BATCH_SIZE)
+                        }.limit(BATCH_SIZE)
                         .map { it[SupportTicketTable.id].value }
                 }
             if (ticketIds.isEmpty()) break
             val entityIds = ticketIds.map { it.entityID(SupportTicketTable) }
             val storageNames =
                 query {
-                    SupportAttachmentTable.selectAll()
+                    SupportAttachmentTable
+                        .selectAll()
                         .where { SupportAttachmentTable.ticketId inList entityIds }
                         .map { it[SupportAttachmentTable.storageName] }
                 }
@@ -228,7 +229,8 @@ object MaintenanceCleanup {
         while (true) {
             val ids =
                 query {
-                    table.select(table.id)
+                    table
+                        .select(table.id)
                         .where(predicate)
                         .limit(BATCH_SIZE)
                         .map { it[table.id] }

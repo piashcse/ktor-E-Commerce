@@ -63,7 +63,8 @@ class OmnichannelIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -209,7 +210,12 @@ class OmnichannelIntegrationTest {
         assertEquals(FulfillmentType.POS, pos.fulfillmentType)
         assertEquals(OrderStatus.PAID, pos.status)
         assertEquals("20.00", pos.total)
-        assertEquals(1, kotlinx.coroutines.runBlocking { service.posSales(sellerUserId, 10, 0) }.data.size)
+        assertEquals(
+            1,
+            kotlinx.coroutines
+                .runBlocking { service.posSales(sellerUserId, 10, 0) }
+                .data.size,
+        )
         assertEquals(8, transaction { InventoryDAO.all().first { it.productId.value == productId }.stockQuantity })
         val closed =
             kotlinx.coroutines.runBlocking {
@@ -219,7 +225,12 @@ class OmnichannelIntegrationTest {
         assertEquals("20.00", closed.cashSales)
         assertEquals("120.00", closed.expectedCash)
         assertEquals("0.00", closed.variance)
-        assertEquals(1, kotlinx.coroutines.runBlocking { service.posSessions(sellerUserId, 10, 0) }.data.size)
+        assertEquals(
+            1,
+            kotlinx.coroutines
+                .runBlocking { service.posSessions(sellerUserId, 10, 0) }
+                .data.size,
+        )
         val receipt = kotlinx.coroutines.runBlocking { service.posReceipt(sellerUserId, pos.orderId) }
         assertTrue(receipt.contains("POS Receipt"))
         assertTrue(receipt.contains("Omni Product $suffix"))
@@ -230,30 +241,37 @@ class OmnichannelIntegrationTest {
         // BOPIS checkout no longer needs a shipping address/method and reserves from the store.
         kotlinx.coroutines.runBlocking { CartRepositoryImpl().createCart(customerId, productId, 1) }
         val bopis =
-            kotlinx.coroutines.runBlocking {
-                OrderRepositoryImpl(
-                    OrderPlacementService(FxService(), TaxService(), PromotionService(), LoyaltyService(), DigitalDeliveryService()),
-                ).placeOrder(
-                    customerId,
-                    CheckoutRequest(
-                        fulfillmentType = FulfillmentType.PICKUP,
-                        pickupWarehouseId = warehouseId,
-                        paymentMethod = PaymentMethod.COD,
-                        idempotencyKey = "bopis-$suffix",
-                    ),
-                )
-            }.first()
+            kotlinx.coroutines
+                .runBlocking {
+                    OrderRepositoryImpl(
+                        OrderPlacementService(FxService(), TaxService(), PromotionService(), LoyaltyService(), DigitalDeliveryService()),
+                    ).placeOrder(
+                        customerId,
+                        CheckoutRequest(
+                            fulfillmentType = FulfillmentType.PICKUP,
+                            pickupWarehouseId = warehouseId,
+                            paymentMethod = PaymentMethod.COD,
+                            idempotencyKey = "bopis-$suffix",
+                        ),
+                    )
+                }.first()
         assertEquals(FulfillmentType.PICKUP, bopis.fulfillmentType)
         assertEquals("0.00", bopis.shippingCost)
         assertTrue(bopis.pickupCode != null)
         assertEquals(7, transaction { InventoryDAO.all().first { it.productId.value == productId }.stockQuantity })
-        assertEquals(2, kotlinx.coroutines.runBlocking { service.pickupOrders(sellerUserId, 10, 0) }.data.size)
+        assertEquals(
+            2,
+            kotlinx.coroutines
+                .runBlocking { service.pickupOrders(sellerUserId, 10, 0) }
+                .data.size,
+        )
     }
 
     @Test
     fun `pos idempotency autolinks open session and radius excludes unknown coordinates`() {
         PostgresTestSupport.withDatabase { jdbcUrl, user, password ->
-            Flyway.configure()
+            Flyway
+                .configure()
                 .dataSource(jdbcUrl, user, password)
                 .locations("classpath:db/migration")
                 .load()
@@ -362,10 +380,11 @@ class OmnichannelIntegrationTest {
                     order.shopId?.value,
                 )
                 val row =
-                    InventoryDAO.find {
-                        com.piashcse.database.entities.InventoryTable.productId eq
-                            productId.entityID(com.piashcse.database.entities.ProductTable)
-                    }.single()
+                    InventoryDAO
+                        .find {
+                            com.piashcse.database.entities.InventoryTable.productId eq
+                                productId.entityID(com.piashcse.database.entities.ProductTable)
+                        }.single()
                 assertEquals(8, row.stockQuantity, "Idempotent replay must not decrement stock twice")
             }
         }

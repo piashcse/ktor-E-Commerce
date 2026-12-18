@@ -23,7 +23,8 @@ class PrivacyExportService {
                 user = user.toUserResponse(),
                 profile = UserProfileDAO.find { UserProfileTable.userId eq user.id }.firstOrNull()?.toUserProfileResponse(),
                 shippingAddresses =
-                    ShippingAddressDAO.find { ShippingAddressTable.userId eq user.id }
+                    ShippingAddressDAO
+                        .find { ShippingAddressTable.userId eq user.id }
                         .map { it.toShippingAddressResponse() },
                 orders =
                     orders.map {
@@ -51,7 +52,8 @@ class PrivacyExportService {
             put("walletLedger", WalletLedgerDAO.find { WalletLedgerTable.userId eq user.id }.map { it.toPrivacyMap() })
             put(
                 "giftCardRedemptions",
-                GiftCardRedemptionDAO.find { GiftCardRedemptionTable.userId eq user.id }
+                GiftCardRedemptionDAO
+                    .find { GiftCardRedemptionTable.userId eq user.id }
                     .map { it.toPrivacyMap() },
             )
             val subscriptions = SubscriptionDAO.find { SubscriptionTable.userId eq user.id }.toList()
@@ -60,9 +62,10 @@ class PrivacyExportService {
                 if (subscriptions.isEmpty()) {
                     emptyMap()
                 } else {
-                    SubscriptionInvoiceDAO.find {
-                        SubscriptionInvoiceTable.subscriptionId inList subscriptions.map { it.id }
-                    }.groupBy { it.subscriptionId.value }
+                    SubscriptionInvoiceDAO
+                        .find {
+                            SubscriptionInvoiceTable.subscriptionId inList subscriptions.map { it.id }
+                        }.groupBy { it.subscriptionId.value }
                 }
             put(
                 "subscriptionInvoices",
@@ -119,42 +122,44 @@ class PrivacyExportService {
             )
             put(
                 "b2bInvoices",
-                B2bInvoiceDAO.find {
-                    val buyer = B2bInvoiceTable.buyerUserId eq user.id
-                    if (sellerIds.isEmpty()) {
-                        buyer
-                    } else {
-                        buyer or (B2bInvoiceTable.sellerId inList sellerIds)
-                    }
-                }.map {
-                    mapOf(
-                        "id" to it.id.value,
-                        "invoiceNumber" to it.invoiceNumber,
-                        "purchaseOrderId" to it.purchaseOrderId.value,
-                        "status" to it.status.name,
-                        "amount" to it.amount.toPlainString(),
-                        "currency" to it.currency,
-                        "dueDate" to it.dueDate.toUtcString(),
-                        "paidAt" to (it.paidAt?.toUtcString() ?: ""),
-                    )
-                },
+                B2bInvoiceDAO
+                    .find {
+                        val buyer = B2bInvoiceTable.buyerUserId eq user.id
+                        if (sellerIds.isEmpty()) {
+                            buyer
+                        } else {
+                            buyer or (B2bInvoiceTable.sellerId inList sellerIds)
+                        }
+                    }.map {
+                        mapOf(
+                            "id" to it.id.value,
+                            "invoiceNumber" to it.invoiceNumber,
+                            "purchaseOrderId" to it.purchaseOrderId.value,
+                            "status" to it.status.name,
+                            "amount" to it.amount.toPlainString(),
+                            "currency" to it.currency,
+                            "dueDate" to it.dueDate.toUtcString(),
+                            "paidAt" to (it.paidAt?.toUtcString() ?: ""),
+                        )
+                    },
             )
             put(
                 "referrals",
-                ReferralDAO.find {
-                    (ReferralTable.referrerUserId eq user.id) or (ReferralTable.refereeUserId eq user.id)
-                }.map {
-                    mapOf(
-                        "id" to it.id.value,
-                        "referrerUserId" to it.referrerUserId.value,
-                        "refereeUserId" to it.refereeUserId.value,
-                        "code" to it.code,
-                        "status" to it.status.name,
-                        "rewardPoints" to it.rewardPoints.toString(),
-                        "rewardCredit" to it.rewardCredit.toPlainString(),
-                        "completedAt" to (it.completedAt?.toUtcString() ?: ""),
-                    )
-                },
+                ReferralDAO
+                    .find {
+                        (ReferralTable.referrerUserId eq user.id) or (ReferralTable.refereeUserId eq user.id)
+                    }.map {
+                        mapOf(
+                            "id" to it.id.value,
+                            "referrerUserId" to it.referrerUserId.value,
+                            "refereeUserId" to it.refereeUserId.value,
+                            "code" to it.code,
+                            "status" to it.status.name,
+                            "rewardPoints" to it.rewardPoints.toString(),
+                            "rewardCredit" to it.rewardCredit.toPlainString(),
+                            "completedAt" to (it.completedAt?.toUtcString() ?: ""),
+                        )
+                    },
             )
             val supportTicketIds = supportTickets.map { it.id }
             put(

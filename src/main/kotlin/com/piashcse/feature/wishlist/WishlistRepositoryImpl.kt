@@ -49,14 +49,16 @@ class WishlistRepositoryImpl : WishlistRepository {
             val product = requireWishlistableProduct(productId, "Cannot add an inactive product to the wishlist")
 
             val existing =
-                WishlistDAO.find { WishlistTable.userId eq userId and (WishlistTable.productId eq productId) }
+                WishlistDAO
+                    .find { WishlistTable.userId eq userId and (WishlistTable.productId eq productId) }
                     .firstOrNull()
 
             if (existing == null) {
-                WishlistDAO.new {
-                    this.userId = userId.entityID(UserTable)
-                    this.productId = productId.entityID(ProductTable)
-                }.toWishlistResponse(product.toProductResponseWithStock())
+                WishlistDAO
+                    .new {
+                        this.userId = userId.entityID(UserTable)
+                        this.productId = productId.entityID(ProductTable)
+                    }.toWishlistResponse(product.toProductResponseWithStock())
             } else {
                 throw productId.throwConflict("ProductResponse")
             }
@@ -68,15 +70,15 @@ class WishlistRepositoryImpl : WishlistRepository {
         offset: Int,
     ): PaginatedResponse<ProductResponse> =
         query {
-            WishlistTable.innerJoin(ProductTable)
+            WishlistTable
+                .innerJoin(ProductTable)
                 .selectAll()
                 .andWhere {
                     (WishlistTable.userId eq userId) and
                         (ProductTable.status inList listOf(ProductStatus.ACTIVE, ProductStatus.OUT_OF_STOCK)) and
                         ProductTable.deletedAt.isNull() and
                         (ProductTable.shopId inSubQuery approvedShopIdsQuery())
-                }
-                .paginateWithPreload(
+                }.paginateWithPreload(
                     limit,
                     offset,
                     rowMapper = { ProductDAO.wrapRow(it) },
@@ -121,9 +123,10 @@ class WishlistRepositoryImpl : WishlistRepository {
                     CartItemTable.variantId eq variantId.entityID(ProductVariantTable)
                 }
             val existing =
-                CartItemDAO.find {
-                    (CartItemTable.userId eq userId) and (CartItemTable.productId eq productId) and variantFilter
-                }.singleOrNull()
+                CartItemDAO
+                    .find {
+                        (CartItemTable.userId eq userId) and (CartItemTable.productId eq productId) and variantFilter
+                    }.singleOrNull()
             val requestedQuantity = (existing?.quantity ?: 0) + quantity
             requireProductWithStock(productId, requestedQuantity, "ProductResponse", variantId = variantId)
 
@@ -132,12 +135,13 @@ class WishlistRepositoryImpl : WishlistRepository {
                     existing.quantity = requestedQuantity
                     existing.toCartResponse()
                 } else {
-                    CartItemDAO.new {
-                        this.userId = userId.entityID(UserTable)
-                        this.productId = productId.entityID(ProductTable)
-                        this.variantId = variantId?.entityID(ProductVariantTable)
-                        this.quantity = requestedQuantity
-                    }.toCartResponse()
+                    CartItemDAO
+                        .new {
+                            this.userId = userId.entityID(UserTable)
+                            this.productId = productId.entityID(ProductTable)
+                            this.variantId = variantId?.entityID(ProductVariantTable)
+                            this.quantity = requestedQuantity
+                        }.toCartResponse()
                 }
             item.delete()
             cart
@@ -148,13 +152,15 @@ class WishlistRepositoryImpl : WishlistRepository {
         productId: String,
     ): Boolean =
         query {
-            !WishlistDAO.find { WishlistTable.userId eq userId and (WishlistTable.productId eq productId) }
+            !WishlistDAO
+                .find { WishlistTable.userId eq userId and (WishlistTable.productId eq productId) }
                 .empty()
         }
 
     override suspend fun productIds(userId: String): List<String> =
         query {
-            WishlistDAO.find { WishlistTable.userId eq userId }
+            WishlistDAO
+                .find { WishlistTable.userId eq userId }
                 .map { it.productId.value }
                 .distinct()
         }

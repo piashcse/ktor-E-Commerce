@@ -93,7 +93,8 @@ class TypedContractTest {
         testApplication {
             val authRepo: AuthRepository = mockk()
             val hash =
-                BCrypt.withDefaults()
+                BCrypt
+                    .withDefaults()
                     .hashToString(4, "Password1!".toCharArray())
             val user =
                 mockk<UserDAO> {
@@ -224,11 +225,23 @@ class TypedContractTest {
 
     private fun mockRefund() =
         RefundRequestResponse(
-            id = "r-1", orderItemId = "oi-1", orderId = "o-1", userId = "user-1",
-            reason = "damaged", images = null, status = RefundStatus.PENDING, currency = "USD",
-            quantity = 1, refundAmount = null, shippingRefund = "0.00", taxRefund = "0.00",
-            refundMethod = null, trackingNumber = null,
-            requestedAt = "2024-01-01T00:00:00", resolvedAt = null,
-            createdAt = "2024-01-01T00:00:00", updatedAt = "2024-01-01T00:00:00",
+            id = "r-1",
+            orderItemId = "oi-1",
+            orderId = "o-1",
+            userId = "user-1",
+            reason = "damaged",
+            images = null,
+            status = RefundStatus.PENDING,
+            currency = "USD",
+            quantity = 1,
+            refundAmount = null,
+            shippingRefund = "0.00",
+            taxRefund = "0.00",
+            refundMethod = null,
+            trackingNumber = null,
+            requestedAt = "2024-01-01T00:00:00",
+            resolvedAt = null,
+            createdAt = "2024-01-01T00:00:00",
+            updatedAt = "2024-01-01T00:00:00",
         )
 }

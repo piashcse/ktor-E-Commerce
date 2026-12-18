@@ -14,7 +14,9 @@ object BlacklistedTokenTable : BaseIdTable("blacklisted_token") {
     val expiresAt = timestamp("expires_at").nullable().index()
 }
 
-class BlacklistedTokenDAO(id: EntityID<String>) : BaseEntity(id, BlacklistedTokenTable) {
+class BlacklistedTokenDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, BlacklistedTokenTable) {
     companion object : BaseEntityClass<BlacklistedTokenDAO>(BlacklistedTokenTable, BlacklistedTokenDAO::class.java)
 
     var token by BlacklistedTokenTable.token

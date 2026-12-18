@@ -9,7 +9,13 @@ import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class OtpVerificationRequest(val userId: String, val otp: String)
+data class OtpVerificationRequest(
+    val userId: String,
+    val otp: String,
+)
 
 @Serializable
-data class SocialLoginRequest(val idToken: String, val mfaCode: String? = null)
+data class SocialLoginRequest(
+    val idToken: String,
+    val mfaCode: String? = null,
+)

@@ -22,7 +22,12 @@ object Localization {
 
     val CODES: Set<String> = LOCALES.map { it.code }.toSet()
 
-    private fun baseCode(value: String): String = value.trim().lowercase().substringBefore('-').substringBefore('_')
+    private fun baseCode(value: String): String =
+        value
+            .trim()
+            .lowercase()
+            .substringBefore('-')
+            .substringBefore('_')
 
     fun normalize(value: String?): String {
         if (value.isNullOrBlank()) return DEFAULT_LOCALE

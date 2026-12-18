@@ -108,7 +108,9 @@ data class DisputeResponse(
 )
 
 @Serializable
-data class SellerReviewReplyRequest(val reply: String) {
+data class SellerReviewReplyRequest(
+    val reply: String,
+) {
     init {
         if (reply.isBlank()) throw FieldValidationException(listOf(FieldViolation("reply", "Reply is required")))
         if (reply.length > 2000) {

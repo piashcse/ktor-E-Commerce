@@ -19,8 +19,6 @@ application {
     // (`build/install/ktor-ecom`, `bin/ktor-ecom`). The Gradle project name is
     // `ktor-ECommerce`, so relying on the default would break Linux builds.
     applicationName = "ktor-ecom"
-    // adding this for fatjar
-    project.setProperty("mainClassName", "com.piashcse.ApplicationKt")
     val isDevelopment: Boolean = project.ext.has("development")
     applicationDefaultJvmArgs = listOf("-Dio.ktor.development=$isDevelopment", "-Djava.awt.headless=true")
 }
@@ -106,7 +104,9 @@ tasks.register("stage") {
     dependsOn("installDist")
 }
 detekt {
-    toolVersion = libs.versions.detekt.version.get()
+    toolVersion =
+        libs.versions.detekt.version
+            .get()
     config.setFrom(files("config/detekt/detekt.yml"))
     buildUponDefaultConfig = true
     allRules = false
@@ -134,7 +134,9 @@ tasks.register("installGitHooks", Copy::class) {
     onlyIf { file("$projectDir/.git").isDirectory }
     from(file("$projectDir/scripts/pre-commit"))
     into(file("$projectDir/.git/hooks"))
-    fileMode = 493
+    filePermissions {
+        unix("rwxr-xr-x")
+    }
 }
 
 tasks.named("build") {
@@ -158,7 +160,7 @@ distributions {
 }
 
 jacoco {
-    toolVersion = "0.8.13"
+    toolVersion = "0.8.16"
 }
 
 tasks.named<JacocoReport>("jacocoTestReport") {

@@ -15,7 +15,9 @@ object FxRateTable : BaseIdTable("fx_rate") {
     val effectiveAt = datetime("effective_at")
 }
 
-class FxRateDAO(id: EntityID<String>) : BaseEntity(id, FxRateTable) {
+class FxRateDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, FxRateTable) {
     companion object : BaseEntityClass<FxRateDAO>(FxRateTable, FxRateDAO::class.java)
 
     var baseCurrency by FxRateTable.baseCurrency
@@ -32,7 +34,9 @@ object FxRateHistoryTable : BaseIdTable("fx_rate_history") {
     val effectiveAt = datetime("effective_at")
 }
 
-class FxRateHistoryDAO(id: EntityID<String>) : BaseEntity(id, FxRateHistoryTable) {
+class FxRateHistoryDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, FxRateHistoryTable) {
     companion object : BaseEntityClass<FxRateHistoryDAO>(FxRateHistoryTable, FxRateHistoryDAO::class.java)
 
     var baseCurrency by FxRateHistoryTable.baseCurrency

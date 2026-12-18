@@ -30,7 +30,9 @@ data class WalletLedgerResponse(
 )
 
 @Serializable
-data class ReferralClaimRequest(val code: String)
+data class ReferralClaimRequest(
+    val code: String,
+)
 
 @Serializable
 data class ReferralResponse(

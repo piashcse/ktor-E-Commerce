@@ -159,7 +159,8 @@ class ShipmentService(
         query {
             val order = OrderDAO.findById(orderId) ?: orderId.throwNotFound("Order")
             requireAccess(order, userId)
-            ShipmentDAO.find { ShipmentTable.orderId eq order.id }
+            ShipmentDAO
+                .find { ShipmentTable.orderId eq order.id }
                 .orderBy(ShipmentTable.createdAt to SortOrder.ASC)
                 .map { it.toShipmentResponse() }
         }

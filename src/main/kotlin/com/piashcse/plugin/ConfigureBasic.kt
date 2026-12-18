@@ -49,8 +49,12 @@ object LocalDateTimeSerializer : KSerializer<LocalDateTime> {
 
     override fun deserialize(decoder: Decoder): LocalDateTime {
         val text = decoder.decodeString()
-        return runCatching { java.time.OffsetDateTime.parse(text).atZoneSameInstant(java.time.ZoneOffset.UTC).toLocalDateTime() }
-            .getOrElse { LocalDateTime.parse(text) }
+        return runCatching {
+            java.time.OffsetDateTime
+                .parse(text)
+                .atZoneSameInstant(java.time.ZoneOffset.UTC)
+                .toLocalDateTime()
+        }.getOrElse { LocalDateTime.parse(text) }
     }
 }
 
@@ -317,7 +321,8 @@ private fun Application.configureCallLogging() {
             val userAgent = call.request.headers["User-Agent"]?.logSafe()
             val path = redactRequestPath(call.request.path())
             val queryParams =
-                call.request.queryParameters.entries()
+                call.request.queryParameters
+                    .entries()
                     .joinToString(", ") { (key, values) ->
                         if (key.lowercase() in SENSITIVE_LOG_KEYS) {
                             "$key=[REDACTED]"
@@ -326,7 +331,9 @@ private fun Application.configureCallLogging() {
                         }
                     }.logSafe()
             val duration = call.processingTimeMillis()
-            val remoteHost = call.request.origin.remoteHost.logSafe()
+            val remoteHost =
+                call.request.origin.remoteHost
+                    .logSafe()
             val statusText =
                 when {
                     status == null -> if (colorsEnabled) "\u001B[33mUNKNOWN\u001B[0m" else "UNKNOWN"

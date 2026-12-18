@@ -25,7 +25,9 @@ object AuditLogTable : BaseIdTable("audit_log") {
     }
 }
 
-class AuditLogDAO(id: EntityID<String>) : BaseEntity(id, AuditLogTable) {
+class AuditLogDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, AuditLogTable) {
     companion object : BaseEntityClass<AuditLogDAO>(AuditLogTable, AuditLogDAO::class.java)
 
     var actorId by AuditLogTable.actorId
@@ -53,7 +55,9 @@ object AuditLogIntegrityTable : BaseIdTable("audit_log_integrity") {
     val entryHash = varchar("entry_hash", 64)
 }
 
-class AuditLogIntegrityDAO(id: EntityID<String>) : BaseEntity(id, AuditLogIntegrityTable) {
+class AuditLogIntegrityDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, AuditLogIntegrityTable) {
     companion object :
         BaseEntityClass<AuditLogIntegrityDAO>(AuditLogIntegrityTable, AuditLogIntegrityDAO::class.java)
 

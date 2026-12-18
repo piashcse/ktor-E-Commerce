@@ -200,7 +200,11 @@ data class B2bInvoiceResponse(
 )
 
 @Serializable
-data class B2bDunningResponse(val reminded: Int)
+data class B2bDunningResponse(
+    val reminded: Int,
+)
 
 @Serializable
-data class B2bQuoteExpiryResponse(val expired: Int)
+data class B2bQuoteExpiryResponse(
+    val expired: Int,
+)

@@ -152,7 +152,8 @@ fun Route.authRoutes() {
             call.requireJwtSession()
             val id = call.requirePathParameter("id")
             if (!passkeyService.delete(call.currentUserId, id, call.receive<PasskeyDeleteRequest>())) {
-                throw com.piashcse.utils.validator.NotFoundException("Passkey not found")
+                throw com.piashcse.utils.validator
+                    .NotFoundException("Passkey not found")
             }
             call.respondDeleted("Passkey deleted")
         }.describe {

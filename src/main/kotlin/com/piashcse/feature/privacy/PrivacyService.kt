@@ -21,7 +21,9 @@ data class PrivacyExportResponse(
 )
 
 @kotlinx.serialization.Serializable
-data class EraseAccountRequest(val password: String)
+data class EraseAccountRequest(
+    val password: String,
+)
 
 /** Facade over privacy export and erasure. */
 class PrivacyService {

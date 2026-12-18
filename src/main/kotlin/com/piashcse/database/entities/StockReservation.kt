@@ -30,7 +30,9 @@ object StockReservationTable : BaseIdTable("stock_reservation") {
     }
 }
 
-class StockReservationDAO(id: EntityID<String>) : BaseEntity(id, StockReservationTable) {
+class StockReservationDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, StockReservationTable) {
     companion object : BaseEntityClass<StockReservationDAO>(StockReservationTable, StockReservationDAO::class.java)
 
     var orderId by StockReservationTable.orderId

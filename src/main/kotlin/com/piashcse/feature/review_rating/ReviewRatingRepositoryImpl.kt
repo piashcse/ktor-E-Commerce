@@ -136,7 +136,8 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
 
     private fun imagesFor(reviewIds: List<EntityID<String>>): Map<String, List<String>> {
         if (reviewIds.isEmpty()) return emptyMap()
-        return ReviewImageDAO.find { ReviewImageTable.reviewId inList reviewIds }
+        return ReviewImageDAO
+            .find { ReviewImageTable.reviewId inList reviewIds }
             .orderBy(ReviewImageTable.sortOrder to SortOrder.ASC)
             .groupBy { it.reviewId.value }
             .mapValues { (_, rows) -> rows.map { it.imageUrl } }
@@ -152,7 +153,8 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
     ): PaginatedResponse<ReviewRatingResponse> =
         query {
             val (totalCount, rows) =
-                ReviewRatingTable.selectAll()
+                ReviewRatingTable
+                    .selectAll()
                     .andWhere { ReviewRatingTable.productId eq productId }
                     .andWhere { ReviewRatingTable.status eq ReviewStatus.ACTIVE }
                     .toPaginatedList(limit, offset) { ReviewRatingDAO.wrapRow(it) }
@@ -172,7 +174,8 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
             val query = ReviewRatingTable.selectAll()
             status?.let { query.andWhere { ReviewRatingTable.status eq it } }
             val (totalCount, rows) =
-                query.orderBy(ReviewRatingTable.createdAt to SortOrder.DESC)
+                query
+                    .orderBy(ReviewRatingTable.createdAt to SortOrder.DESC)
                     .toPaginatedList(limit, offset) { ReviewRatingDAO.wrapRow(it) }
             val images = imagesFor(rows.map { it.id })
             PaginatedResponse(
@@ -206,13 +209,16 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
                 if (shop.status != ShopStatus.APPROVED) {
                     throw ValidationException("Cannot review a product from a non-approved shop")
                 }
-                ReviewRatingDAO.find { ReviewRatingTable.userId eq userId and (ReviewRatingTable.productId eq reviewRating.productId) }
-                    .singleOrNull()?.let {
+                ReviewRatingDAO
+                    .find { ReviewRatingTable.userId eq userId and (ReviewRatingTable.productId eq reviewRating.productId) }
+                    .singleOrNull()
+                    ?.let {
                         throw it.productId.value.throwConflict("Review")
                     } ?: run {
                     // Single EXISTS query across paid, delivered/received orders.
                     val verified =
-                        OrderItemTable.innerJoin(OrderTable)
+                        OrderItemTable
+                            .innerJoin(OrderTable)
                             .select(OrderItemTable.id)
                             .where {
                                 (OrderItemTable.productId eq reviewRating.productId.entityID(ProductTable)) and
@@ -261,8 +267,10 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
         query {
             requireValidRating(rating)
             validateContent(review, title)
-            ReviewRatingDAO.find { ReviewRatingTable.id eq reviewId }
-                .singleOrNull()?.let {
+            ReviewRatingDAO
+                .find { ReviewRatingTable.id eq reviewId }
+                .singleOrNull()
+                ?.let {
                     it.requireOwnedActive(userId)
                     it.reviewText = review.trim()
                     it.rating = rating
@@ -280,15 +288,17 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
         query {
             // Lock the review row so concurrent votes/counter updates serialize.
             val r =
-                ReviewRatingDAO.find { ReviewRatingTable.id eq reviewId }
+                ReviewRatingDAO
+                    .find { ReviewRatingTable.id eq reviewId }
                     .forUpdate()
                     .firstOrNull() ?: reviewId.throwNotFound("Review")
             if (r.status != ReviewStatus.ACTIVE) reviewId.throwNotFound("Review")
             if (r.userId.value == userId) throw ValidationException("You cannot vote on your own review")
             val existingVote =
-                ReviewHelpfulVoteDAO.find {
-                    (ReviewHelpfulVoteTable.reviewId eq r.id) and (ReviewHelpfulVoteTable.userId eq userId.entityID(UserTable))
-                }.firstOrNull()
+                ReviewHelpfulVoteDAO
+                    .find {
+                        (ReviewHelpfulVoteTable.reviewId eq r.id) and (ReviewHelpfulVoteTable.userId eq userId.entityID(UserTable))
+                    }.firstOrNull()
 
             if (helpful) {
                 if (existingVote == null) {
@@ -383,8 +393,10 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
         reviewId: String,
     ): String =
         query {
-            ReviewRatingDAO.find { ReviewRatingTable.id eq reviewId }
-                .singleOrNull()?.let {
+            ReviewRatingDAO
+                .find { ReviewRatingTable.id eq reviewId }
+                .singleOrNull()
+                ?.let {
                     it.verifyOwnership(userId, "review") { r -> r.userId.value }
                     val productId = it.productId.value
                     ReviewHelpfulVoteDAO.find { ReviewHelpfulVoteTable.reviewId eq it.id }.forEach { vote -> vote.delete() }

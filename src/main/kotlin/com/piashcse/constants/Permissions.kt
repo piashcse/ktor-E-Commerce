@@ -13,7 +13,9 @@ import kotlinx.serialization.Serializable
  * the effective permission set from the database (see `RbacService`).
  */
 @Serializable
-enum class Permission(val code: String) {
+enum class Permission(
+    val code: String,
+) {
     USER_MANAGE("user:manage"),
     CATALOG_MANAGE("catalog:manage"),
     ORDER_MANAGE("order:manage"),

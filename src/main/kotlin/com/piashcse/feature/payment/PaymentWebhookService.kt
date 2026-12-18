@@ -296,7 +296,8 @@ class PaymentWebhookService(
         if (!refund.success || ProviderRefundState.isFailed(refund.status)) return false
         query {
             val row =
-                PaymentDAO.find { PaymentTable.id eq payment.id }
+                PaymentDAO
+                    .find { PaymentTable.id eq payment.id }
                     .forUpdate()
                     .firstOrNull() ?: return@query false
             if (row.status != PaymentStatus.REFUNDED) {
@@ -358,9 +359,11 @@ class PaymentWebhookService(
                     event.providerReference
                         ?: return ApplyResult(TxOutcome.IGNORED, "Webhook has no provider reference", "Missing provider reference")
                 val payment =
-                    PaymentDAO.find {
-                        (PaymentTable.providerReference eq reference) or (PaymentTable.transactionId eq reference)
-                    }.forUpdate().firstOrNull()
+                    PaymentDAO
+                        .find {
+                            (PaymentTable.providerReference eq reference) or (PaymentTable.transactionId eq reference)
+                        }.forUpdate()
+                        .firstOrNull()
                         ?: return ApplyResult(
                             TxOutcome.RETRY,
                             "Payment not found yet; provider should retry",
@@ -401,7 +404,8 @@ class PaymentWebhookService(
                 when (event.type) {
                     GatewayEventType.PAYMENT_SUCCEEDED -> {
                         val order =
-                            OrderDAO.find { OrderTable.id eq payment.orderId }
+                            OrderDAO
+                                .find { OrderTable.id eq payment.orderId }
                                 .forUpdate()
                                 .firstOrNull()
                                 ?: return ApplyResult(TxOutcome.RETRY, "Order not found yet", "Order not found yet")
@@ -426,10 +430,11 @@ class PaymentWebhookService(
                             )
                         }
                         val otherCompleted =
-                            PaymentDAO.find {
-                                (PaymentTable.orderId eq order.id) and
-                                    (PaymentTable.status eq PaymentStatus.COMPLETED)
-                            }.any { it.id.value != payment.id.value }
+                            PaymentDAO
+                                .find {
+                                    (PaymentTable.orderId eq order.id) and
+                                        (PaymentTable.status eq PaymentStatus.COMPLETED)
+                                }.any { it.id.value != payment.id.value }
                         if (order.paymentStatus == PaymentStatus.COMPLETED || otherCompleted) {
                             payment.providerStatus = "duplicate_capture_detected"
                             return ApplyResult(
@@ -482,7 +487,8 @@ class PaymentWebhookService(
                     ApplyResult(TxOutcome.IGNORED, "Webhook has no refund payload", "Missing refund payload")
                 } else {
                     val request =
-                        RefundRequestDAO.find { RefundRequestTable.providerRefundId eq refund.providerRefundId }
+                        RefundRequestDAO
+                            .find { RefundRequestTable.providerRefundId eq refund.providerRefundId }
                             .forUpdate()
                             .firstOrNull()
                     if (request == null) {
@@ -567,15 +573,19 @@ class PaymentWebhookService(
     ): PaymentWebhookEventDAO? {
         val existing =
             if (replayRecordId != null) {
-                PaymentWebhookEventDAO.find {
-                    PaymentWebhookEventTable.id eq replayRecordId.entityID(PaymentWebhookEventTable)
-                }.forUpdate().firstOrNull()
+                PaymentWebhookEventDAO
+                    .find {
+                        PaymentWebhookEventTable.id eq replayRecordId.entityID(PaymentWebhookEventTable)
+                    }.forUpdate()
+                    .firstOrNull()
                     ?: replayRecordId.throwNotFound("Webhook event")
             } else {
-                PaymentWebhookEventDAO.find {
-                    (PaymentWebhookEventTable.provider eq event.provider) and
-                        (PaymentWebhookEventTable.eventId eq event.eventId)
-                }.forUpdate().firstOrNull()
+                PaymentWebhookEventDAO
+                    .find {
+                        (PaymentWebhookEventTable.provider eq event.provider) and
+                            (PaymentWebhookEventTable.eventId eq event.eventId)
+                    }.forUpdate()
+                    .firstOrNull()
             }
         // A retry of an unprocessed delivery reuses the stored row.
         if (!replay && existing != null && existing.status in TERMINAL_STATUSES) return null
@@ -598,9 +608,12 @@ class PaymentWebhookService(
         update: PaymentWebhookEventDAO.() -> Unit,
     ) {
         query {
-            PaymentWebhookEventDAO.find {
-                PaymentWebhookEventTable.id eq recordId.entityID(PaymentWebhookEventTable)
-            }.forUpdate().firstOrNull()?.apply(update)
+            PaymentWebhookEventDAO
+                .find {
+                    PaymentWebhookEventTable.id eq recordId.entityID(PaymentWebhookEventTable)
+                }.forUpdate()
+                .firstOrNull()
+                ?.apply(update)
         }
     }
 

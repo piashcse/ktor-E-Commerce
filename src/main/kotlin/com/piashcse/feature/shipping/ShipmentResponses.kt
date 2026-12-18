@@ -9,7 +9,8 @@ import org.jetbrains.exposed.v1.core.eq
 
 internal fun ShipmentDAO.toShipmentResponse(items: List<Allocation>? = null): ShipmentResponse {
     val lines =
-        items ?: ShipmentItemDAO.find { ShipmentItemTable.shipmentId eq id }
+        items ?: ShipmentItemDAO
+            .find { ShipmentItemTable.shipmentId eq id }
             .map { Allocation(it.orderItemId.value, it.quantity) }
     return ShipmentResponse(
         id = id.value,

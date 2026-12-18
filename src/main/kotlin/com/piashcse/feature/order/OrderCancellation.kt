@@ -47,20 +47,22 @@ object OrderCancellation {
         changedBy: String?,
     ) {
         val captured =
-            PaymentDAO.find {
-                (PaymentTable.orderId eq order.id) and (PaymentTable.status eq PaymentStatus.COMPLETED)
-            }.fold(BigDecimal.ZERO) { acc, payment -> acc.add(payment.amount) }
+            PaymentDAO
+                .find {
+                    (PaymentTable.orderId eq order.id) and (PaymentTable.status eq PaymentStatus.COMPLETED)
+                }.fold(BigDecimal.ZERO) { acc, payment -> acc.add(payment.amount) }
         if (captured > BigDecimal.ZERO) {
             throw ValidationException("Orders with captured payments must be refunded, not canceled")
         }
         // Void any un-captured offline intent so it cannot be confirmed later
         // against a canceled order.
-        PaymentDAO.find {
-            (PaymentTable.orderId eq order.id) and (PaymentTable.status eq PaymentStatus.PENDING)
-        }.forEach {
-            it.status = PaymentStatus.FAILED
-            it.providerStatus = "order-canceled"
-        }
+        PaymentDAO
+            .find {
+                (PaymentTable.orderId eq order.id) and (PaymentTable.status eq PaymentStatus.PENDING)
+            }.forEach {
+                it.status = PaymentStatus.FAILED
+                it.providerStatus = "order-canceled"
+            }
         order.status = OrderStatus.CANCELED
         order.canceledDate = currentUtc()
         if (!notes.isNullOrBlank()) {
@@ -129,13 +131,14 @@ object OrderCancellation {
 
     /** Releases coupon redemption rows for an order (used by cancellation and full refund). */
     fun reverseCouponUsageForOrder(orderId: String) {
-        CouponUsageDAO.find {
-            CouponUsageTable.orderId eq orderId.entityID(OrderTable)
-        }.forEach { usage ->
-            CouponDAO.findById(usage.couponId.value)?.let { coupon ->
-                coupon.usageCount = (coupon.usageCount - 1).coerceAtLeast(0)
+        CouponUsageDAO
+            .find {
+                CouponUsageTable.orderId eq orderId.entityID(OrderTable)
+            }.forEach { usage ->
+                CouponDAO.findById(usage.couponId.value)?.let { coupon ->
+                    coupon.usageCount = (coupon.usageCount - 1).coerceAtLeast(0)
+                }
+                usage.delete()
             }
-            usage.delete()
-        }
     }
 }

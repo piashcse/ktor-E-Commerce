@@ -14,7 +14,9 @@ object KycStatusHistoryTable : BaseIdTable("kyc_status_history") {
     val actorId = reference("actor_id", UserTable.id).nullable()
 }
 
-class KycStatusHistoryDAO(id: EntityID<String>) : BaseEntity(id, KycStatusHistoryTable) {
+class KycStatusHistoryDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, KycStatusHistoryTable) {
     companion object : BaseEntityClass<KycStatusHistoryDAO>(KycStatusHistoryTable, KycStatusHistoryDAO::class.java)
 
     var sellerId by KycStatusHistoryTable.sellerId

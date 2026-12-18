@@ -177,15 +177,17 @@ class CheckoutPricingTest {
     @Test
     fun `shipping is taxed with exclusive or inclusive quote`() {
         val exclusive =
-            CheckoutPricing.compute(
-                lines = listOf(line("a", "shop-1", price = "100.00")),
-                fxRate = BigDecimal.ONE,
-                currency = "USD",
-                shippingMethodPriceUsd = BigDecimal("10.00"),
-                pickup = false,
-                freeShippingReached = false,
-                shippingTaxQuote = lineTax,
-            ).orders.single()
+            CheckoutPricing
+                .compute(
+                    lines = listOf(line("a", "shop-1", price = "100.00")),
+                    fxRate = BigDecimal.ONE,
+                    currency = "USD",
+                    shippingMethodPriceUsd = BigDecimal("10.00"),
+                    pickup = false,
+                    freeShippingReached = false,
+                    shippingTaxQuote = lineTax,
+                ).orders
+                .single()
         assertEquals(BigDecimal("10.00"), exclusive.shippingCost)
         assertEquals(BigDecimal("1.00"), exclusive.shippingTaxAmount)
         assertEquals(BigDecimal("1.00"), exclusive.taxAmount)
@@ -193,15 +195,17 @@ class CheckoutPricingTest {
 
         val inclusiveQuote = TaxQuote(rate = BigDecimal("0.10"), inclusive = true)
         val inclusive =
-            CheckoutPricing.compute(
-                lines = listOf(line("a", "shop-1", price = "100.00")),
-                fxRate = BigDecimal.ONE,
-                currency = "USD",
-                shippingMethodPriceUsd = BigDecimal("10.00"),
-                pickup = false,
-                freeShippingReached = false,
-                shippingTaxQuote = inclusiveQuote,
-            ).orders.single()
+            CheckoutPricing
+                .compute(
+                    lines = listOf(line("a", "shop-1", price = "100.00")),
+                    fxRate = BigDecimal.ONE,
+                    currency = "USD",
+                    shippingMethodPriceUsd = BigDecimal("10.00"),
+                    pickup = false,
+                    freeShippingReached = false,
+                    shippingTaxQuote = inclusiveQuote,
+                ).orders
+                .single()
         assertEquals(BigDecimal("10.00"), inclusive.shippingCost)
         assertEquals(BigDecimal("0.91"), inclusive.shippingTaxAmount)
         assertEquals(BigDecimal("0.00"), inclusive.exclusiveTax)

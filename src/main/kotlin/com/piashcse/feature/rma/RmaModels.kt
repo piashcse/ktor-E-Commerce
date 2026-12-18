@@ -23,7 +23,9 @@ data class RmaCreateRequest(
 }
 
 @Serializable
-data class RmaShipRequest(val trackingNumber: String)
+data class RmaShipRequest(
+    val trackingNumber: String,
+)
 
 @Serializable
 data class RmaStatusUpdateRequest(

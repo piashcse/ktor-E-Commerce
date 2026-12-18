@@ -79,7 +79,8 @@ class CommerceServiceIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -135,7 +136,8 @@ class CommerceServiceIntegrationTest {
                 status = ShopStatus.APPROVED
             }
             val category =
-                ProductCategoryDAO.find { com.piashcse.database.entities.ProductCategoryTable.name eq "Electronics" }
+                ProductCategoryDAO
+                    .find { com.piashcse.database.entities.ProductCategoryTable.name eq "Electronics" }
                     .firstOrNull()
                     ?: ProductCategoryDAO.new { name = "Electronics" }
             val product =
@@ -175,7 +177,12 @@ class CommerceServiceIntegrationTest {
         val cartItem = kotlinx.coroutines.runBlocking { cartRepo.createCart(customerId, productId, 2) }
         assertEquals(productId, cartItem.productId)
         assertEquals(2, cartItem.quantity)
-        assertEquals(1, kotlinx.coroutines.runBlocking { cartRepo.getCartItems(customerId, 10) }.data.size)
+        assertEquals(
+            1,
+            kotlinx.coroutines
+                .runBlocking { cartRepo.getCartItems(customerId, 10) }
+                .data.size,
+        )
         assertEquals(3, kotlinx.coroutines.runBlocking { cartRepo.updateCartQuantity(customerId, productId, 3) }?.quantity)
         assertTrue(kotlinx.coroutines.runBlocking { cartRepo.getCartSummary(customerId) }.itemCount >= 1)
         assertNotNull(kotlinx.coroutines.runBlocking { cartRepo.removeCartItem(customerId, productId) })
@@ -213,7 +220,12 @@ class CommerceServiceIntegrationTest {
         val wishlist = WishlistRepositoryImpl()
         kotlinx.coroutines.runBlocking { wishlist.addToWishlist(customerId, productId) }
         assertTrue(kotlinx.coroutines.runBlocking { wishlist.isProductInWishlist(customerId, productId) })
-        assertEquals(1, kotlinx.coroutines.runBlocking { wishlist.getWishlist(customerId, 10, 0) }.data.size)
+        assertEquals(
+            1,
+            kotlinx.coroutines
+                .runBlocking { wishlist.getWishlist(customerId, 10, 0) }
+                .data.size,
+        )
         assertNotNull(kotlinx.coroutines.runBlocking { wishlist.moveToCart(customerId, productId, 1) })
         kotlinx.coroutines.runBlocking { wishlist.addToWishlist(customerId, productId) }
         assertNotNull(kotlinx.coroutines.runBlocking { wishlist.removeFromWishlist(customerId, productId) })
@@ -234,7 +246,12 @@ class CommerceServiceIntegrationTest {
             }
         assertEquals(5, review.rating)
         assertEquals(listOf("/uploads/review-images/a.png"), review.images)
-        assertTrue(kotlinx.coroutines.runBlocking { reviews.getReviewRating(productId, 10, 0) }.data.isNotEmpty())
+        assertTrue(
+            kotlinx.coroutines
+                .runBlocking { reviews.getReviewRating(productId, 10, 0) }
+                .data
+                .isNotEmpty(),
+        )
         val updatedReview = kotlinx.coroutines.runBlocking { reviews.updateReviewRating(customerId, review.id, "Updated", 4) }
         assertEquals(4, updatedReview.rating)
         assertFailsWith<ForbiddenException> {
@@ -248,7 +265,12 @@ class CommerceServiceIntegrationTest {
                 )
             }
         }
-        assertTrue(kotlinx.coroutines.runBlocking { reviews.getReviews(null, 10, 0) }.data.any { it.id == review.id })
+        assertTrue(
+            kotlinx.coroutines
+                .runBlocking { reviews.getReviews(null, 10, 0) }
+                .data
+                .any { it.id == review.id },
+        )
         val withImages =
             kotlinx.coroutines.runBlocking {
                 reviews.updateReviewImages(customerId, review.id, listOf("/uploads/review-images/b.png"))
@@ -266,8 +288,18 @@ class CommerceServiceIntegrationTest {
             ReviewStatus.HIDDEN,
             kotlinx.coroutines.runBlocking { reviews.moderateReview(review.id, ReviewStatus.HIDDEN) }.status,
         )
-        assertTrue(kotlinx.coroutines.runBlocking { reviews.getReviews(ReviewStatus.HIDDEN, 10, 0) }.data.any { it.id == review.id })
-        assertTrue(kotlinx.coroutines.runBlocking { reviews.getReviewRating(productId, 10, 0) }.data.none { it.id == review.id })
+        assertTrue(
+            kotlinx.coroutines
+                .runBlocking { reviews.getReviews(ReviewStatus.HIDDEN, 10, 0) }
+                .data
+                .any { it.id == review.id },
+        )
+        assertTrue(
+            kotlinx.coroutines
+                .runBlocking { reviews.getReviewRating(productId, 10, 0) }
+                .data
+                .none { it.id == review.id },
+        )
         assertFailsWith<ForbiddenException> {
             kotlinx.coroutines.runBlocking { reviews.deleteReviewRating(voterId, review.id) }
         }
@@ -283,9 +315,10 @@ class CommerceServiceIntegrationTest {
         assertEquals("Jane", updatedProfile.firstName)
         assertEquals(
             "/uploads/profile-images/x.png",
-            kotlinx.coroutines.runBlocking {
-                profile.updateProfileImage(customerId, "/uploads/profile-images/x.png")
-            }.image,
+            kotlinx.coroutines
+                .runBlocking {
+                    profile.updateProfileImage(customerId, "/uploads/profile-images/x.png")
+                }.image,
         )
 
         // Shipping addresses
@@ -297,7 +330,12 @@ class CommerceServiceIntegrationTest {
                     ShippingAddressRequest("Jane", "Doe", "jane@example.com", "123", "12 Main St", "Dhaka", null, "BD", "1207"),
                 )
             }
-        assertTrue(kotlinx.coroutines.runBlocking { addresses.getShippingAddresses(customerId) }.data.isNotEmpty())
+        assertTrue(
+            kotlinx.coroutines
+                .runBlocking { addresses.getShippingAddresses(customerId) }
+                .data
+                .isNotEmpty(),
+        )
         val renamed =
             kotlinx.coroutines.runBlocking {
                 addresses.updateShippingAddress(
@@ -327,7 +365,12 @@ class CommerceServiceIntegrationTest {
             }
         assertEquals(code.uppercase(), coupon.code)
         assertNotNull(kotlinx.coroutines.runBlocking { coupons.getCouponByCode(code) })
-        assertTrue(kotlinx.coroutines.runBlocking { coupons.getCoupons(10, 0, code, true) }.data.any { it.id == coupon.id })
+        assertTrue(
+            kotlinx.coroutines
+                .runBlocking { coupons.getCoupons(10, 0, code, true) }
+                .data
+                .any { it.id == coupon.id },
+        )
         assertTrue(kotlinx.coroutines.runBlocking { coupons.deleteCoupon(coupon.id) })
 
         // Seller-scoped coupon CRUD and ownership guard.
@@ -347,8 +390,10 @@ class CommerceServiceIntegrationTest {
             }
         assertEquals(sellerShopId, sellerCoupon.shopId)
         assertTrue(
-            kotlinx.coroutines.runBlocking { coupons.getSellerCoupons(sellerShopId, 10, 0, true) }
-                .data.any { it.id == sellerCoupon.id },
+            kotlinx.coroutines
+                .runBlocking { coupons.getSellerCoupons(sellerShopId, 10, 0, true) }
+                .data
+                .any { it.id == sellerCoupon.id },
         )
         val renamedCoupon =
             kotlinx.coroutines.runBlocking {
@@ -383,7 +428,12 @@ class CommerceServiceIntegrationTest {
         assertEquals("Terms $suffix", policy.title)
         assertNotNull(kotlinx.coroutines.runBlocking { policies.getPolicyByType(PolicyType.TERMS_CONDITIONS) })
         assertNotNull(kotlinx.coroutines.runBlocking { policies.getPolicyById(policy.id) })
-        assertTrue(kotlinx.coroutines.runBlocking { policies.getAllPolicies(PolicyType.TERMS_CONDITIONS, 10, 0) }.data.isNotEmpty())
+        assertTrue(
+            kotlinx.coroutines
+                .runBlocking { policies.getAllPolicies(PolicyType.TERMS_CONDITIONS, 10, 0) }
+                .data
+                .isNotEmpty(),
+        )
         assertTrue(kotlinx.coroutines.runBlocking { policies.deactivatePolicy(policy.id) })
         val futurePolicy =
             kotlinx.coroutines.runBlocking {
@@ -452,6 +502,11 @@ class CommerceServiceIntegrationTest {
             deadLetterId = deadLetter.id.value
         }
         kotlinx.coroutines.runBlocking { outbox.requeue(deadLetterId) }
-        assertFalse(kotlinx.coroutines.runBlocking { outbox.listDeadLetters(100, 0) }.data.any { it.id == deadLetterId })
+        assertFalse(
+            kotlinx.coroutines
+                .runBlocking { outbox.listDeadLetters(100, 0) }
+                .data
+                .any { it.id == deadLetterId },
+        )
     }
 }

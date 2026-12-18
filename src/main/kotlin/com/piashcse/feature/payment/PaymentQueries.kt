@@ -27,7 +27,8 @@ internal object PaymentQueries {
     ): PaymentResponse =
         readQuery {
             val payment =
-                PaymentDAO.find { PaymentTable.id eq paymentId.entityID(PaymentTable) }
+                PaymentDAO
+                    .find { PaymentTable.id eq paymentId.entityID(PaymentTable) }
                     .firstOrNull()
                     ?: paymentId.throwNotFound("Payment")
             val order = OrderDAO.findById(payment.orderId.value)
@@ -50,7 +51,9 @@ internal object PaymentQueries {
             if (order.userId.value != callerUserId) {
                 throw ForbiddenException(Message.Errors.FORBIDDEN)
             }
-            PaymentTable.selectAll().andWhere { PaymentTable.orderId eq orderId.entityID(OrderTable) }
+            PaymentTable
+                .selectAll()
+                .andWhere { PaymentTable.orderId eq orderId.entityID(OrderTable) }
                 .orderBy(PaymentTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) {
                     // Lists omit the client secret; it is only returned by create/get-by-id.
@@ -64,7 +67,8 @@ internal object PaymentQueries {
         offset: Int,
     ): PaginatedResponse<PaymentResponse> =
         readQuery {
-            PaymentTable.selectAll()
+            PaymentTable
+                .selectAll()
                 .also { query ->
                     status?.let { query.andWhere { PaymentTable.status eq it } }
                 }.orderBy(PaymentTable.createdAt to SortOrder.DESC)

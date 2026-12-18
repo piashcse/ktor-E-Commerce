@@ -62,10 +62,11 @@ class ShopCategoryRepositoryImpl : ShopCategoryRepository {
                 findById = { ShopCategoryDAO.findById(it) },
                 rename = { category, newName ->
                     val conflict =
-                        ShopCategoryDAO.find {
-                            (ShopCategoryTable.name.lowerCase() eq cleanName.lowercase()) and
-                                (ShopCategoryTable.id neq category.id)
-                        }.firstOrNull()
+                        ShopCategoryDAO
+                            .find {
+                                (ShopCategoryTable.name.lowerCase() eq cleanName.lowercase()) and
+                                    (ShopCategoryTable.id neq category.id)
+                            }.firstOrNull()
                     if (conflict != null) throw cleanName.throwConflict("Category")
                     category.name = newName
                 },

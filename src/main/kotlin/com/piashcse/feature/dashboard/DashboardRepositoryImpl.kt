@@ -28,7 +28,8 @@ class DashboardRepositoryImpl : DashboardRepository {
         readQuery {
             val maxResults = (limit ?: 10).coerceIn(1, 50)
             val topProducts =
-                ProductDAO.find { (ProductTable.status eq ProductStatus.ACTIVE) and (ProductTable.deletedAt.isNull()) }
+                ProductDAO
+                    .find { (ProductTable.status eq ProductStatus.ACTIVE) and (ProductTable.deletedAt.isNull()) }
                     .orderBy(ProductTable.totalSales to SortOrder.DESC)
                     .limit(maxResults)
                     .toList()

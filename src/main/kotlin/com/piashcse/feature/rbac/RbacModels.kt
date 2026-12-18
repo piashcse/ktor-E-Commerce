@@ -39,7 +39,9 @@ data class RoleUpdateRequest(
 )
 
 @Serializable
-data class RolePermissionsRequest(val permissions: List<String>)
+data class RolePermissionsRequest(
+    val permissions: List<String>,
+)
 
 @Serializable
 data class RoleRef(
@@ -68,7 +70,9 @@ data class EffectivePermissionsResponse(
 )
 
 @Serializable
-data class AssignUserRolesRequest(val roleIds: List<String>)
+data class AssignUserRolesRequest(
+    val roleIds: List<String>,
+)
 
 @Serializable
 data class ShopMemberResponse(
@@ -88,7 +92,9 @@ data class InviteShopMemberRequest(
 )
 
 @Serializable
-data class UpdateShopMemberRolesRequest(val roleIds: List<String>)
+data class UpdateShopMemberRolesRequest(
+    val roleIds: List<String>,
+)
 
 @Serializable
 data class InvitationCreatedResponse(
@@ -101,4 +107,6 @@ data class InvitationCreatedResponse(
 )
 
 @Serializable
-data class AcceptInvitationRequest(val token: String)
+data class AcceptInvitationRequest(
+    val token: String,
+)

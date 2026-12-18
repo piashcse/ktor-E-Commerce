@@ -46,7 +46,8 @@ internal object PayoutSettlementService {
         val result =
             query {
                 val request =
-                    PayoutRequestDAO.find { PayoutRequestTable.id eq requestId.entityID(PayoutRequestTable) }
+                    PayoutRequestDAO
+                        .find { PayoutRequestTable.id eq requestId.entityID(PayoutRequestTable) }
                         .forUpdate()
                         .firstOrNull() ?: requestId.throwNotFound("Payout request")
                 val current = request.status
@@ -64,16 +65,18 @@ internal object PayoutSettlementService {
                 }
 
                 val rows =
-                    SellerPayoutDAO.find { SellerPayoutTable.payoutRequestId eq request.id }
+                    SellerPayoutDAO
+                        .find { SellerPayoutTable.payoutRequestId eq request.id }
                         .forUpdate()
                         .toList()
                 val orders =
                     if (rows.isEmpty()) {
                         emptyMap()
                     } else {
-                        OrderDAO.find {
-                            OrderTable.id inList rows.map { it.orderId }.distinct()
-                        }.associateBy { it.id.value }
+                        OrderDAO
+                            .find {
+                                OrderTable.id inList rows.map { it.orderId }.distinct()
+                            }.associateBy { it.id.value }
                     }
                 var reconciled = false
                 rows.forEach { row ->
@@ -243,7 +246,8 @@ internal object PayoutSettlementService {
         actorId: String?,
     ) = query {
         val payout =
-            SellerPayoutDAO.find { SellerPayoutTable.id eq payoutId.entityID(SellerPayoutTable) }
+            SellerPayoutDAO
+                .find { SellerPayoutTable.id eq payoutId.entityID(SellerPayoutTable) }
                 .forUpdate()
                 .firstOrNull() ?: payoutId.throwNotFound("Payout")
         if (payout.status == PayoutStatus.PAID.name) return@query payout.toPayoutResponse()
@@ -275,10 +279,11 @@ internal object PayoutSettlementService {
                     meta.copy(paidBy = actorId ?: meta.paidBy, paidAt = meta.paidAt ?: now)
                 }
                 val remaining =
-                    SellerPayoutDAO.find {
-                        (SellerPayoutTable.payoutRequestId eq requestId) and
-                            (SellerPayoutTable.status neq PayoutStatus.PAID.name)
-                    }.count()
+                    SellerPayoutDAO
+                        .find {
+                            (SellerPayoutTable.payoutRequestId eq requestId) and
+                                (SellerPayoutTable.status neq PayoutStatus.PAID.name)
+                        }.count()
                 if (remaining == 0L) {
                     request.status = PayoutStatus.PAID.name
                 }
@@ -298,7 +303,8 @@ internal object PayoutSettlementService {
         actorId: String? = null,
     ) = query {
         val payout =
-            SellerPayoutDAO.find { SellerPayoutTable.id eq payoutId.entityID(SellerPayoutTable) }
+            SellerPayoutDAO
+                .find { SellerPayoutTable.id eq payoutId.entityID(SellerPayoutTable) }
                 .forUpdate()
                 .firstOrNull() ?: payoutId.throwNotFound("Payout")
         if (payout.status == PayoutStatus.APPROVED.name) return@query payout.toPayoutResponse()
@@ -341,7 +347,8 @@ internal object PayoutSettlementService {
         actorId: String? = null,
     ) = query {
         val payout =
-            SellerPayoutDAO.find { SellerPayoutTable.id eq payoutId.entityID(SellerPayoutTable) }
+            SellerPayoutDAO
+                .find { SellerPayoutTable.id eq payoutId.entityID(SellerPayoutTable) }
                 .forUpdate()
                 .firstOrNull() ?: payoutId.throwNotFound("Payout")
         if (payout.status == PayoutStatus.REJECTED.name) return@query payout.toPayoutResponse()
@@ -360,11 +367,12 @@ internal object PayoutSettlementService {
             val request = PayoutRequestDAO.findById(requestId.value)
             if (request != null) {
                 val remaining =
-                    SellerPayoutDAO.find {
-                        (SellerPayoutTable.payoutRequestId eq requestId) and
-                            (SellerPayoutTable.id neq payout.id) and
-                            (SellerPayoutTable.status neq PayoutStatus.REFUNDED.name)
-                    }.toList()
+                    SellerPayoutDAO
+                        .find {
+                            (SellerPayoutTable.payoutRequestId eq requestId) and
+                                (SellerPayoutTable.id neq payout.id) and
+                                (SellerPayoutTable.status neq PayoutStatus.REFUNDED.name)
+                        }.toList()
                 val remainingSum =
                     remaining.fold(BigDecimal.ZERO) { acc, row -> acc.add(row.payoutAmount) }.max(BigDecimal.ZERO)
                 request.amount = remainingSum.setScale(2)

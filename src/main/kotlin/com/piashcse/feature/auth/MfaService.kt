@@ -221,9 +221,10 @@ class MfaService(
     ): Long? {
         if (!code.matches(TOTP_CODE_PATTERN)) return null
         val current = nowMillis / 1000 / 30
-        return (-1L..1L).firstOrNull { offset ->
-            generateCode(secret, current + offset) == code
-        }?.let { current + it }
+        return (-1L..1L)
+            .firstOrNull { offset ->
+                generateCode(secret, current + offset) == code
+            }?.let { current + it }
     }
 
     fun generateCode(

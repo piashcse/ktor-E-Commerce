@@ -43,7 +43,8 @@ object RouteTestHelper {
         isApiKey: Boolean = false,
         scopes: Set<String> = emptySet(),
     ): String =
-        JWT.create()
+        JWT
+            .create()
             .withSubject("Authentication")
             .withIssuer(ISSUER)
             .withAudience(AUDIENCE)
@@ -78,7 +79,13 @@ object RouteTestHelper {
                 authenticate { null }
             }
             jwt(AppConstants.Authentication.JWT_AUTHENTICATOR) {
-                verifier(JWT.require(algorithm).withIssuer(ISSUER).withAudience(AUDIENCE).build())
+                verifier(
+                    JWT
+                        .require(algorithm)
+                        .withIssuer(ISSUER)
+                        .withAudience(AUDIENCE)
+                        .build(),
+                )
                 validate { credential ->
                     val userId = credential.payload.getClaim("userId").asString()
                     val email = credential.payload.getClaim("email").asString()
@@ -90,9 +97,17 @@ object RouteTestHelper {
                             userId = userId,
                             email = email,
                             userType = userType,
-                            permissions = credential.payload.getClaim("permissions").asList(String::class.java)?.toSet(),
+                            permissions =
+                                credential.payload
+                                    .getClaim("permissions")
+                                    .asList(String::class.java)
+                                    ?.toSet(),
                             isApiKey = credential.payload.getClaim("isApiKey").asBoolean() ?: false,
-                            scopes = credential.payload.getClaim("scopes").asList(String::class.java)?.toSet() ?: emptySet(),
+                            scopes =
+                                credential.payload
+                                    .getClaim("scopes")
+                                    .asList(String::class.java)
+                                    ?.toSet() ?: emptySet(),
                         )
                     }
                 }

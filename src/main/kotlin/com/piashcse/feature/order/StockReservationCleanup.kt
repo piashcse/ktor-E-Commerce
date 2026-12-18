@@ -45,36 +45,41 @@ object StockReservationCleanup {
         // transaction so one bad order cannot roll back the whole cleanup batch.
         val candidates =
             query {
-                StockReservationDAO.find {
-                    (StockReservationTable.status eq ReservationStatus.ACTIVE) and
-                        (StockReservationTable.expiresAt less currentUtc())
-                }.map { it.orderId.value }
+                StockReservationDAO
+                    .find {
+                        (StockReservationTable.status eq ReservationStatus.ACTIVE) and
+                            (StockReservationTable.expiresAt less currentUtc())
+                    }.map { it.orderId.value }
                     .toSet()
             }
         candidates.forEach { orderId ->
             runCatching {
                 query {
                     val order =
-                        OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
+                        OrderDAO
+                            .find { OrderTable.id eq orderId.entityID(OrderTable) }
                             .forUpdate()
                             .firstOrNull()
                             ?: return@query
                     val reservations =
-                        StockReservationDAO.find {
-                            (StockReservationTable.orderId eq order.id) and
-                                (StockReservationTable.status eq ReservationStatus.ACTIVE) and
-                                (StockReservationTable.expiresAt less currentUtc())
-                        }.forUpdate().toList()
+                        StockReservationDAO
+                            .find {
+                                (StockReservationTable.orderId eq order.id) and
+                                    (StockReservationTable.status eq ReservationStatus.ACTIVE) and
+                                    (StockReservationTable.expiresAt less currentUtc())
+                            }.forUpdate()
+                            .toList()
                     if (reservations.isEmpty()) return@query
 
                     // Captured payments must never be sent through cancellation
                     // (which rejects them and would retry forever); finalize the
                     // reservation window instead so no money/stock diverges.
                     val capturedPayment =
-                        PaymentDAO.find {
-                            (PaymentTable.orderId eq order.id) and
-                                (PaymentTable.status eq PaymentStatus.COMPLETED)
-                        }.any()
+                        PaymentDAO
+                            .find {
+                                (PaymentTable.orderId eq order.id) and
+                                    (PaymentTable.status eq PaymentStatus.COMPLETED)
+                            }.any()
                     log.info("Releasing ${reservations.size} expired reservation(s)")
                     when {
                         order.paymentStatus == PaymentStatus.COMPLETED || capturedPayment -> {

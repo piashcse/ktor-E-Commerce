@@ -142,19 +142,21 @@ class AuditLogRepositoryImpl : AuditLogRepository {
         outcome: String,
         executedAt: LocalDateTime,
     ): Long =
-        AuditLogTable.selectAll().where {
-            (AuditLogTable.actorId eq actorId.entityID(UserTable)) and
-                (AuditLogTable.action eq action) and
-                (AuditLogTable.resourceType eq resourceType) and
-                (AuditLogTable.outcome eq outcome) and
-                (AuditLogTable.executedAt eq executedAt)
-        }.andWhere {
-            if (resourceId == null) {
-                AuditLogTable.resourceId.isNull()
-            } else {
-                AuditLogTable.resourceId eq resourceId
-            }
-        }.count()
+        AuditLogTable
+            .selectAll()
+            .where {
+                (AuditLogTable.actorId eq actorId.entityID(UserTable)) and
+                    (AuditLogTable.action eq action) and
+                    (AuditLogTable.resourceType eq resourceType) and
+                    (AuditLogTable.outcome eq outcome) and
+                    (AuditLogTable.executedAt eq executedAt)
+            }.andWhere {
+                if (resourceId == null) {
+                    AuditLogTable.resourceId.isNull()
+                } else {
+                    AuditLogTable.resourceId eq resourceId
+                }
+            }.count()
 
     override suspend fun getAuditLogs(
         limit: Int,
@@ -165,16 +167,18 @@ class AuditLogRepositoryImpl : AuditLogRepository {
         resourceId: String?,
         outcome: String?,
     ) = readQuery {
-        AuditLogTable.selectAll().also { q ->
-            listOfNotNull(
-                actorId?.let { AuditLogTable.actorId eq it },
-                action?.let { AuditLogTable.action eq it },
-                resourceType?.let { AuditLogTable.resourceType eq it },
-                resourceId?.let { AuditLogTable.resourceId eq it },
-                outcome?.let { AuditLogTable.outcome eq it },
-            ).forEach { q.andWhere { it } }
-            q.orderBy(AuditLogTable.executedAt to SortOrder.DESC)
-        }.toPaginatedResponse(limit, offset) { toResponse(AuditLogDAO.wrapRow(it)) }
+        AuditLogTable
+            .selectAll()
+            .also { q ->
+                listOfNotNull(
+                    actorId?.let { AuditLogTable.actorId eq it },
+                    action?.let { AuditLogTable.action eq it },
+                    resourceType?.let { AuditLogTable.resourceType eq it },
+                    resourceId?.let { AuditLogTable.resourceId eq it },
+                    outcome?.let { AuditLogTable.outcome eq it },
+                ).forEach { q.andWhere { it } }
+                q.orderBy(AuditLogTable.executedAt to SortOrder.DESC)
+            }.toPaginatedResponse(limit, offset) { toResponse(AuditLogDAO.wrapRow(it)) }
     }
 
     override suspend fun getAuditLogById(logId: String) =
@@ -190,8 +194,7 @@ class AuditLogRepositoryImpl : AuditLogRepository {
                     .orderBy(
                         AuditLogTable.executedAt to SortOrder.DESC,
                         AuditLogTable.id to SortOrder.DESC,
-                    )
-                    .limit(1)
+                    ).limit(1)
                     .firstOrNull()
             row?.get(AuditLogIntegrityTable.entryHash)?.let {
                 memoryLastHash = it
@@ -204,9 +207,10 @@ class AuditLogRepositoryImpl : AuditLogRepository {
     private fun integrityForTx(logId: String): Integrity {
         if (SellerSchemaSupport.tableExists("audit_log_integrity")) {
             val row =
-                AuditLogIntegrityDAO.find {
-                    AuditLogIntegrityTable.auditLogId eq logId.entityID(AuditLogTable)
-                }.firstOrNull()
+                AuditLogIntegrityDAO
+                    .find {
+                        AuditLogIntegrityTable.auditLogId eq logId.entityID(AuditLogTable)
+                    }.firstOrNull()
             if (row != null) {
                 return Integrity(
                     requestId = row.requestId,

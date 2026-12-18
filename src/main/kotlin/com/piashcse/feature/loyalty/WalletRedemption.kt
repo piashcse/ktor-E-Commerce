@@ -32,7 +32,8 @@ internal object WalletRedemption {
         val giftUsd =
             giftCardCode?.takeIf { it.isNotBlank() }?.let { code ->
                 GiftCardGuard.ensureLookupAllowed(userId)
-                GiftCardDAO.find { GiftCardTable.code eq code.trim().uppercase() }
+                GiftCardDAO
+                    .find { GiftCardTable.code eq code.trim().uppercase() }
                     .firstOrNull()
                     ?.takeIf { it.isUsable() }
                     ?.balance ?: BigDecimal.ZERO
@@ -136,10 +137,11 @@ internal object WalletRedemption {
         type: WalletEntryType,
         referenceId: String,
     ): Boolean =
-        WalletLedgerDAO.find {
-            (WalletLedgerTable.userId eq userId.entityID(UserTable)) and
-                (WalletLedgerTable.type eq type) and
-                (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER) and
-                (WalletLedgerTable.referenceId eq referenceId)
-        }.any()
+        WalletLedgerDAO
+            .find {
+                (WalletLedgerTable.userId eq userId.entityID(UserTable)) and
+                    (WalletLedgerTable.type eq type) and
+                    (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER) and
+                    (WalletLedgerTable.referenceId eq referenceId)
+            }.any()
 }

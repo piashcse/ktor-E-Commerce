@@ -38,10 +38,12 @@ fun ProductDAO.inventories(forUpdate: Boolean = false): List<InventoryDAO> {
     val productId = this.id
     val shopIdValue = this.shopId?.value ?: return emptyList()
     val activeWarehouses =
-        WarehouseDAO.find {
-            (WarehouseTable.shopId eq EntityID(shopIdValue, ShopTable)) and
-                (WarehouseTable.isActive eq true)
-        }.orderBy(WarehouseTable.createdAt to SortOrder.ASC).toList()
+        WarehouseDAO
+            .find {
+                (WarehouseTable.shopId eq EntityID(shopIdValue, ShopTable)) and
+                    (WarehouseTable.isActive eq true)
+            }.orderBy(WarehouseTable.createdAt to SortOrder.ASC)
+            .toList()
     if (activeWarehouses.isEmpty()) return emptyList()
     val warehouseRank = activeWarehouses.withIndex().associate { (index, warehouse) -> warehouse.id to index }
     val query =
@@ -295,33 +297,38 @@ fun ProductDAO.restoreStockFor(
     val shopEntityId = EntityID(shopIdValue, ShopTable)
     val inv =
         if (warehouseId != null) {
-            InventoryDAO.find {
-                (InventoryTable.productId eq id) and
-                    (InventoryTable.shopId eq shopEntityId) and
-                    (InventoryTable.warehouseId eq warehouseId.entityID(WarehouseTable)) and
-                    variantCondition(variantId)
-            }.forUpdate().firstOrNull()
+            InventoryDAO
+                .find {
+                    (InventoryTable.productId eq id) and
+                        (InventoryTable.shopId eq shopEntityId) and
+                        (InventoryTable.warehouseId eq warehouseId.entityID(WarehouseTable)) and
+                        variantCondition(variantId)
+                }.forUpdate()
+                .firstOrNull()
                 ?: throw ValidationException(Message.Inventory.NOT_FOUND)
         } else {
             val activeWarehouseIds =
-                WarehouseDAO.find {
-                    (WarehouseTable.shopId eq shopEntityId) and (WarehouseTable.isActive eq true)
-                }.orderBy(WarehouseTable.createdAt to SortOrder.ASC).map { it.id }
+                WarehouseDAO
+                    .find {
+                        (WarehouseTable.shopId eq shopEntityId) and (WarehouseTable.isActive eq true)
+                    }.orderBy(WarehouseTable.createdAt to SortOrder.ASC)
+                    .map { it.id }
             if (activeWarehouseIds.isEmpty()) throw ValidationException(Message.Inventory.NOT_FOUND)
             val warehouseRank = activeWarehouseIds.withIndex().associate { (index, id) -> id to index }
-            InventoryDAO.find {
-                (InventoryTable.productId eq id) and
-                    (InventoryTable.shopId eq shopEntityId) and
-                    (InventoryTable.warehouseId inList activeWarehouseIds) and
-                    variantCondition(variantId)
-            }.forUpdate().toList()
+            InventoryDAO
+                .find {
+                    (InventoryTable.productId eq id) and
+                        (InventoryTable.shopId eq shopEntityId) and
+                        (InventoryTable.warehouseId inList activeWarehouseIds) and
+                        variantCondition(variantId)
+                }.forUpdate()
+                .toList()
                 .sortedWith(
                     compareBy<InventoryDAO>(
                         { warehouseRank[it.warehouseId] ?: Int.MAX_VALUE },
                         { it.createdAt },
                     ),
-                )
-                .firstOrNull()
+                ).firstOrNull()
                 ?: throw ValidationException(Message.Inventory.NOT_FOUND)
         }
     val newStock =
@@ -367,7 +374,9 @@ object InventoryTable : BaseIdTable("inventory") {
     // createdAt and updatedAt are inherited from BaseIdTable, so we don't need to redeclare them
 }
 
-class InventoryDAO(id: EntityID<String>) : BaseEntity(id, InventoryTable) {
+class InventoryDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, InventoryTable) {
     companion object : BaseEntityClass<InventoryDAO>(InventoryTable, InventoryDAO::class.java)
 
     var productId by InventoryTable.productId
@@ -402,7 +411,9 @@ object InventoryMovementTable : BaseIdTable("inventory_movement") {
     }
 }
 
-class InventoryMovementDAO(id: EntityID<String>) : BaseEntity(id, InventoryMovementTable) {
+class InventoryMovementDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, InventoryMovementTable) {
     companion object : BaseEntityClass<InventoryMovementDAO>(InventoryMovementTable, InventoryMovementDAO::class.java)
 
     var productId by InventoryMovementTable.productId
@@ -426,20 +437,22 @@ private fun activeWarehouseIds() = WarehouseTable.select(WarehouseTable.id).wher
 
 fun stockByProductIds(productIds: Collection<String>): Map<String, Int> {
     if (productIds.isEmpty()) return emptyMap()
-    return InventoryDAO.find {
-        (InventoryTable.productId inList productIds.distinct().map { it.entityID(ProductTable) }) and
-            (InventoryTable.warehouseId inSubQuery activeWarehouseIds())
-    }.groupBy { it.productId.value }.mapValues { (_, rows) -> rows.sumOf { it.stockQuantity } }
+    return InventoryDAO
+        .find {
+            (InventoryTable.productId inList productIds.distinct().map { it.entityID(ProductTable) }) and
+                (InventoryTable.warehouseId inSubQuery activeWarehouseIds())
+        }.groupBy { it.productId.value }
+        .mapValues { (_, rows) -> rows.sumOf { it.stockQuantity } }
 }
 
 /** Aggregated availability per variant in a single query. */
 fun stockByVariantIds(variantIds: Collection<String>): Map<String, Int> {
     if (variantIds.isEmpty()) return emptyMap()
-    return InventoryDAO.find {
-        (InventoryTable.variantId inList variantIds.distinct().map { it.entityID(ProductVariantTable) }) and
-            (InventoryTable.warehouseId inSubQuery activeWarehouseIds())
-    }
-        .mapNotNull { row -> row.variantId?.value?.let { it to row.stockQuantity } }
+    return InventoryDAO
+        .find {
+            (InventoryTable.variantId inList variantIds.distinct().map { it.entityID(ProductVariantTable) }) and
+                (InventoryTable.warehouseId inSubQuery activeWarehouseIds())
+        }.mapNotNull { row -> row.variantId?.value?.let { it to row.stockQuantity } }
         .groupBy({ it.first }, { it.second })
         .mapValues { (_, quantities) -> quantities.sum() }
 }

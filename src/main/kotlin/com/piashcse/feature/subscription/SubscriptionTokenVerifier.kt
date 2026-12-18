@@ -97,7 +97,8 @@ class ProviderSubscriptionTokenVerifier(
     ): JsonObject? =
         runCatching {
             val request =
-                HttpRequest.newBuilder(URI.create(url))
+                HttpRequest
+                    .newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(10))
                     .header("Authorization", "Bearer $secret")
                     .GET()

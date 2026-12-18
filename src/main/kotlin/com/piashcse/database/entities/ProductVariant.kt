@@ -35,7 +35,9 @@ object ProductVariantTable : BaseIdTable("product_variant") {
     val sortOrder = integer("sort_order").default(0)
 }
 
-class ProductVariantDAO(id: EntityID<String>) : BaseEntity(id, ProductVariantTable) {
+class ProductVariantDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ProductVariantTable) {
     companion object : BaseEntityClass<ProductVariantDAO>(ProductVariantTable, ProductVariantDAO::class.java)
 
     var productId by ProductVariantTable.productId
@@ -57,7 +59,8 @@ class ProductVariantDAO(id: EntityID<String>) : BaseEntity(id, ProductVariantTab
 
     fun optionValues(): List<ProductVariantOptionResponse> {
         val variantId = id
-        return ProductVariantOptionDAO.find { ProductVariantOptionTable.variantId eq variantId }
+        return ProductVariantOptionDAO
+            .find { ProductVariantOptionTable.variantId eq variantId }
             .mapNotNull { link ->
                 val option = ProductOptionDAO.findById(link.optionId.value) ?: return@mapNotNull null
                 val value = ProductOptionValueDAO.findById(link.optionValueId.value) ?: return@mapNotNull null
@@ -105,7 +108,9 @@ object ProductOptionTable : BaseIdTable("product_option") {
     }
 }
 
-class ProductOptionDAO(id: EntityID<String>) : BaseEntity(id, ProductOptionTable) {
+class ProductOptionDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ProductOptionTable) {
     companion object : BaseEntityClass<ProductOptionDAO>(ProductOptionTable, ProductOptionDAO::class.java)
 
     var productId by ProductOptionTable.productId
@@ -124,7 +129,9 @@ object ProductOptionValueTable : BaseIdTable("product_option_value") {
     }
 }
 
-class ProductOptionValueDAO(id: EntityID<String>) : BaseEntity(id, ProductOptionValueTable) {
+class ProductOptionValueDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ProductOptionValueTable) {
     companion object : BaseEntityClass<ProductOptionValueDAO>(ProductOptionValueTable, ProductOptionValueDAO::class.java)
 
     var optionId by ProductOptionValueTable.optionId
@@ -143,7 +150,9 @@ object ProductVariantOptionTable : BaseIdTable("product_variant_option") {
     }
 }
 
-class ProductVariantOptionDAO(id: EntityID<String>) : BaseEntity(id, ProductVariantOptionTable) {
+class ProductVariantOptionDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ProductVariantOptionTable) {
     companion object : BaseEntityClass<ProductVariantOptionDAO>(ProductVariantOptionTable, ProductVariantOptionDAO::class.java)
 
     var variantId by ProductVariantOptionTable.variantId
@@ -211,10 +220,11 @@ fun productStockByProductIds(productIds: Collection<String>): Map<String, Int> {
             .mapValues { (_, rows) -> rows.map { it.id.value }.toSet() }
     val activeWarehouses = WarehouseTable.select(WarehouseTable.id).where { WarehouseTable.isActive eq true }
     val inventoryRows =
-        InventoryDAO.find {
-            (InventoryTable.productId inList productEntityIds) and
-                (InventoryTable.warehouseId inSubQuery activeWarehouses)
-        }.toList()
+        InventoryDAO
+            .find {
+                (InventoryTable.productId inList productEntityIds) and
+                    (InventoryTable.warehouseId inSubQuery activeWarehouses)
+            }.toList()
     return distinctIds.associateWith { productId ->
         if (productId in productsWithVariants) {
             val activeVariantIds = activeVariantIdsByProduct[productId].orEmpty()
@@ -235,7 +245,8 @@ fun productStockByProductIds(productIds: Collection<String>): Map<String, Int> {
 fun optionResponses(options: List<ProductOptionDAO>): List<ProductOptionResponse> {
     if (options.isEmpty()) return emptyList()
     val valuesByOption =
-        ProductOptionValueDAO.find { ProductOptionValueTable.optionId inList options.map { it.id } }
+        ProductOptionValueDAO
+            .find { ProductOptionValueTable.optionId inList options.map { it.id } }
             .orderBy(ProductOptionValueTable.sortOrder to SortOrder.ASC)
             .toList()
             .groupBy { it.optionId.value }

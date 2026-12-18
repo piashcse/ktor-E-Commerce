@@ -55,7 +55,8 @@ class JdkSocialHttpTransport(
     ): SocialHttpResponse =
         withContext(Dispatchers.IO) {
             val request =
-                HttpRequest.newBuilder(URI.create(url))
+                HttpRequest
+                    .newBuilder(URI.create(url))
                     .timeout(timeout)
                     .apply { headers.forEach { (key, value) -> header(key, value) } }
                     .GET()
@@ -169,21 +170,23 @@ class GoogleTokenVerifier(
         val root = parseObject(response.body, "Invalid Google JWKS response")
         val keysArray = root["keys"] as? JsonArray ?: throw ValidationException("Invalid Google JWKS response")
         val keys =
-            keysArray.mapNotNull { element ->
-                val obj = element as? JsonObject ?: return@mapNotNull null
-                if (obj.string("kty") != "RSA") return@mapNotNull null
-                val kid = obj.string("kid") ?: return@mapNotNull null
-                val n = obj.string("n") ?: return@mapNotNull null
-                val e = obj.string("e") ?: return@mapNotNull null
-                runCatching {
-                    val modulus = BigInteger(1, decodeBase64Url(n))
-                    val exponent = BigInteger(1, decodeBase64Url(e))
-                    val publicKey =
-                        KeyFactory.getInstance("RSA")
-                            .generatePublic(RSAPublicKeySpec(modulus, exponent)) as RSAPublicKey
-                    kid to publicKey
-                }.getOrNull()
-            }.toMap()
+            keysArray
+                .mapNotNull { element ->
+                    val obj = element as? JsonObject ?: return@mapNotNull null
+                    if (obj.string("kty") != "RSA") return@mapNotNull null
+                    val kid = obj.string("kid") ?: return@mapNotNull null
+                    val n = obj.string("n") ?: return@mapNotNull null
+                    val e = obj.string("e") ?: return@mapNotNull null
+                    runCatching {
+                        val modulus = BigInteger(1, decodeBase64Url(n))
+                        val exponent = BigInteger(1, decodeBase64Url(e))
+                        val publicKey =
+                            KeyFactory
+                                .getInstance("RSA")
+                                .generatePublic(RSAPublicKeySpec(modulus, exponent)) as RSAPublicKey
+                        kid to publicKey
+                    }.getOrNull()
+                }.toMap()
         if (keys.isEmpty()) throw ValidationException("Google JWKS contained no usable keys")
         val now = clock()
         val maxAgeSeconds = response.headers["cache-control"]?.let { parseMaxAge(it) } ?: DEFAULT_JWKS_TTL_SECONDS

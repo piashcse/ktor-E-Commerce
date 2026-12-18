@@ -53,18 +53,19 @@ internal class SubscriptionLifecycleService(
             val plan = SubscriptionPlanDAO.findById(request.planId) ?: request.planId.throwNotFound("Subscription plan")
             if (!plan.isActive) throw ValidationException("Subscription plan is not active")
             val existing =
-                SubscriptionDAO.find {
-                    (SubscriptionTable.userId eq userId.entityID(UserTable)) and
-                        (SubscriptionTable.planId eq plan.id) and
-                        (
-                            SubscriptionTable.status inList
-                                listOf(
-                                    SubscriptionStatus.PENDING,
-                                    SubscriptionStatus.ACTIVE,
-                                    SubscriptionStatus.PAST_DUE,
-                                )
-                        )
-                }.firstOrNull()
+                SubscriptionDAO
+                    .find {
+                        (SubscriptionTable.userId eq userId.entityID(UserTable)) and
+                            (SubscriptionTable.planId eq plan.id) and
+                            (
+                                SubscriptionTable.status inList
+                                    listOf(
+                                        SubscriptionStatus.PENDING,
+                                        SubscriptionStatus.ACTIVE,
+                                        SubscriptionStatus.PAST_DUE,
+                                    )
+                            )
+                    }.firstOrNull()
             if (existing != null) {
                 throw ValidationException("You already have a pending or active subscription for this plan")
             }
@@ -117,9 +118,10 @@ internal class SubscriptionLifecycleService(
     suspend fun mySubscriptions(userId: String): List<SubscriptionResponse> =
         query {
             val subscriptions =
-                SubscriptionDAO.find {
-                    SubscriptionTable.userId eq userId.entityID(UserTable)
-                }.toList()
+                SubscriptionDAO
+                    .find {
+                        SubscriptionTable.userId eq userId.entityID(UserTable)
+                    }.toList()
             val plans = plansFor(subscriptions)
             subscriptions.map { it.toResponse(plans[it.planId.value]) }
         }
@@ -138,10 +140,11 @@ internal class SubscriptionLifecycleService(
                 throw ValidationException("Subscription cannot be activated from ${subscription.status}")
             }
             val invoice =
-                SubscriptionInvoiceDAO.find {
-                    (SubscriptionInvoiceTable.subscriptionId eq subscription.id) and
-                        (SubscriptionInvoiceTable.status inList listOf(InvoiceStatus.PENDING, InvoiceStatus.FAILED))
-                }.orderBy(SubscriptionInvoiceTable.createdAt to SortOrder.DESC)
+                SubscriptionInvoiceDAO
+                    .find {
+                        (SubscriptionInvoiceTable.subscriptionId eq subscription.id) and
+                            (SubscriptionInvoiceTable.status inList listOf(InvoiceStatus.PENDING, InvoiceStatus.FAILED))
+                    }.orderBy(SubscriptionInvoiceTable.createdAt to SortOrder.DESC)
                     .firstOrNull() ?: throw ValidationException("No pending invoice for this subscription")
             if (!billing.applyPaidInvoiceTx(invoice.id.value, paymentReference)) {
                 throw ValidationException("Invoice is already paid")
@@ -297,7 +300,8 @@ internal class SubscriptionLifecycleService(
     ): PaginatedResponse<SubscriptionResponse> =
         query {
             val (total, rows) =
-                SubscriptionTable.selectAll()
+                SubscriptionTable
+                    .selectAll()
                     .orderBy(SubscriptionTable.createdAt to SortOrder.DESC)
                     .toPaginatedList(limit, offset) { SubscriptionDAO.wrapRow(it) }
             val plans = plansFor(rows)
@@ -310,7 +314,8 @@ internal class SubscriptionLifecycleService(
     private fun plansFor(subscriptions: List<SubscriptionDAO>): Map<String, SubscriptionPlanDAO> {
         if (subscriptions.isEmpty()) return emptyMap()
         val planIds = subscriptions.map { it.planId }.distinct()
-        return SubscriptionPlanDAO.find { SubscriptionPlanTable.id inList planIds }
+        return SubscriptionPlanDAO
+            .find { SubscriptionPlanTable.id inList planIds }
             .associateBy { it.id.value }
     }
 
@@ -352,7 +357,8 @@ internal class SubscriptionLifecycleService(
     ): List<SubscriptionInvoiceResponse> =
         query {
             val subscription = ownedSubscription(userId, subscriptionId)
-            SubscriptionInvoiceTable.selectAll()
+            SubscriptionInvoiceTable
+                .selectAll()
                 .where { SubscriptionInvoiceTable.subscriptionId eq subscription.id }
                 .orderBy(SubscriptionInvoiceTable.createdAt to SortOrder.DESC)
                 .map { SubscriptionInvoiceDAO.wrapRow(it).toInvoiceResponse() }
@@ -360,7 +366,8 @@ internal class SubscriptionLifecycleService(
 
     suspend fun invoices(subscriptionId: String): List<SubscriptionInvoiceResponse> =
         query {
-            SubscriptionInvoiceTable.selectAll()
+            SubscriptionInvoiceTable
+                .selectAll()
                 .where { SubscriptionInvoiceTable.subscriptionId eq subscriptionId.entityID(SubscriptionTable) }
                 .orderBy(SubscriptionInvoiceTable.createdAt to SortOrder.DESC)
                 .map { SubscriptionInvoiceDAO.wrapRow(it).toInvoiceResponse() }
@@ -389,13 +396,14 @@ internal class SubscriptionLifecycleService(
         providerCustomerReference: String,
     ) {
         val conflict =
-            SubscriptionDAO.find {
-                (SubscriptionTable.userId neq userId.entityID(UserTable)) and
-                    (
-                        (SubscriptionTable.paymentMethodReference eq paymentMethodReference) or
-                            (SubscriptionTable.providerCustomerReference eq providerCustomerReference)
-                    )
-            }.any()
+            SubscriptionDAO
+                .find {
+                    (SubscriptionTable.userId neq userId.entityID(UserTable)) and
+                        (
+                            (SubscriptionTable.paymentMethodReference eq paymentMethodReference) or
+                                (SubscriptionTable.providerCustomerReference eq providerCustomerReference)
+                        )
+                }.any()
         if (conflict) throw ValidationException("Payment method is already bound to another account")
     }
 
@@ -435,7 +443,8 @@ internal class SubscriptionLifecycleService(
             if (totalSeconds <= 0) {
                 BigDecimal.ZERO
             } else {
-                BigDecimal.valueOf(remainingSeconds)
+                BigDecimal
+                    .valueOf(remainingSeconds)
                     .divide(BigDecimal.valueOf(totalSeconds), 8, RoundingMode.HALF_UP)
             }
         val oldCredit = currentPlan.price.multiply(ratio).setScale(2, RoundingMode.HALF_UP)
@@ -453,7 +462,8 @@ internal class SubscriptionLifecycleService(
     ) {
         val userEntity = userId.entityID(UserTable)
         val account =
-            WalletAccountDAO.find { WalletAccountTable.userId eq userEntity }
+            WalletAccountDAO
+                .find { WalletAccountTable.userId eq userEntity }
                 .forUpdate()
                 .firstOrNull()
                 ?: WalletAccountDAO.new {
@@ -473,7 +483,13 @@ internal class SubscriptionLifecycleService(
 
     private fun uniqueReferralCodeTx(): String {
         repeat(10) {
-            val code = UUID.randomUUID().toString().replace("-", "").take(10).uppercase()
+            val code =
+                UUID
+                    .randomUUID()
+                    .toString()
+                    .replace("-", "")
+                    .take(10)
+                    .uppercase()
             if (!WalletAccountDAO.find { WalletAccountTable.referralCode eq code }.any()) return code
         }
         throw ValidationException("Could not allocate a referral code")

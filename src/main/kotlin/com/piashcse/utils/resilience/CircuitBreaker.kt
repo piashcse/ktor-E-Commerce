@@ -6,8 +6,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlin.random.Random
 
-class CircuitOpenException(message: String) :
-    AppException(message, HttpStatusCode.ServiceUnavailable, "CIRCUIT_OPEN")
+class CircuitOpenException(
+    message: String,
+) : AppException(message, HttpStatusCode.ServiceUnavailable, "CIRCUIT_OPEN")
 
 /**
  * Small thread-safe circuit breaker for outbound integrations (payment gateway,

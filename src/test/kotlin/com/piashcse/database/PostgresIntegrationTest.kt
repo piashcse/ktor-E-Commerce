@@ -55,7 +55,8 @@ class PostgresIntegrationTest {
         dbPassword: String,
     ) {
         val flyway =
-            Flyway.configure()
+            Flyway
+                .configure()
                 .dataSource(jdbcUrl, user, dbPassword)
                 .locations("classpath:db/migration")
                 .load()

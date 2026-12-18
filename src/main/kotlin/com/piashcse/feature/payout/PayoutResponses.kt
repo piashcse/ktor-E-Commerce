@@ -25,9 +25,11 @@ private fun allowedPayoutActions(status: String): List<String> =
 
 private fun sellerEmailsFor(sellerIds: List<EntityID<String>>): Map<String, String> {
     val sellerUsers =
-        SellerDAO.find { SellerTable.id inList sellerIds }
+        SellerDAO
+            .find { SellerTable.id inList sellerIds }
             .associate { it.id.value to it.userId.value }
-    return UserDAO.find { UserTable.id inList sellerUsers.values.distinct().map { it.entityID(UserTable) } }
+    return UserDAO
+        .find { UserTable.id inList sellerUsers.values.distinct().map { it.entityID(UserTable) } }
         .associate { it.id.value to it.email }
         .let { emails -> sellerUsers.mapValues { (_, userId) -> emails[userId].orEmpty() } }
 }
@@ -62,11 +64,22 @@ internal fun enrichPayouts(
 ): PaginatedResponse<PayoutResponse> {
     if (page.data.isEmpty()) return page
     val orderNumbers =
-        OrderDAO.find { OrderTable.id inList page.data.map { it.orderId }.distinct().map { it.entityID(OrderTable) } }
-            .associate { it.id.value to it.orderNumber }
+        OrderDAO
+            .find {
+                OrderTable.id inList
+                    page.data
+                        .map { it.orderId }
+                        .distinct()
+                        .map { it.entityID(OrderTable) }
+            }.associate { it.id.value to it.orderNumber }
     val sellerEmails =
         if (includeSellerEmail) {
-            sellerEmailsFor(page.data.map { it.sellerId }.distinct().map { it.entityID(SellerTable) })
+            sellerEmailsFor(
+                page.data
+                    .map { it.sellerId }
+                    .distinct()
+                    .map { it.entityID(SellerTable) },
+            )
         } else {
             emptyMap()
         }
@@ -102,9 +115,11 @@ internal fun payoutRequestResponses(
 ): List<PayoutRequestResponse> {
     if (requests.isEmpty()) return emptyList()
     val counts =
-        SellerPayoutDAO.find {
-            SellerPayoutTable.payoutRequestId inList requests.map { it.id }
-        }.groupingBy { it.payoutRequestId?.value }.eachCount()
+        SellerPayoutDAO
+            .find {
+                SellerPayoutTable.payoutRequestId inList requests.map { it.id }
+            }.groupingBy { it.payoutRequestId?.value }
+            .eachCount()
     val emails =
         if (includeSellerEmail) {
             sellerEmailsFor(requests.map { it.sellerId }.distinct())

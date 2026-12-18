@@ -108,7 +108,10 @@ class MemoryCache(
     private val defaultTtlSeconds: Long = 300,
     private val maxEntries: Int = 10_000,
 ) : Cache {
-    private data class CacheEntry(val payload: String, val expiresAt: Long)
+    private data class CacheEntry(
+        val payload: String,
+        val expiresAt: Long,
+    )
 
     private val store = ConcurrentHashMap<String, CacheEntry>()
 
@@ -181,7 +184,10 @@ internal object CacheCodec {
     private const val EMPTY_MAP = "empty:map"
     private const val TYPED = "typed"
 
-    private data class ResolvedType(val descriptor: String, val serializer: KSerializer<*>?)
+    private data class ResolvedType(
+        val descriptor: String,
+        val serializer: KSerializer<*>?,
+    )
 
     @Suppress("UNCHECKED_CAST")
     private fun KSerializer<*>.asAnySerializer(): KSerializer<Any> = this as KSerializer<Any>
@@ -227,8 +233,8 @@ internal object CacheCodec {
     fun <T> decode(
         key: String,
         payload: String,
-    ): T? {
-        return try {
+    ): T? =
+        try {
             decodePayload(payload) as T?
         } catch (e: SerializationException) {
             log.warn("Could not deserialize cached value for key '$key': ${e.message}")
@@ -240,7 +246,6 @@ internal object CacheCodec {
             log.warn("Could not decode cached value for key '$key': ${e.message}")
             null
         }
-    }
 
     fun <T> decodeWith(
         serializer: KSerializer<T>,
@@ -337,10 +342,11 @@ internal object CacheCodec {
                     ResolvedType(descriptor, serializer)
                 } else {
                     val serializer =
-                        classSerializerCache[clazz] ?: runCatching { serializer(value::class.starProjectedType) }.getOrElse {
-                            log.warn("No kotlinx serializer for cached class ${clazz.name}: ${it.message}")
-                            return null
-                        }.also { classSerializerCache[clazz] = it }
+                        classSerializerCache[clazz] ?: runCatching { serializer(value::class.starProjectedType) }
+                            .getOrElse {
+                                log.warn("No kotlinx serializer for cached class ${clazz.name}: ${it.message}")
+                                return null
+                            }.also { classSerializerCache[clazz] = it }
                     ResolvedType(clazz.name, serializer)
                 }
             }
@@ -498,7 +504,8 @@ object CacheService {
     val redisConfigured: Boolean = !DotEnv.get("REDIS_URL", "").isBlank()
 
     val cache: Cache =
-        DotEnv.get("REDIS_URL", "")
+        DotEnv
+            .get("REDIS_URL", "")
             .takeIf { it.isNotBlank() }
             ?.let { url ->
                 runCatching {

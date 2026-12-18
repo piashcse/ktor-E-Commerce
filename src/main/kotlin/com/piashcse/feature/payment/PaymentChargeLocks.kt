@@ -84,7 +84,8 @@ internal object PaymentChargeLocks {
         owner: String,
     ): Boolean {
         val lock =
-            PaymentChargeLockDAO.find { PaymentChargeLockTable.orderId eq orderId.entityID(OrderTable) }
+            PaymentChargeLockDAO
+                .find { PaymentChargeLockTable.orderId eq orderId.entityID(OrderTable) }
                 .forUpdate()
                 .firstOrNull() ?: return false
         return lock.owner == owner && lock.lockedUntil.isAfter(currentUtc())
@@ -111,10 +112,11 @@ internal object PaymentChargeLocks {
         owner: String,
     ) {
         query {
-            PaymentChargeLockDAO.find {
-                (PaymentChargeLockTable.orderId eq orderId.entityID(OrderTable)) and
-                    (PaymentChargeLockTable.owner eq owner)
-            }.forEach { it.delete() }
+            PaymentChargeLockDAO
+                .find {
+                    (PaymentChargeLockTable.orderId eq orderId.entityID(OrderTable)) and
+                        (PaymentChargeLockTable.owner eq owner)
+                }.forEach { it.delete() }
         }
     }
 }

@@ -35,7 +35,8 @@ internal fun replaceRolePermissionsTx(
         throw ValidationException("Super admin must retain all permissions")
     }
     val resolved =
-        AuthPermissionTable.selectAll()
+        AuthPermissionTable
+            .selectAll()
             .where { AuthPermissionTable.code inList permissionCodes }
             .associate { it[AuthPermissionTable.code] to it[AuthPermissionTable.id] }
     val missing = permissionCodes - resolved.keys
@@ -51,10 +52,12 @@ internal fun replaceRolePermissionsTx(
 }
 
 internal fun permissionCodesByRole(): Map<String, List<String>> =
-    AuthPermissionTable.selectAll()
+    AuthPermissionTable
+        .selectAll()
         .associate { it[AuthPermissionTable.id].value to it[AuthPermissionTable.code] }
         .let { codes ->
-            AuthRolePermissionTable.selectAll()
+            AuthRolePermissionTable
+                .selectAll()
                 .groupBy({ it[AuthRolePermissionTable.roleId].value }) { row ->
                     codes[row[AuthRolePermissionTable.permissionId].value].orEmpty()
                 }.mapValues { (_, values) -> values.filter { it.isNotBlank() }.sorted() }
@@ -65,7 +68,8 @@ internal suspend fun isSuperAdmin(userId: String): Boolean = query { isSuperAdmi
 
 internal fun isSuperAdminTx(userId: String): Boolean {
     val roleIds =
-        AuthUserRoleTable.selectAll()
+        AuthUserRoleTable
+            .selectAll()
             .where { AuthUserRoleTable.userId eq userId.entityID(UserTable) }
             .map { it[AuthUserRoleTable.roleId].value }
     return rolesByIds(roleIds).values.any { it.code == RbacDefaults.SUPER_ADMIN_ROLE_CODE }
@@ -73,11 +77,13 @@ internal fun isSuperAdminTx(userId: String): Boolean {
 
 internal fun superAdminCountTx(): Int {
     val roleIds =
-        AuthRoleTable.selectAll()
+        AuthRoleTable
+            .selectAll()
             .where { AuthRoleTable.code eq RbacDefaults.SUPER_ADMIN_ROLE_CODE }
             .map { it[AuthRoleTable.id].value }
     if (roleIds.isEmpty()) return 0
-    return AuthUserRoleTable.selectAll()
+    return AuthUserRoleTable
+        .selectAll()
         .where { AuthUserRoleTable.roleId inList roleIds.entityIDs(AuthRoleTable) }
         .map { it[AuthUserRoleTable.userId].value }
         .distinct()
@@ -132,7 +138,8 @@ internal suspend fun resolvePermissions(user: UserDAO): Set<String> {
     val codes: Set<String>? =
         query {
             val platformRoleIds =
-                AuthUserRoleTable.selectAll()
+                AuthUserRoleTable
+                    .selectAll()
                     .where { AuthUserRoleTable.userId eq user.id }
                     .map { it[AuthUserRoleTable.roleId].value }
             if (platformRoleIds.isEmpty()) {
@@ -148,7 +155,10 @@ internal suspend fun resolvePermissions(user: UserDAO): Set<String> {
         codes ?: if (user.userType == UserType.ADMIN || user.userType == UserType.SUPER_ADMIN) {
             emptySet()
         } else {
-            user.userType.defaultPermissions().map { it.code }.toSet()
+            user.userType
+                .defaultPermissions()
+                .map { it.code }
+                .toSet()
         }
     CacheService.cache.set(cacheKey, result, 60)
     return result
@@ -169,12 +179,12 @@ internal suspend fun activeShopIds(
     CacheService.cache.get<Set<String>>(cacheKey)?.let { return it }
     val shopIds =
         query {
-            ShopMemberTable.selectAll()
+            ShopMemberTable
+                .selectAll()
                 .where {
                     (ShopMemberTable.userId eq userId.entityID(UserTable)) and
                         (ShopMemberTable.status eq MembershipStatus.ACTIVE)
-                }
-                .map { it[ShopMemberTable.shopId].value }
+                }.map { it[ShopMemberTable.shopId].value }
                 .toSet()
         }
     // Do not cache an empty membership set: a newly created shop/membership
@@ -198,18 +208,19 @@ internal suspend fun resolveShopPermissions(
     val codes =
         query {
             val memberIds =
-                ShopMemberTable.selectAll()
+                ShopMemberTable
+                    .selectAll()
                     .where {
                         (ShopMemberTable.userId eq userId.entityID(UserTable)) and
                             (ShopMemberTable.shopId eq shopId.entityID(ShopTable)) and
                             (ShopMemberTable.status eq MembershipStatus.ACTIVE)
-                    }
-                    .map { it[ShopMemberTable.id].value }
+                    }.map { it[ShopMemberTable.id].value }
             if (memberIds.isEmpty()) {
                 emptySet()
             } else {
                 val roleIds =
-                    ShopMemberRoleTable.selectAll()
+                    ShopMemberRoleTable
+                        .selectAll()
                         .where { ShopMemberRoleTable.memberId inList memberIds.entityIDs(ShopMemberTable) }
                         .map { it[ShopMemberRoleTable.roleId].value }
                 rolePermissionCodes(roleIds)
@@ -229,11 +240,13 @@ internal suspend fun invalidateMembershipCaches(userId: String) {
 internal fun rolePermissionCodes(roleIds: List<String>): Set<String> {
     if (roleIds.isEmpty()) return emptySet()
     val permissionIds =
-        AuthRolePermissionTable.selectAll()
+        AuthRolePermissionTable
+            .selectAll()
             .where { AuthRolePermissionTable.roleId inList roleIds.entityIDs(AuthRoleTable) }
             .map { it[AuthRolePermissionTable.permissionId].value }
     if (permissionIds.isEmpty()) return emptySet()
-    return AuthPermissionTable.selectAll()
+    return AuthPermissionTable
+        .selectAll()
         .where { AuthPermissionTable.id inList permissionIds }
         .map { it[AuthPermissionTable.code] }
         .toSet()
@@ -242,18 +255,21 @@ internal fun rolePermissionCodes(roleIds: List<String>): Set<String> {
 /** Permission changes affect every holder of the role, not only newly assigned users. */
 internal fun bumpUsersForRoleTx(roleId: String) {
     val platformUserIds =
-        AuthUserRoleTable.selectAll()
+        AuthUserRoleTable
+            .selectAll()
             .where { AuthUserRoleTable.roleId eq roleId.entityID(AuthRoleTable) }
             .map { it[AuthUserRoleTable.userId].value }
     val memberIds =
-        ShopMemberRoleTable.selectAll()
+        ShopMemberRoleTable
+            .selectAll()
             .where { ShopMemberRoleTable.roleId eq roleId.entityID(AuthRoleTable) }
             .map { it[ShopMemberRoleTable.memberId].value }
     val shopUserIds =
         if (memberIds.isEmpty()) {
             emptyList()
         } else {
-            ShopMemberTable.selectAll()
+            ShopMemberTable
+                .selectAll()
                 .where { ShopMemberTable.id inList memberIds.entityIDs(ShopMemberTable) }
                 .map { it[ShopMemberTable.userId].value }
         }

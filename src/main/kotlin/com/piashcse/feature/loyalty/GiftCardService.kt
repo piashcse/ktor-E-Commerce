@@ -38,7 +38,10 @@ internal object GiftCardGuard {
 
     fun ensureRedeemAllowed(userId: String) = check("redeem", userId, REDEEM_LIMIT, REDEEM_WINDOW_SECONDS)
 
-    private data class Window(val startedAtMillis: Long, val count: Int)
+    private data class Window(
+        val startedAtMillis: Long,
+        val count: Int,
+    )
 
     private val windows = java.util.concurrent.ConcurrentHashMap<String, Window>()
 
@@ -81,11 +84,12 @@ class GiftCardService {
                 ?: throw ValidationException("Gift card not found")
         val orderEntity = orderId.entityID(OrderTable)
         val alreadyRedeemed =
-            GiftCardRedemptionDAO.find {
-                (GiftCardRedemptionTable.giftCardId eq card.id) and
-                    (GiftCardRedemptionTable.orderId eq orderEntity) and
-                    (GiftCardRedemptionTable.amount greater BigDecimal.ZERO)
-            }.any()
+            GiftCardRedemptionDAO
+                .find {
+                    (GiftCardRedemptionTable.giftCardId eq card.id) and
+                        (GiftCardRedemptionTable.orderId eq orderEntity) and
+                        (GiftCardRedemptionTable.amount greater BigDecimal.ZERO)
+                }.any()
         if (alreadyRedeemed) return BigDecimal.ZERO
         if (!card.isUsable()) throw ValidationException("Gift card is not active or has expired")
         if (card.currency != AppConstants.DEFAULT_CURRENCY) throw ValidationException("Only USD gift cards are supported")
@@ -124,7 +128,11 @@ class GiftCardService {
             if (!request.currency.equals(AppConstants.DEFAULT_CURRENCY, ignoreCase = true)) {
                 throw ValidationException("Only USD gift cards are supported")
             }
-            val customCode = request.code?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+            val customCode =
+                request.code
+                    ?.trim()
+                    ?.uppercase()
+                    ?.takeIf { it.isNotBlank() }
             if (customCode != null && !customCodePattern.matches(customCode)) {
                 throw FieldValidationException(
                     listOf(
@@ -140,23 +148,24 @@ class GiftCardService {
                 throw ValidationException("Gift card code already exists")
             }
             val scaledAmount = request.amount.setScale(2, RoundingMode.HALF_UP)
-            GiftCardDAO.new {
-                this.code = code
-                this.initialBalance = scaledAmount
-                this.balance = scaledAmount
-                this.currency = request.currency.uppercase()
-                this.status = GiftCardStatus.ACTIVE
-                this.issuedBy = issuedBy.entityID(UserTable)
-                this.expiresAt = DateTimes.parseFlexibleOrNull(request.expiresAt, "expiresAt")
-            }.also {
-                AdminAudit.publish(
-                    issuedBy,
-                    "GIFT_CARD_ISSUED",
-                    "GIFT_CARD",
-                    it.id.value,
-                    "${it.initialBalance.toPlainString()} ${it.currency}",
-                )
-            }.toGiftCardResponse(shouldMask = false)
+            GiftCardDAO
+                .new {
+                    this.code = code
+                    this.initialBalance = scaledAmount
+                    this.balance = scaledAmount
+                    this.currency = request.currency.uppercase()
+                    this.status = GiftCardStatus.ACTIVE
+                    this.issuedBy = issuedBy.entityID(UserTable)
+                    this.expiresAt = DateTimes.parseFlexibleOrNull(request.expiresAt, "expiresAt")
+                }.also {
+                    AdminAudit.publish(
+                        issuedBy,
+                        "GIFT_CARD_ISSUED",
+                        "GIFT_CARD",
+                        it.id.value,
+                        "${it.initialBalance.toPlainString()} ${it.currency}",
+                    )
+                }.toGiftCardResponse(shouldMask = false)
         }
 
     suspend fun listGiftCards(
@@ -164,7 +173,8 @@ class GiftCardService {
         offset: Int,
     ): PaginatedResponse<GiftCardResponse> =
         query {
-            GiftCardTable.selectAll()
+            GiftCardTable
+                .selectAll()
                 .orderBy(GiftCardTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { GiftCardDAO.wrapRow(it).toGiftCardResponse(shouldMask = true) }
         }

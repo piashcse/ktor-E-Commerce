@@ -9,7 +9,9 @@ object ShopCategoryTable : BaseIdTable("shop_category") {
     val name = text("name")
 }
 
-class ShopCategoryDAO(id: EntityID<String>) : BaseEntity(id, ShopCategoryTable) {
+class ShopCategoryDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ShopCategoryTable) {
     companion object : BaseEntityClass<ShopCategoryDAO>(ShopCategoryTable, ShopCategoryDAO::class.java)
 
     var name by ShopCategoryTable.name

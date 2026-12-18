@@ -40,7 +40,8 @@ class SupportIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -124,9 +125,10 @@ class SupportIntegrationTest {
         assertEquals(1, withAttachment.attachments.size)
         assertEquals(
             "stored-$suffix.png",
-            kotlinx.coroutines.runBlocking {
-                support.attachmentForCustomer(customerId, created.ticket.id, attachment.id)
-            }.storageName,
+            kotlinx.coroutines
+                .runBlocking {
+                    support.attachmentForCustomer(customerId, created.ticket.id, attachment.id)
+                }.storageName,
         )
 
         val customerReply =
@@ -184,10 +186,17 @@ class SupportIntegrationTest {
         assertEquals("Fast resolution", rated.csatComment)
         assertTrue(rated.csatRatedAt != null)
 
-        assertEquals(1, kotlinx.coroutines.runBlocking { support.myTickets(customerId, 10, 0) }.data.size)
         assertEquals(
             1,
-            kotlinx.coroutines.runBlocking { supportAdmin.adminTickets(null, null, null, 10, 0) }.data
+            kotlinx.coroutines
+                .runBlocking { support.myTickets(customerId, 10, 0) }
+                .data.size,
+        )
+        assertEquals(
+            1,
+            kotlinx.coroutines
+                .runBlocking { supportAdmin.adminTickets(null, null, null, 10, 0) }
+                .data
                 .count { it.id == created.ticket.id },
         )
     }

@@ -16,7 +16,8 @@ internal object LoyaltyAccounts {
         val userEntity = userId.entityID(UserTable)
         // Lock the wallet row: point/credit redemption is a read-modify-write
         // operation and concurrent checkouts must not spend the same balance twice.
-        return WalletAccountDAO.find { WalletAccountTable.userId eq userEntity }
+        return WalletAccountDAO
+            .find { WalletAccountTable.userId eq userEntity }
             .forUpdate()
             .firstOrNull()
             ?: WalletAccountDAO.new {

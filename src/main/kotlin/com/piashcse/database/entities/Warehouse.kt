@@ -26,7 +26,9 @@ object WarehouseTable : BaseIdTable("warehouse") {
     }
 }
 
-class WarehouseDAO(id: EntityID<String>) : BaseEntity(id, WarehouseTable) {
+class WarehouseDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, WarehouseTable) {
     companion object : BaseEntityClass<WarehouseDAO>(WarehouseTable, WarehouseDAO::class.java)
 
     var shopId by WarehouseTable.shopId

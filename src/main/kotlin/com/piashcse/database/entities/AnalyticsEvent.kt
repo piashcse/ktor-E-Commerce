@@ -28,7 +28,9 @@ object AnalyticsEventTable : BaseIdTable("analytics_event") {
     val occurredAt = datetime("occurred_at")
 }
 
-class AnalyticsEventDAO(id: EntityID<String>) : BaseEntity(id, AnalyticsEventTable) {
+class AnalyticsEventDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, AnalyticsEventTable) {
     companion object : BaseEntityClass<AnalyticsEventDAO>(AnalyticsEventTable, AnalyticsEventDAO::class.java)
 
     var sessionId by AnalyticsEventTable.sessionId

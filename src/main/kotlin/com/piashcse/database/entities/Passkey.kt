@@ -17,7 +17,9 @@ object PasskeyCredentialTable : BaseIdTable("passkey_credential") {
     val lastUsedAt = datetime("last_used_at").nullable()
 }
 
-class PasskeyCredentialDAO(id: EntityID<String>) : BaseEntity(id, PasskeyCredentialTable) {
+class PasskeyCredentialDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, PasskeyCredentialTable) {
     companion object : BaseEntityClass<PasskeyCredentialDAO>(PasskeyCredentialTable, PasskeyCredentialDAO::class.java)
 
     var userId by PasskeyCredentialTable.userId
@@ -38,7 +40,9 @@ object PasskeyChallengeTable : BaseIdTable("passkey_challenge") {
     val consumedAt = datetime("consumed_at").nullable()
 }
 
-class PasskeyChallengeDAO(id: EntityID<String>) : BaseEntity(id, PasskeyChallengeTable) {
+class PasskeyChallengeDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, PasskeyChallengeTable) {
     companion object : BaseEntityClass<PasskeyChallengeDAO>(PasskeyChallengeTable, PasskeyChallengeDAO::class.java)
 
     var challenge by PasskeyChallengeTable.challenge

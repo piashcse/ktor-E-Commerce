@@ -25,12 +25,14 @@ import org.jetbrains.exposed.v1.core.neq
 
 class RmaService {
     private fun lockRmaOrderItem(rma: RmaDAO): OrderItemDAO =
-        OrderItemDAO.find { OrderItemTable.id eq rma.orderItemId }
+        OrderItemDAO
+            .find { OrderItemTable.id eq rma.orderItemId }
             .forUpdate()
             .firstOrNull() ?: throw ValidationException(Message.Refunds.ITEM_NOT_FOUND)
 
     private fun lockRmaOrder(rma: RmaDAO): OrderDAO =
-        OrderDAO.find { OrderTable.id eq rma.orderId }
+        OrderDAO
+            .find { OrderTable.id eq rma.orderId }
             .forUpdate()
             .firstOrNull() ?: throw ValidationException(Message.Orders.NOT_FOUND)
 
@@ -40,7 +42,8 @@ class RmaService {
     ): RmaResponse =
         query {
             val order =
-                OrderDAO.find { OrderTable.id eq request.orderId.entityID(OrderTable) }
+                OrderDAO
+                    .find { OrderTable.id eq request.orderId.entityID(OrderTable) }
                     .forUpdate()
                     .firstOrNull() ?: throw ValidationException(Message.Orders.NOT_FOUND)
             if (order.userId.value != userId) throw ForbiddenException(Message.Orders.UNAUTHORIZED)
@@ -51,28 +54,34 @@ class RmaService {
                 throw ValidationException("Returns/exchanges require a paid order")
             }
             val item =
-                OrderItemDAO.find {
-                    (OrderItemTable.id eq request.orderItemId.entityID(OrderItemTable)) and
-                        (OrderItemTable.orderId eq order.id)
-                }.forUpdate().firstOrNull() ?: throw ValidationException(Message.Refunds.ITEM_NOT_FOUND)
+                OrderItemDAO
+                    .find {
+                        (OrderItemTable.id eq request.orderItemId.entityID(OrderItemTable)) and
+                            (OrderItemTable.orderId eq order.id)
+                    }.forUpdate()
+                    .firstOrNull() ?: throw ValidationException(Message.Refunds.ITEM_NOT_FOUND)
             if (request.quantity > item.quantity) {
                 throw ValidationException("RMA quantity cannot exceed the ordered quantity (${item.quantity})")
             }
             // Partial returns are allowed: sum every live/completed RMA plus
             // standalone refunds not linked to an RMA against the ordered qty.
             val activeRmaQuantity =
-                RmaDAO.find {
-                    (RmaTable.orderItemId eq item.id) and (RmaTable.status inList ACTIVE_RMA_STATUSES)
-                }.sumOf { it.quantity }
+                RmaDAO
+                    .find {
+                        (RmaTable.orderItemId eq item.id) and (RmaTable.status inList ACTIVE_RMA_STATUSES)
+                    }.sumOf { it.quantity }
             val linkedRefundIds =
-                RmaDAO.find {
-                    (RmaTable.orderItemId eq item.id) and RmaTable.refundRequestId.isNotNull()
-                }.mapNotNull { it.refundRequestId?.value }.toSet()
+                RmaDAO
+                    .find {
+                        (RmaTable.orderItemId eq item.id) and RmaTable.refundRequestId.isNotNull()
+                    }.mapNotNull { it.refundRequestId?.value }
+                    .toSet()
             val standaloneRefundQuantity =
-                RefundRequestDAO.find {
-                    (RefundRequestTable.orderItemId eq item.id) and
-                        (RefundRequestTable.status inList REFUNDED_OR_LIVE_REFUND_STATUSES)
-                }.filter { it.id.value !in linkedRefundIds }
+                RefundRequestDAO
+                    .find {
+                        (RefundRequestTable.orderItemId eq item.id) and
+                            (RefundRequestTable.status inList REFUNDED_OR_LIVE_REFUND_STATUSES)
+                    }.filter { it.id.value !in linkedRefundIds }
                     .sumOf { it.quantity }
             val remainingReturnable =
                 (item.quantity - activeRmaQuantity - standaloneRefundQuantity).coerceAtLeast(0)
@@ -142,7 +151,8 @@ class RmaService {
         val result =
             query {
                 val rma =
-                    RmaDAO.find { RmaTable.id eq rmaId.entityID(RmaTable) }
+                    RmaDAO
+                        .find { RmaTable.id eq rmaId.entityID(RmaTable) }
                         .forUpdate()
                         .firstOrNull()
                         ?: rmaId.throwNotFound("RMA")
@@ -206,16 +216,18 @@ class RmaService {
         val linkedId = rma.refundRequestId?.value
         if (linkedId != null) {
             val linkedRefund =
-                RefundRequestDAO.find { RefundRequestTable.id eq linkedId.entityID(RefundRequestTable) }
+                RefundRequestDAO
+                    .find { RefundRequestTable.id eq linkedId.entityID(RefundRequestTable) }
                     .forUpdate()
                     .firstOrNull() ?: throw ValidationException("Linked refund request was not found")
             if (linkedRefund.orderItemId.value != item.id.value || linkedRefund.orderId.value != rma.orderId.value) {
                 throw ValidationException("Linked refund request does not match this RMA")
             }
             val linkedElsewhere =
-                RmaDAO.find {
-                    (RmaTable.refundRequestId eq linkedRefund.id) and (RmaTable.id neq rma.id)
-                }.any()
+                RmaDAO
+                    .find {
+                        (RmaTable.refundRequestId eq linkedRefund.id) and (RmaTable.id neq rma.id)
+                    }.any()
             if (linkedElsewhere) throw ValidationException("Refund request is linked to another RMA")
             if (linkedRefund.status != RefundStatus.REFUNDED) {
                 throw ValidationException(
@@ -231,20 +243,23 @@ class RmaService {
         }
 
         val liveRefund =
-            RefundRequestDAO.find {
-                (RefundRequestTable.orderItemId eq item.id) and
-                    (RefundRequestTable.status inList LIVE_REFUND_STATUSES)
-            }.forUpdate().firstOrNull()
+            RefundRequestDAO
+                .find {
+                    (RefundRequestTable.orderItemId eq item.id) and
+                        (RefundRequestTable.status inList LIVE_REFUND_STATUSES)
+                }.forUpdate()
+                .firstOrNull()
         if (liveRefund != null) {
             throw ValidationException(
                 "Refund ${liveRefund.id.value} is already in progress for this item; settle or reject it first",
             )
         }
         val alreadyRefundedQuantity =
-            RefundRequestDAO.find {
-                (RefundRequestTable.orderItemId eq item.id) and
-                    (RefundRequestTable.status eq RefundStatus.REFUNDED)
-            }.sumOf { it.quantity }
+            RefundRequestDAO
+                .find {
+                    (RefundRequestTable.orderItemId eq item.id) and
+                        (RefundRequestTable.status eq RefundStatus.REFUNDED)
+                }.sumOf { it.quantity }
         if (alreadyRefundedQuantity + rma.quantity > item.quantity) {
             throw ValidationException(
                 "RMA quantity exceeds the remaining ordered quantity " +
@@ -283,7 +298,8 @@ class RmaService {
         val item = lockRmaOrderItem(rma)
         val originalOrder = lockRmaOrder(rma)
         val replacement =
-            OrderDAO.find { OrderTable.id eq replacementId.entityID(OrderTable) }
+            OrderDAO
+                .find { OrderTable.id eq replacementId.entityID(OrderTable) }
                 .forUpdate()
                 .firstOrNull() ?: throw ValidationException("Replacement order not found")
         if (replacement.id == rma.orderId) {
@@ -300,25 +316,27 @@ class RmaService {
             throw ValidationException("Replacement order is canceled")
         }
         val alreadyLinked =
-            RmaDAO.find {
-                (RmaTable.replacementOrderId eq replacement.id) and (RmaTable.id neq rma.id)
-            }.any()
+            RmaDAO
+                .find {
+                    (RmaTable.replacementOrderId eq replacement.id) and (RmaTable.id neq rma.id)
+                }.any()
         if (alreadyLinked) {
             throw ValidationException("Replacement order is already linked to another RMA")
         }
         val replacementQuantity =
-            OrderItemDAO.itemsForOrder(replacement.id)
+            OrderItemDAO
+                .itemsForOrder(replacement.id)
                 .filter {
                     it.productId.value == item.productId.value && it.variantId?.value == item.variantId?.value
-                }
-                .sumOf { it.quantity }
+                }.sumOf { it.quantity }
         if (replacementQuantity < rma.quantity) {
             throw ValidationException(
                 "Replacement order must contain at least ${rma.quantity} unit(s) of the returned item",
             )
         }
 
-        ProductDAO.find { ProductTable.id eq item.productId }
+        ProductDAO
+            .find { ProductTable.id eq item.productId }
             .forUpdate()
             .firstOrNull()
             ?.let { product ->
@@ -338,7 +356,8 @@ class RmaService {
         rma: RmaDAO,
     ) {
         val reservations =
-            StockReservationDAO.find { StockReservationTable.orderItemId eq item.id }
+            StockReservationDAO
+                .find { StockReservationTable.orderItemId eq item.id }
                 .forUpdate()
                 .orderBy(StockReservationTable.createdAt to SortOrder.ASC)
                 .toList()

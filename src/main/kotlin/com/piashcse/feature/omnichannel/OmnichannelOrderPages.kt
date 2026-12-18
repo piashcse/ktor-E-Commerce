@@ -20,7 +20,8 @@ internal fun Query.toPosOrdersPaginated(
         rowMapper = { OrderDAO.wrapRow(it) },
         preloadAndMap = { orders ->
             val items =
-                OrderItemDAO.itemsForOrders(orders.map { it.id })
+                OrderItemDAO
+                    .itemsForOrders(orders.map { it.id })
                     .mapValues { (_, rows) -> rows.map { it.toOrderItemResponse() } }
             orders.map { it.toOrderResponse(items[it.id.value], includeSensitive = false) }
         },

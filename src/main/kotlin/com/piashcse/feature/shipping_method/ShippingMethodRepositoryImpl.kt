@@ -49,11 +49,12 @@ class ShippingMethodRepositoryImpl : ShippingMethodRepository {
         request: ShippingMethodRequest,
         shopId: EntityID<String>?,
     ): ShippingMethodResponse =
-        ShippingMethodDAO.new {
-            applyCommonFields(request)
-            if (shopId != null) this.shopId = shopId
-            isActive = request.isActive ?: true
-        }.toShippingMethodResponse()
+        ShippingMethodDAO
+            .new {
+                applyCommonFields(request)
+                if (shopId != null) this.shopId = shopId
+                isActive = request.isActive ?: true
+            }.toShippingMethodResponse()
 
     override suspend fun createShippingMethod(request: ShippingMethodRequest): ShippingMethodResponse =
         query { createMethod(request, null) }
@@ -64,19 +65,18 @@ class ShippingMethodRepositoryImpl : ShippingMethodRepository {
         shopId: String?,
     ): PaginatedResponse<ShippingMethodResponse> =
         query {
-            ShippingMethodTable.selectAll()
+            ShippingMethodTable
+                .selectAll()
                 .andWhere {
                     (ShippingMethodTable.isActive eq true) and ShippingMethodTable.deletedAt.isNull()
-                }
-                .also { query ->
+                }.also { query ->
                     shopId?.takeIf { it.isNotBlank() }?.let { value ->
                         query.andWhere {
                             (ShippingMethodTable.shopId.isNull()) or
                                 (ShippingMethodTable.shopId eq value.entityID(ShopTable))
                         }
                     }
-                }
-                .orderBy(ShippingMethodTable.createdAt to SortOrder.DESC)
+                }.orderBy(ShippingMethodTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { ShippingMethodDAO.wrapRow(it).toShippingMethodResponse() }
         }
 
@@ -102,12 +102,12 @@ class ShippingMethodRepositoryImpl : ShippingMethodRepository {
         offset: Int,
     ): PaginatedResponse<ShippingMethodResponse> =
         query {
-            ShippingMethodTable.selectAll()
+            ShippingMethodTable
+                .selectAll()
                 .andWhere {
                     (ShippingMethodTable.shopId eq shopId.entityID(ShopTable)) and
                         ShippingMethodTable.deletedAt.isNull()
-                }
-                .orderBy(ShippingMethodTable.createdAt to SortOrder.DESC)
+                }.orderBy(ShippingMethodTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { ShippingMethodDAO.wrapRow(it).toShippingMethodResponse() }
         }
 

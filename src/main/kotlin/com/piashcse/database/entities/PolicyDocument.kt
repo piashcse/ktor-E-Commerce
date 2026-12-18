@@ -21,7 +21,9 @@ object PolicyDocumentTable : BaseIdTable("policy_documents") {
 /**
  * Data Access Object for policy documents
  */
-class PolicyDocumentDAO(id: EntityID<String>) : BaseEntity(id, PolicyDocumentTable) {
+class PolicyDocumentDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, PolicyDocumentTable) {
     companion object : BaseEntityClass<PolicyDocumentDAO>(PolicyDocumentTable, PolicyDocumentDAO::class.java)
 
     var title by PolicyDocumentTable.title

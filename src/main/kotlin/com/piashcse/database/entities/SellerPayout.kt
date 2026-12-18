@@ -34,7 +34,9 @@ object SellerPayoutTable : BaseIdTable("seller_payout") {
     }
 }
 
-class SellerPayoutDAO(id: EntityID<String>) : BaseEntity(id, SellerPayoutTable) {
+class SellerPayoutDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, SellerPayoutTable) {
     companion object : BaseEntityClass<SellerPayoutDAO>(SellerPayoutTable, SellerPayoutDAO::class.java)
 
     var sellerId by SellerPayoutTable.sellerId
@@ -73,7 +75,9 @@ object SellerPayoutLineTable : BaseIdTable("seller_payout_line") {
     }
 }
 
-class SellerPayoutLineDAO(id: EntityID<String>) : BaseEntity(id, SellerPayoutLineTable) {
+class SellerPayoutLineDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, SellerPayoutLineTable) {
     companion object : BaseEntityClass<SellerPayoutLineDAO>(SellerPayoutLineTable, SellerPayoutLineDAO::class.java)
 
     var payoutId by SellerPayoutLineTable.payoutId
@@ -103,7 +107,9 @@ object SellerLedgerEntryTable : BaseIdTable("seller_ledger_entry") {
     val reference = varchar("reference", 100).nullable()
 }
 
-class SellerLedgerEntryDAO(id: EntityID<String>) : BaseEntity(id, SellerLedgerEntryTable) {
+class SellerLedgerEntryDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, SellerLedgerEntryTable) {
     companion object : BaseEntityClass<SellerLedgerEntryDAO>(SellerLedgerEntryTable, SellerLedgerEntryDAO::class.java)
 
     var sellerId by SellerLedgerEntryTable.sellerId

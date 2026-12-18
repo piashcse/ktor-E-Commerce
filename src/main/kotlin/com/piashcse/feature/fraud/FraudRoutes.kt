@@ -141,14 +141,15 @@ fun Route.chargebackAdminRoutes() {
                 "opened_at",
             ),
             fetch = { limit, offset ->
-                chargebackService.list(
-                    limit,
-                    offset,
-                    call.request.queryParameters["status"]?.parseEnum<ChargebackStatus>("chargeback status"),
-                    call.queryInstant("dueBefore"),
-                    call.queryInstant("openedFrom"),
-                    call.queryInstant("openedTo"),
-                ).data
+                chargebackService
+                    .list(
+                        limit,
+                        offset,
+                        call.request.queryParameters["status"]?.parseEnum<ChargebackStatus>("chargeback status"),
+                        call.queryInstant("dueBefore"),
+                        call.queryInstant("openedFrom"),
+                        call.queryInstant("openedTo"),
+                    ).data
             },
             row = {
                 listOf(

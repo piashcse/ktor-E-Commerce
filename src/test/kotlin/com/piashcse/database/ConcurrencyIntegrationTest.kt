@@ -291,8 +291,14 @@ class ConcurrencyIntegrationTest {
                         code = "CONC-${UUID.randomUUID()}"
                         discountType = CouponDiscountType.FIXED
                         discountValue = BigDecimal("1.00")
-                        startDate = com.piashcse.database.entities.base.currentUtc().minusDays(1)
-                        endDate = com.piashcse.database.entities.base.currentUtc().plusDays(1)
+                        startDate =
+                            com.piashcse.database.entities.base
+                                .currentUtc()
+                                .minusDays(1)
+                        endDate =
+                            com.piashcse.database.entities.base
+                                .currentUtc()
+                                .plusDays(1)
                     }
                 couponId = coupon.id
                 userId = user.id
@@ -311,11 +317,12 @@ class ConcurrencyIntegrationTest {
 
             transaction {
                 val count =
-                    CouponUsageDAO.find {
-                        (CouponUsageTable.couponId eq couponId) and
-                            (CouponUsageTable.userId eq userId) and
-                            (CouponUsageTable.orderId eq orderId)
-                    }.count()
+                    CouponUsageDAO
+                        .find {
+                            (CouponUsageTable.couponId eq couponId) and
+                                (CouponUsageTable.userId eq userId) and
+                                (CouponUsageTable.orderId eq orderId)
+                        }.count()
                 assertEquals(1, count, "Coupon usage must be unique per coupon/user/order")
                 CouponUsageDAO.find { CouponUsageTable.couponId eq couponId }.forEach { it.delete() }
             }

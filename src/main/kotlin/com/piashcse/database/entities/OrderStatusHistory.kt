@@ -14,7 +14,9 @@ object OrderStatusHistoryTable : BaseIdTable("order_status_history") {
     // createdAt is inherited from BaseIdTable
 }
 
-class OrderStatusHistoryDAO(id: EntityID<String>) : BaseEntity(id, OrderStatusHistoryTable) {
+class OrderStatusHistoryDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, OrderStatusHistoryTable) {
     companion object : BaseEntityClass<OrderStatusHistoryDAO>(OrderStatusHistoryTable, OrderStatusHistoryDAO::class.java)
 
     var orderId by OrderStatusHistoryTable.orderId

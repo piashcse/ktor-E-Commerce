@@ -94,15 +94,23 @@ class CatalogValidationTest {
 
     private fun validProductRequest() =
         ProductRequest(
-            categoryId = "cat-1", subCategoryId = "sub-1", brandId = "brand-1",
-            name = "Phone", description = "Nice phone", productCode = "P1",
+            categoryId = "cat-1",
+            subCategoryId = "sub-1",
+            brandId = "brand-1",
+            name = "Phone",
+            description = "Nice phone",
+            productCode = "P1",
             stockQuantity = 5,
             price =
                 BigDecimal(
                     "99.99",
                 ),
-            discountPrice = BigDecimal("79.99"), status = com.piashcse.constants.ProductStatus.ACTIVE,
-            videoLink = null, hotDeal = false, featured = true, freeShipping = true,
+            discountPrice = BigDecimal("79.99"),
+            status = com.piashcse.constants.ProductStatus.ACTIVE,
+            videoLink = null,
+            hotDeal = false,
+            featured = true,
+            freeShipping = true,
             images = listOf("img1.jpg"),
         )
 
@@ -136,9 +144,18 @@ class CatalogValidationTest {
     fun `UpdateProductRequest accepts partial update`() {
         val req =
             UpdateProductRequest(
-                categoryId = null, subCategoryId = null, brandId = null, name = "Phone Pro",
-                description = null, price = BigDecimal("109.99"), discountPrice = null, status = null,
-                videoLink = null, hotDeal = null, featured = null, freeShipping = null,
+                categoryId = null,
+                subCategoryId = null,
+                brandId = null,
+                name = "Phone Pro",
+                description = null,
+                price = BigDecimal("109.99"),
+                discountPrice = null,
+                status = null,
+                videoLink = null,
+                hotDeal = null,
+                featured = null,
+                freeShipping = null,
                 images = emptyList(),
             )
         assertEquals("Phone Pro", req.name)

@@ -33,15 +33,16 @@ class SocialAuthService(
         val existing = authRepo.findUserByEmailAndType(identity.email, userType)
         val user =
             existing ?: query {
-                UserDAO.new {
-                    email = identity.email
-                    this.userType = UserType.CUSTOMER
-                    password = randomPasswordHash()
-                    isVerified = true
-                    isActive = true
-                    socialProvider = "GOOGLE"
-                    socialSubject = identity.subject
-                }.also { UserProfileDAO.new { userId = it.id } }
+                UserDAO
+                    .new {
+                        email = identity.email
+                        this.userType = UserType.CUSTOMER
+                        password = randomPasswordHash()
+                        isVerified = true
+                        isActive = true
+                        socialProvider = "GOOGLE"
+                        socialSubject = identity.subject
+                    }.also { UserProfileDAO.new { userId = it.id } }
             }
         if (!user.isActive) throw ValidationException("Account has been deactivated")
         // A Google account must be linked to one immutable subject. Re-assigned

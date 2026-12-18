@@ -32,10 +32,11 @@ class ProductSubCategoryRepositoryImpl : ProductSubCategoryRepository {
                 validationLabel = "Subcategory",
                 conflictLabel = "Subcategory",
                 findExisting = {
-                    ProductSubCategoryDAO.find {
-                        (ProductSubCategoryTable.categoryId eq productSubCategory.categoryId.entityID(ProductCategoryTable)) and
-                            (ProductSubCategoryTable.name.lowerCase() eq cleanName.lowercase())
-                    }.firstOrNull()
+                    ProductSubCategoryDAO
+                        .find {
+                            (ProductSubCategoryTable.categoryId eq productSubCategory.categoryId.entityID(ProductCategoryTable)) and
+                                (ProductSubCategoryTable.name.lowerCase() eq cleanName.lowercase())
+                        }.firstOrNull()
                 },
                 create = {
                     ProductSubCategoryDAO.new {
@@ -54,7 +55,8 @@ class ProductSubCategoryRepositoryImpl : ProductSubCategoryRepository {
         offset: Int,
     ): PaginatedResponse<ProductSubCategoryResponse> =
         query {
-            ProductSubCategoryTable.selectAll()
+            ProductSubCategoryTable
+                .selectAll()
                 .andWhere { ProductSubCategoryTable.categoryId eq categoryId.entityID(ProductCategoryTable) }
                 .toPaginatedResponse(limit, offset) {
                     ProductSubCategoryDAO.wrapRow(it).toProductSubCategoryResponse()
@@ -75,11 +77,12 @@ class ProductSubCategoryRepositoryImpl : ProductSubCategoryRepository {
                 findById = { ProductSubCategoryDAO.findById(it) },
                 rename = { subCategory, newName ->
                     val conflict =
-                        ProductSubCategoryDAO.find {
-                            (ProductSubCategoryTable.categoryId eq subCategory.categoryId) and
-                                (ProductSubCategoryTable.name.lowerCase() eq cleanName.lowercase()) and
-                                (ProductSubCategoryTable.id neq subCategory.id)
-                        }.firstOrNull()
+                        ProductSubCategoryDAO
+                            .find {
+                                (ProductSubCategoryTable.categoryId eq subCategory.categoryId) and
+                                    (ProductSubCategoryTable.name.lowerCase() eq cleanName.lowercase()) and
+                                    (ProductSubCategoryTable.id neq subCategory.id)
+                            }.firstOrNull()
                     if (conflict != null) throw cleanName.throwConflict("Subcategory")
                     subCategory.name = newName
                 },
@@ -105,9 +108,10 @@ class ProductSubCategoryRepositoryImpl : ProductSubCategoryRepository {
                 notFoundLabel = "Subcategory",
                 findById = { ProductSubCategoryDAO.findById(it) },
                 guard = {
-                    if (!ProductDAO.find {
-                            (ProductTable.subCategoryId eq subCategoryId) and ProductTable.deletedAt.isNull()
-                        }.empty()
+                    if (!ProductDAO
+                            .find {
+                                (ProductTable.subCategoryId eq subCategoryId) and ProductTable.deletedAt.isNull()
+                            }.empty()
                     ) {
                         throw ConflictException(
                             "Cannot delete subcategory: products still reference it. Reassign or soft-delete products first.",

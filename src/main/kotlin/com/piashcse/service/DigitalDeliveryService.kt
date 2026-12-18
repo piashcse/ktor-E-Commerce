@@ -60,7 +60,8 @@ class DigitalDeliveryService(
     private val signingSecret: String =
         DotEnvConfig.digitalUrlSecret.ifBlank {
             // Derive a separate key rather than reusing the JWT signing secret.
-            com.piashcse.utils.common.hmacSha256Hex(DotEnvConfig.jwtSecret, "ktor-ecom:digital-download-signing")
+            com.piashcse.utils.common
+                .hmacSha256Hex(DotEnvConfig.jwtSecret, "ktor-ecom:digital-download-signing")
         },
 ) {
     /** Must run inside the payment transaction after the order is fully paid. */
@@ -70,11 +71,12 @@ class DigitalDeliveryService(
             val product = ProductDAO.findById(productId) ?: return@forEach
             if (!product.isDigital) return@forEach
             val exists =
-                DigitalEntitlementDAO.find {
-                    (DigitalEntitlementTable.userId eq order.userId) and
-                        (DigitalEntitlementTable.productId eq product.id) and
-                        (DigitalEntitlementTable.orderId eq order.id)
-                }.any()
+                DigitalEntitlementDAO
+                    .find {
+                        (DigitalEntitlementTable.userId eq order.userId) and
+                            (DigitalEntitlementTable.productId eq product.id) and
+                            (DigitalEntitlementTable.orderId eq order.id)
+                    }.any()
             if (exists) return@forEach
             val token = UUID.randomUUID().toString()
             DigitalEntitlementDAO.new {
@@ -105,11 +107,12 @@ class DigitalDeliveryService(
             SubscriptionDAO.findById(subscriptionId) ?: return
         val user = userId.entityID(UserTable)
         val existing =
-            DigitalEntitlementDAO.find {
-                (DigitalEntitlementTable.userId eq user) and
-                    (DigitalEntitlementTable.productId eq product.id) and
-                    (DigitalEntitlementTable.subscriptionId eq subscription.id)
-            }.firstOrNull()
+            DigitalEntitlementDAO
+                .find {
+                    (DigitalEntitlementTable.userId eq user) and
+                        (DigitalEntitlementTable.productId eq product.id) and
+                        (DigitalEntitlementTable.subscriptionId eq subscription.id)
+                }.firstOrNull()
         if (existing != null) {
             existing.expiresAt = subscription.currentPeriodEnd
             // A renewal starts a fresh download quota.
@@ -135,41 +138,46 @@ class DigitalDeliveryService(
         subscriptionId: String,
         until: java.time.LocalDateTime,
     ) {
-        DigitalEntitlementDAO.find {
-            DigitalEntitlementTable.subscriptionId eq subscriptionId.entityID(SubscriptionTable)
-        }.forEach { entitlement ->
-            if (entitlement.expiresAt?.isBefore(until) ?: true) {
-                entitlement.expiresAt = until
+        DigitalEntitlementDAO
+            .find {
+                DigitalEntitlementTable.subscriptionId eq subscriptionId.entityID(SubscriptionTable)
+            }.forEach { entitlement ->
+                if (entitlement.expiresAt?.isBefore(until) ?: true) {
+                    entitlement.expiresAt = until
+                }
             }
-        }
     }
 
     /** Revokes subscription-based digital access after cancellation/expiry/dunning failure. */
     fun revokeSubscriptionTx(subscriptionId: String) {
-        DigitalEntitlementDAO.find {
-            DigitalEntitlementTable.subscriptionId eq subscriptionId.entityID(SubscriptionTable)
-        }.forEach { it.delete() }
+        DigitalEntitlementDAO
+            .find {
+                DigitalEntitlementTable.subscriptionId eq subscriptionId.entityID(SubscriptionTable)
+            }.forEach { it.delete() }
     }
 
     /** Revokes order-based digital access after cancellation/full refund. */
     fun revokeOrderTx(orderId: String) {
-        DigitalEntitlementDAO.find {
-            DigitalEntitlementTable.orderId eq orderId.entityID(com.piashcse.database.entities.OrderTable)
-        }.forEach { it.delete() }
+        DigitalEntitlementDAO
+            .find {
+                DigitalEntitlementTable.orderId eq orderId.entityID(com.piashcse.database.entities.OrderTable)
+            }.forEach { it.delete() }
     }
 
     suspend fun library(userId: String): List<DigitalLibraryItem> =
         query {
             val entitlements =
-                DigitalEntitlementDAO.find {
-                    DigitalEntitlementTable.userId eq userId.entityID(UserTable)
-                }.toList()
+                DigitalEntitlementDAO
+                    .find {
+                        DigitalEntitlementTable.userId eq userId.entityID(UserTable)
+                    }.toList()
             val productIds = entitlements.map { it.productId }.distinct()
             val products =
                 if (productIds.isEmpty()) {
                     emptyMap()
                 } else {
-                    ProductDAO.find { ProductTable.id inList productIds }
+                    ProductDAO
+                        .find { ProductTable.id inList productIds }
                         .associateBy { it.id.value }
                 }
             val subscriptionIds = entitlements.mapNotNull { it.subscriptionId }.distinct()
@@ -178,19 +186,21 @@ class DigitalDeliveryService(
                     emptySet()
                 } else {
                     val now = currentUtc()
-                    SubscriptionDAO.find {
-                        (SubscriptionTable.id inList subscriptionIds) and
-                            (
+                    SubscriptionDAO
+                        .find {
+                            (SubscriptionTable.id inList subscriptionIds) and
                                 (
-                                    (SubscriptionTable.status eq SubscriptionStatus.ACTIVE) and
-                                        (SubscriptionTable.currentPeriodEnd greater now)
-                                ) or
                                     (
-                                        (SubscriptionTable.status eq SubscriptionStatus.PAST_DUE) and
-                                            (SubscriptionTable.graceUntil greater now)
-                                    )
-                            )
-                    }.map { it.id.value }.toSet()
+                                        (SubscriptionTable.status eq SubscriptionStatus.ACTIVE) and
+                                            (SubscriptionTable.currentPeriodEnd greater now)
+                                    ) or
+                                        (
+                                            (SubscriptionTable.status eq SubscriptionStatus.PAST_DUE) and
+                                                (SubscriptionTable.graceUntil greater now)
+                                        )
+                                )
+                        }.map { it.id.value }
+                        .toSet()
                 }
             entitlements.map {
                 it.toLibraryItem(
@@ -244,7 +254,8 @@ class DigitalDeliveryService(
         }
 
     private fun lockedEntitlement(token: String): DigitalEntitlementDAO =
-        DigitalEntitlementDAO.find { DigitalEntitlementTable.downloadToken eq token }
+        DigitalEntitlementDAO
+            .find { DigitalEntitlementTable.downloadToken eq token }
             .forUpdate()
             .firstOrNull() ?: token.throwNotFound("Download")
 

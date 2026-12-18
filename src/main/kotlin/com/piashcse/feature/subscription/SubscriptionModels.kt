@@ -54,7 +54,9 @@ data class SubscribeRequest(
 )
 
 @Serializable
-data class ActivateSubscriptionRequest(val paymentReference: String)
+data class ActivateSubscriptionRequest(
+    val paymentReference: String,
+)
 
 @Serializable
 data class SubscriptionResponse(
@@ -102,7 +104,9 @@ data class SubscriptionInvoiceResponse(
 )
 
 @Serializable
-data class ChangeSubscriptionPlanRequest(val newPlanId: String)
+data class ChangeSubscriptionPlanRequest(
+    val newPlanId: String,
+)
 
 @Serializable
 data class UpdateSubscriptionPaymentMethodRequest(

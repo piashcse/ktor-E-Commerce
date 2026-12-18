@@ -204,7 +204,8 @@ private suspend fun respondPrivateAttachment(
             .take(150)
             .ifBlank { "attachment" }
     val encodedName =
-        java.net.URLEncoder.encode(safeName, java.nio.charset.StandardCharsets.UTF_8)
+        java.net.URLEncoder
+            .encode(safeName, java.nio.charset.StandardCharsets.UTF_8)
             .replace("+", "%20")
     val contentType =
         normalizeAttachmentContentType(download.contentType)

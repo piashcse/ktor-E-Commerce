@@ -15,9 +15,10 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 
 class ShippingAddressRepositoryImpl : ShippingAddressRepository {
     private fun clearDefaultAddresses(userId: String) {
-        ShippingAddressDAO.find {
-            ShippingAddressTable.userId eq userId.entityID(UserTable) and (ShippingAddressTable.isDefault eq true)
-        }.forEach { it.isDefault = false }
+        ShippingAddressDAO
+            .find {
+                ShippingAddressTable.userId eq userId.entityID(UserTable) and (ShippingAddressTable.isDefault eq true)
+            }.forEach { it.isDefault = false }
     }
 
     private fun ShippingAddressDAO.applyRequest(request: ShippingAddressRequest) {
@@ -40,10 +41,11 @@ class ShippingAddressRepositoryImpl : ShippingAddressRepository {
         query {
             if (request.isDefault) clearDefaultAddresses(userId)
 
-            ShippingAddressDAO.new {
-                this.userId = userId.entityID(UserTable)
-                this.applyRequest(request)
-            }.toShippingAddressResponse()
+            ShippingAddressDAO
+                .new {
+                    this.userId = userId.entityID(UserTable)
+                    this.applyRequest(request)
+                }.toShippingAddressResponse()
         }
 
     override suspend fun getShippingAddresses(
@@ -52,7 +54,9 @@ class ShippingAddressRepositoryImpl : ShippingAddressRepository {
         offset: Int,
     ): PaginatedResponse<ShippingAddressResponse> =
         query {
-            ShippingAddressTable.selectAll().andWhere { ShippingAddressTable.userId eq userId }
+            ShippingAddressTable
+                .selectAll()
+                .andWhere { ShippingAddressTable.userId eq userId }
                 .toPaginatedResponse(limit, offset) { ShippingAddressDAO.wrapRow(it).toShippingAddressResponse() }
         }
 

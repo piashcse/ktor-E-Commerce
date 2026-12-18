@@ -180,7 +180,8 @@ class AnalyticsService(
     ): AttributionResponse {
         val (start, end) = range(startDate, endDate)
         val rows =
-            repository.attributionOrders(start, end)
+            repository
+                .attributionOrders(start, end)
                 .groupBy {
                     Triple(
                         it.source ?: "direct",
@@ -244,7 +245,10 @@ class AnalyticsService(
             purchaseSessions.getOrPut(item.productId) { mutableSetOf() }.add(purchaseSession)
             val refunded = refundsByItem[item.orderItemId] ?: BigDecimal.ZERO
             val netLine =
-                item.total.subtract(item.discountAmount).subtract(refunded).max(BigDecimal.ZERO)
+                item.total
+                    .subtract(item.discountAmount)
+                    .subtract(refunded)
+                    .max(BigDecimal.ZERO)
             revenue[item.productId] =
                 (revenue[item.productId] ?: BigDecimal.ZERO)
                     .add(Money.toUsd(netLine, fxByOrder[item.orderId] ?: BigDecimal.ONE))
@@ -253,26 +257,27 @@ class AnalyticsService(
         val productIds = (views.keys + carts.keys + purchases.keys).toSet()
         val names = repository.productNames(productIds)
         val rows =
-            productIds.map { productId ->
-                val viewCount = (views[productId]?.size ?: 0).toLong()
-                val cartCount = (carts[productId]?.size ?: 0).toLong()
-                val purchaseCount = purchases[productId] ?: 0L
-                val purchaseSessionCount = (purchaseSessions[productId]?.size ?: 0).toLong()
-                ProductFunnelRow(
-                    productId = productId,
-                    name = names[productId] ?: productId,
-                    views = viewCount,
-                    addToCart = cartCount,
-                    purchases = purchaseCount,
-                    conversionRate =
-                        if (viewCount == 0L) {
-                            0.0
-                        } else {
-                            percentage(purchaseSessionCount.coerceAtMost(viewCount), viewCount)
-                        },
-                    revenue = Money.str(revenue[productId] ?: BigDecimal.ZERO),
-                )
-            }.sortedWith(compareByDescending<ProductFunnelRow> { it.purchases }.thenByDescending { it.views })
+            productIds
+                .map { productId ->
+                    val viewCount = (views[productId]?.size ?: 0).toLong()
+                    val cartCount = (carts[productId]?.size ?: 0).toLong()
+                    val purchaseCount = purchases[productId] ?: 0L
+                    val purchaseSessionCount = (purchaseSessions[productId]?.size ?: 0).toLong()
+                    ProductFunnelRow(
+                        productId = productId,
+                        name = names[productId] ?: productId,
+                        views = viewCount,
+                        addToCart = cartCount,
+                        purchases = purchaseCount,
+                        conversionRate =
+                            if (viewCount == 0L) {
+                                0.0
+                            } else {
+                                percentage(purchaseSessionCount.coerceAtMost(viewCount), viewCount)
+                            },
+                        revenue = Money.str(revenue[productId] ?: BigDecimal.ZERO),
+                    )
+                }.sortedWith(compareByDescending<ProductFunnelRow> { it.purchases }.thenByDescending { it.views })
                 .take(limit.coerceIn(1, 100))
         return ProductFunnelResponse(start.toLocalDate().toString(), end.toLocalDate().toString(), rows)
     }

@@ -109,7 +109,10 @@ fun Route.consentRoutes() {
                 call.currentUserId,
                 call.requireUserType(),
             )
-            call.respondOk(com.piashcse.utils.common.MessageResponse("Consent revoked successfully"))
+            call.respondOk(
+                com.piashcse.utils.common
+                    .MessageResponse("Consent revoked successfully"),
+            )
         }.describe { summary = "Revoke a consent record (owner or admin)" }
     }
 }

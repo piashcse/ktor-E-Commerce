@@ -164,12 +164,14 @@ class I18nService {
     /** Resolves an Accept-Language header (with q-values) or a raw locale tag. */
     fun resolve(raw: String?): String {
         if (raw.isNullOrBlank()) return Localization.DEFAULT_LOCALE
-        return raw.split(',')
+        return raw
+            .split(',')
             .mapNotNull { part ->
                 val pieces = part.trim().split(';')
                 val tag = pieces.firstOrNull()?.trim() ?: return@mapNotNull null
                 val quality =
-                    pieces.drop(1)
+                    pieces
+                        .drop(1)
                         .firstOrNull { it.trim().startsWith("q=") }
                         ?.trim()
                         ?.removePrefix("q=")
@@ -177,8 +179,7 @@ class I18nService {
                         ?: 1.0
                 val base = tag.lowercase().substringBefore('-').substringBefore('_')
                 if (base in Localization.CODES) quality to base else null
-            }
-            .maxByOrNull { it.first }
+            }.maxByOrNull { it.first }
             ?.second
             ?: Localization.DEFAULT_LOCALE
     }
@@ -228,7 +229,8 @@ class I18nService {
         value: LocalDateTime,
         locale: String,
     ): String =
-        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
+        DateTimeFormatter
+            .ofLocalizedDateTime(FormatStyle.MEDIUM)
             .withLocale(Locale.forLanguageTag(Localization.normalize(locale)))
             .format(value)
 }

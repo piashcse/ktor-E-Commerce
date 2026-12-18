@@ -80,7 +80,8 @@ internal object DashboardRevenue {
         val productIds = products.map { it.id }
         val revenue = productRevenueByProduct(productIds, shopIds)
         val inventoryMap =
-            InventoryDAO.find { InventoryTable.productId inList productIds }
+            InventoryDAO
+                .find { InventoryTable.productId inList productIds }
                 .groupBy { it.productId.value }
                 .mapValues { (_, rows) -> rows.sumOf { it.stockQuantity } }
         return products.map { product ->
@@ -106,19 +107,21 @@ internal object DashboardRevenue {
         chunks.forEach { chunk ->
             val chunkCondition =
                 condition and (RefundRequestTable.orderId inList chunk.map { it.entityID(OrderTable) })
-            RefundRequestTable.select(
-                RefundRequestTable.orderId,
-                RefundRequestTable.refundAmount,
-                RefundRequestTable.shippingRefund,
-                RefundRequestTable.taxRefund,
-            ).where { chunkCondition }.forEach { row ->
-                val orderId = row[RefundRequestTable.orderId].value
-                val amount =
-                    (row[RefundRequestTable.refundAmount] ?: BigDecimal.ZERO)
-                        .add(row[RefundRequestTable.shippingRefund])
-                        .add(row[RefundRequestTable.taxRefund])
-                totals[orderId] = (totals[orderId] ?: BigDecimal.ZERO).add(amount)
-            }
+            RefundRequestTable
+                .select(
+                    RefundRequestTable.orderId,
+                    RefundRequestTable.refundAmount,
+                    RefundRequestTable.shippingRefund,
+                    RefundRequestTable.taxRefund,
+                ).where { chunkCondition }
+                .forEach { row ->
+                    val orderId = row[RefundRequestTable.orderId].value
+                    val amount =
+                        (row[RefundRequestTable.refundAmount] ?: BigDecimal.ZERO)
+                            .add(row[RefundRequestTable.shippingRefund])
+                            .add(row[RefundRequestTable.taxRefund])
+                    totals[orderId] = (totals[orderId] ?: BigDecimal.ZERO).add(amount)
+                }
         }
         return totals
     }
@@ -142,8 +145,7 @@ internal object DashboardRevenue {
                 OrderItemTable.total,
                 OrderItemTable.discountAmount,
                 OrderTable.fxRate,
-            )
-            .where { condition }
+            ).where { condition }
             .toList()
             .groupBy { it[OrderItemTable.productId].value }
             .mapValues { (productId, rows) ->

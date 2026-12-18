@@ -27,7 +27,9 @@ object RmaTable : BaseIdTable("rma") {
     val resolvedAt = datetime("resolved_at").nullable()
 }
 
-class RmaDAO(id: EntityID<String>) : BaseEntity(id, RmaTable) {
+class RmaDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, RmaTable) {
     companion object : BaseEntityClass<RmaDAO>(RmaTable, RmaDAO::class.java)
 
     var orderId by RmaTable.orderId

@@ -84,14 +84,19 @@ object EventBus {
         val context: EventContext = EventContext(),
     )
 
-    private val _events = MutableSharedFlow<Envelope>(extraBufferCapacity = 256)
-    private val events = _events.asSharedFlow()
+    private val eventBuffer = MutableSharedFlow<Envelope>(extraBufferCapacity = 256)
+    private val events = eventBuffer.asSharedFlow()
     private val subscribers = CopyOnWriteArrayList<Subscriber>()
 
     /** In-process dedup for outbox deliveries keyed by (eventId, subscriber instance). */
-    private data class DeliveryKey(val eventId: String, val subscriber: Subscriber)
+    private data class DeliveryKey(
+        val eventId: String,
+        val subscriber: Subscriber,
+    )
 
-    private val deliveredKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<DeliveryKey>()
+    private val deliveredKeys =
+        java.util.concurrent.ConcurrentHashMap
+            .newKeySet<DeliveryKey>()
 
     @Volatile
     private var job: Job? = null
@@ -101,11 +106,11 @@ object EventBus {
     private val failedCount = AtomicLong(0)
     private val deadLetterCounter = AtomicInteger(0)
 
-    private val _deadLetter = MutableSharedFlow<DeadLetterEvent>(extraBufferCapacity = 64)
-    val deadLetterEvents = _deadLetter.asSharedFlow()
+    private val deadLetterBuffer = MutableSharedFlow<DeadLetterEvent>(extraBufferCapacity = 64)
+    val deadLetterEvents = deadLetterBuffer.asSharedFlow()
 
-    private val _poisonEvents = MutableSharedFlow<PoisonEvent>(extraBufferCapacity = 64)
-    val poisonEvents = _poisonEvents.asSharedFlow()
+    private val poisonEventBuffer = MutableSharedFlow<PoisonEvent>(extraBufferCapacity = 64)
+    val poisonEvents = poisonEventBuffer.asSharedFlow()
     private val poisonCounter = AtomicInteger(0)
 
     fun poisonCount(): Int = poisonCounter.get()
@@ -134,7 +139,7 @@ object EventBus {
             failedCount.incrementAndGet()
             return false
         }
-        val accepted = _events.tryEmit(Envelope(event))
+        val accepted = eventBuffer.tryEmit(Envelope(event))
         if (accepted) {
             publishedCount.incrementAndGet()
         } else {
@@ -157,7 +162,7 @@ object EventBus {
     ): Boolean {
         if (!isReady()) return false
         val ack = CompletableDeferred<Boolean>()
-        if (!_events.tryEmit(Envelope(event, ack, EventContext(eventId, attempt)))) return false
+        if (!eventBuffer.tryEmit(Envelope(event, ack, EventContext(eventId, attempt)))) return false
         publishedCount.incrementAndGet()
         return withTimeoutOrNull(timeoutMs) { ack.await() } ?: false
     }
@@ -169,7 +174,7 @@ object EventBus {
         )
         poisonCounter.incrementAndGet()
         failedCount.incrementAndGet()
-        _poisonEvents.tryEmit(record)
+        poisonEventBuffer.tryEmit(record)
     }
 
     fun publishAdminAction(
@@ -260,7 +265,7 @@ object EventBus {
                                     " after $MAX_RETRIES attempts",
                                 lastError,
                             )
-                            _deadLetter.tryEmit(
+                            deadLetterBuffer.tryEmit(
                                 DeadLetterEvent(
                                     event = envelope.event,
                                     subscriberName = subscriber::class.simpleName ?: "unknown",

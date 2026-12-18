@@ -33,7 +33,9 @@ internal interface RedisCacheCommands : AutoCloseable {
     override fun close()
 }
 
-private class LettuceRedisCacheCommands(redisUrl: String) : RedisCacheCommands {
+private class LettuceRedisCacheCommands(
+    redisUrl: String,
+) : RedisCacheCommands {
     private val client =
         RedisClient.create(
             RedisURI.create(redisUrl).apply { timeout = Duration.ofSeconds(2) },
@@ -155,7 +157,8 @@ class RedisCache internal constructor(
                 val regex = pattern.toRegex()
                 val glob = pattern.replace(".*", "*")
                 val matching =
-                    commands.scanKeys(keyPrefix + glob)
+                    commands
+                        .scanKeys(keyPrefix + glob)
                         .filter { it.removePrefix(keyPrefix).matches(regex) }
                 if (matching.isNotEmpty()) commands.del(*matching.toTypedArray())
             }

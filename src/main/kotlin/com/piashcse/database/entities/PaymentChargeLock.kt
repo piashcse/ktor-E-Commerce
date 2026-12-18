@@ -17,7 +17,9 @@ object PaymentChargeLockTable : BaseIdTable("payment_charge_lock") {
     val lockedUntil = datetime("locked_until")
 }
 
-class PaymentChargeLockDAO(id: EntityID<String>) : BaseEntity(id, PaymentChargeLockTable) {
+class PaymentChargeLockDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, PaymentChargeLockTable) {
     companion object : BaseEntityClass<PaymentChargeLockDAO>(PaymentChargeLockTable, PaymentChargeLockDAO::class.java)
 
     var orderId by PaymentChargeLockTable.orderId

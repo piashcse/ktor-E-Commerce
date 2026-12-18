@@ -122,7 +122,9 @@ data class ProductOptionValueRequest(
 }
 
 @Serializable
-data class SetVariantOptionsRequest(val valueIds: List<String> = emptyList())
+data class SetVariantOptionsRequest(
+    val valueIds: List<String> = emptyList(),
+)
 
 /** Seller-facing variant/option management with public reads. */
 class ProductVariantService(
@@ -134,11 +136,11 @@ class ProductVariantService(
         query {
             requireProduct(productId)
             val variants =
-                ProductVariantDAO.find {
-                    (ProductVariantTable.productId eq productId.entityID(ProductTable)) and
-                        (ProductVariantTable.status eq ProductStatus.ACTIVE)
-                }
-                    .orderBy(ProductVariantTable.sortOrder to SortOrder.ASC)
+                ProductVariantDAO
+                    .find {
+                        (ProductVariantTable.productId eq productId.entityID(ProductTable)) and
+                            (ProductVariantTable.status eq ProductStatus.ACTIVE)
+                    }.orderBy(ProductVariantTable.sortOrder to SortOrder.ASC)
                     .toList()
             val stockByVariant = stockByVariantIds(variants.map { it.id.value })
             variantResponses(variants, stockByVariant)
@@ -148,7 +150,8 @@ class ProductVariantService(
         query {
             requireProduct(productId)
             optionResponses(
-                ProductOptionDAO.find { ProductOptionTable.productId eq productId.entityID(ProductTable) }
+                ProductOptionDAO
+                    .find { ProductOptionTable.productId eq productId.entityID(ProductTable) }
                     .orderBy(ProductOptionTable.sortOrder to SortOrder.ASC)
                     .toList(),
             )
@@ -173,20 +176,21 @@ class ProductVariantService(
             // Give the variant an explicit bucket in every active warehouse so
             // checkout reports "insufficient stock" instead of "inventory not found".
             product.shopId?.let { shopId ->
-                WarehouseDAO.find {
-                    (WarehouseTable.shopId eq shopId) and (WarehouseTable.isActive eq true)
-                }.forEach { warehouse ->
-                    InventoryDAO.new {
-                        this.productId = product.id
-                        this.variantId = variant.id
-                        this.shopId = shopId
-                        this.warehouseId = warehouse.id
-                        stockQuantity = 0
-                        minimumStockLevel = 10
-                        maximumStockLevel = 1000
-                        status = InventoryStatus.OUT_OF_STOCK
+                WarehouseDAO
+                    .find {
+                        (WarehouseTable.shopId eq shopId) and (WarehouseTable.isActive eq true)
+                    }.forEach { warehouse ->
+                        InventoryDAO.new {
+                            this.productId = product.id
+                            this.variantId = variant.id
+                            this.shopId = shopId
+                            this.warehouseId = warehouse.id
+                            stockQuantity = 0
+                            minimumStockLevel = 10
+                            maximumStockLevel = 1000
+                            status = InventoryStatus.OUT_OF_STOCK
+                        }
                     }
-                }
             }
             variant.toResponseWithStock()
         }.also { invalidateCatalog() }
@@ -240,7 +244,8 @@ class ProductVariantService(
             ProductVariantOptionTable.deleteWhere { ProductVariantOptionTable.variantId eq variant.id }
             variant.delete()
             if (wasDefault) {
-                ProductVariantDAO.find { ProductVariantTable.productId eq product.id }
+                ProductVariantDAO
+                    .find { ProductVariantTable.productId eq product.id }
                     .orderBy(ProductVariantTable.sortOrder to SortOrder.ASC)
                     .firstOrNull()
                     ?.let { it.isDefault = true }
@@ -289,13 +294,14 @@ class ProductVariantService(
     ): ProductOptionResponse =
         query {
             val product = requireOwnedProduct(actorUserId, productId)
-            ProductOptionDAO.new {
-                this.productId = product.id
-                name = request.name
-                sortOrder = request.sortOrder
-            }.let {
-                ProductOptionResponse(it.id.value, it.productId.value, it.name, it.sortOrder)
-            }
+            ProductOptionDAO
+                .new {
+                    this.productId = product.id
+                    name = request.name
+                    sortOrder = request.sortOrder
+                }.let {
+                    ProductOptionResponse(it.id.value, it.productId.value, it.name, it.sortOrder)
+                }
         }.also { invalidateCatalog() }
 
     suspend fun deleteOption(
@@ -319,13 +325,14 @@ class ProductVariantService(
         query {
             val product = requireOwnedProduct(actorUserId, productId)
             val option = requireOwnedOption(product.id.value, optionId)
-            ProductOptionValueDAO.new {
-                this.optionId = option.id
-                value = request.value
-                sortOrder = request.sortOrder
-            }.let {
-                ProductOptionValueResponse(it.id.value, it.optionId.value, it.value, it.sortOrder)
-            }
+            ProductOptionValueDAO
+                .new {
+                    this.optionId = option.id
+                    value = request.value
+                    sortOrder = request.sortOrder
+                }.let {
+                    ProductOptionValueResponse(it.id.value, it.optionId.value, it.value, it.sortOrder)
+                }
         }.also { invalidateCatalog() }
 
     suspend fun deleteOptionValue(
@@ -412,9 +419,10 @@ class ProductVariantService(
     }
 
     private fun clearDefault(productId: String) {
-        ProductVariantDAO.find {
-            (ProductVariantTable.productId eq productId.entityID(ProductTable)) and (ProductVariantTable.isDefault eq true)
-        }.forEach { it.isDefault = false }
+        ProductVariantDAO
+            .find {
+                (ProductVariantTable.productId eq productId.entityID(ProductTable)) and (ProductVariantTable.isDefault eq true)
+            }.forEach { it.isDefault = false }
     }
 
     private fun discountPercentage(
@@ -422,7 +430,8 @@ class ProductVariantService(
         discountPrice: BigDecimal?,
     ): BigDecimal? =
         discountPrice?.let {
-            price.subtract(it)
+            price
+                .subtract(it)
                 .divide(price, 4, RoundingMode.HALF_UP)
                 .multiply(BigDecimal(100))
                 .setScale(2, RoundingMode.HALF_UP)

@@ -16,7 +16,9 @@ object ProductTranslationTable : BaseIdTable("product_translation") {
     }
 }
 
-class ProductTranslationDAO(id: EntityID<String>) : BaseEntity(id, ProductTranslationTable) {
+class ProductTranslationDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ProductTranslationTable) {
     companion object : BaseEntityClass<ProductTranslationDAO>(ProductTranslationTable, ProductTranslationDAO::class.java)
 
     var productId by ProductTranslationTable.productId

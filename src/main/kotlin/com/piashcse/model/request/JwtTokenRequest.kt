@@ -38,24 +38,22 @@ data class JwtTokenRequest(
     /**
      * Check if current user has specific role
      */
-    fun hasRole(role: UserType): Boolean {
-        return try {
+    fun hasRole(role: UserType): Boolean =
+        try {
             UserType.valueOf(this.userType.uppercase()) == role
         } catch (e: IllegalArgumentException) {
             false
         }
-    }
 
     /**
      * Get current user type
      */
-    fun getUserType(): UserType? {
-        return try {
+    fun getUserType(): UserType? =
+        try {
             UserType.valueOf(this.userType.uppercase())
         } catch (e: IllegalArgumentException) {
             null
         }
-    }
 
     /**
      * Check if user is super admin

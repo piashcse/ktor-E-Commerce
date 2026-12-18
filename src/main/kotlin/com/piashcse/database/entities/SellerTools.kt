@@ -26,7 +26,9 @@ object SellerReviewTable : BaseIdTable("seller_review") {
     }
 }
 
-class SellerReviewDAO(id: EntityID<String>) : BaseEntity(id, SellerReviewTable) {
+class SellerReviewDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, SellerReviewTable) {
     companion object : BaseEntityClass<SellerReviewDAO>(SellerReviewTable, SellerReviewDAO::class.java)
 
     var sellerId by SellerReviewTable.sellerId
@@ -54,7 +56,9 @@ object SellerDisputeTable : BaseIdTable("seller_dispute") {
     val resolvedAt = datetime("resolved_at").nullable()
 }
 
-class SellerDisputeDAO(id: EntityID<String>) : BaseEntity(id, SellerDisputeTable) {
+class SellerDisputeDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, SellerDisputeTable) {
     companion object : BaseEntityClass<SellerDisputeDAO>(SellerDisputeTable, SellerDisputeDAO::class.java)
 
     var orderId by SellerDisputeTable.orderId
@@ -79,7 +83,9 @@ object DisputeMessageTable : BaseIdTable("dispute_message") {
     val isInternal = bool("is_internal").default(false)
 }
 
-class DisputeMessageDAO(id: EntityID<String>) : BaseEntity(id, DisputeMessageTable) {
+class DisputeMessageDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, DisputeMessageTable) {
     companion object : BaseEntityClass<DisputeMessageDAO>(DisputeMessageTable, DisputeMessageDAO::class.java)
 
     var disputeId by DisputeMessageTable.disputeId
@@ -95,7 +101,9 @@ object DisputeMessageAttachmentTable : BaseIdTable("dispute_message_attachment")
     val sortOrder = integer("sort_order").default(0)
 }
 
-class DisputeMessageAttachmentDAO(id: EntityID<String>) : BaseEntity(id, DisputeMessageAttachmentTable) {
+class DisputeMessageAttachmentDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, DisputeMessageAttachmentTable) {
     companion object :
         BaseEntityClass<DisputeMessageAttachmentDAO>(DisputeMessageAttachmentTable, DisputeMessageAttachmentDAO::class.java)
 
@@ -115,7 +123,9 @@ object CommissionRuleTable : BaseIdTable("commission_rule") {
     val isActive = bool("is_active").default(true)
 }
 
-class CommissionRuleDAO(id: EntityID<String>) : BaseEntity(id, CommissionRuleTable) {
+class CommissionRuleDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, CommissionRuleTable) {
     companion object : BaseEntityClass<CommissionRuleDAO>(CommissionRuleTable, CommissionRuleDAO::class.java)
 
     var name by CommissionRuleTable.name
@@ -133,7 +143,9 @@ object CommissionRuleVersionTable : BaseIdTable("commission_rule_version") {
     val version = integer("version").default(1)
 }
 
-class CommissionRuleVersionDAO(id: EntityID<String>) : BaseEntity(id, CommissionRuleVersionTable) {
+class CommissionRuleVersionDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, CommissionRuleVersionTable) {
     companion object :
         BaseEntityClass<CommissionRuleVersionDAO>(CommissionRuleVersionTable, CommissionRuleVersionDAO::class.java)
 

@@ -94,4 +94,6 @@ data class RiskAssessment(
 }
 
 @Serializable
-data class ChargebackEvidenceRequest(val evidenceUrl: String)
+data class ChargebackEvidenceRequest(
+    val evidenceUrl: String,
+)

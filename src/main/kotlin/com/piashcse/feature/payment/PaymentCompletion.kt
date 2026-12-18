@@ -20,11 +20,12 @@ internal object PaymentCompletion {
         orderId: EntityID<String>,
         currency: String,
     ): BigDecimal =
-        PaymentDAO.find {
-            (PaymentTable.orderId eq orderId) and
-                (PaymentTable.status eq PaymentStatus.COMPLETED) and
-                (PaymentTable.currency eq currency)
-        }.fold(BigDecimal.ZERO) { acc, payment -> acc.add(payment.amount) }
+        PaymentDAO
+            .find {
+                (PaymentTable.orderId eq orderId) and
+                    (PaymentTable.status eq PaymentStatus.COMPLETED) and
+                    (PaymentTable.currency eq currency)
+            }.fold(BigDecimal.ZERO) { acc, payment -> acc.add(payment.amount) }
 
     /**
      * Marks the order PAID once completed payments cover its total. Must run inside

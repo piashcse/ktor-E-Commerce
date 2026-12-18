@@ -44,10 +44,11 @@ class CartRepositoryImpl : CartRepository {
         productId: String,
         variantId: String?,
     ): CartItemDAO? =
-        CartItemDAO.find {
-            (CartItemTable.userId eq userId) and
-                (CartItemTable.productId eq productId) and variantOp(variantId)
-        }.singleOrNull()
+        CartItemDAO
+            .find {
+                (CartItemTable.userId eq userId) and
+                    (CartItemTable.productId eq productId) and variantOp(variantId)
+            }.singleOrNull()
 
     override suspend fun createCart(
         userId: String,
@@ -75,12 +76,13 @@ class CartRepositoryImpl : CartRepository {
                         return@query existing.toCartResponse(product.toProductResponse(), variant?.toResponse())
                     }
 
-                    CartItemDAO.new {
-                        this.userId = userId.entityID(UserTable)
-                        this.productId = productId.entityID(ProductTable)
-                        this.variantId = variant?.id
-                        this.quantity = quantity
-                    }.toCartResponse(product.toProductResponse(), variant?.toResponse())
+                    CartItemDAO
+                        .new {
+                            this.userId = userId.entityID(UserTable)
+                            this.productId = productId.entityID(ProductTable)
+                            this.variantId = variant?.id
+                            this.quantity = quantity
+                        }.toCartResponse(product.toProductResponse(), variant?.toResponse())
                 }
             } catch (e: Exception) {
                 // Unique constraint race: concurrent add inserted the winner row and
@@ -109,7 +111,8 @@ class CartRepositoryImpl : CartRepository {
         query {
             // Soft-deleted products are excluded from listing/pagination counts.
             val base =
-                CartItemTable.innerJoin(ProductTable)
+                CartItemTable
+                    .innerJoin(ProductTable)
                     .selectAll()
                     .andWhere {
                         (CartItemTable.userId eq userId) and ProductTable.deletedAt.isNull()
@@ -132,9 +135,10 @@ class CartRepositoryImpl : CartRepository {
                 val variants =
                     if (variantIds.isNotEmpty()) {
                         variantResponses(
-                            ProductVariantDAO.find {
-                                ProductVariantTable.id inList variantIds.map { it.entityID(ProductVariantTable) }
-                            }.toList(),
+                            ProductVariantDAO
+                                .find {
+                                    ProductVariantTable.id inList variantIds.map { it.entityID(ProductVariantTable) }
+                                }.toList(),
                         ).associateBy { it.id }
                     } else {
                         emptyMap()

@@ -98,11 +98,12 @@ fun Route.adminKycRoutes() {
             "kyc.csv",
             listOf("seller_id", "email", "business_name", "kyc_status", "submitted_at", "verified_at", "rejection_reason"),
             fetch = { limit, offset ->
-                service.list(
-                    call.request.queryParameters["status"]?.parseEnum<KycStatus>("kyc status"),
-                    limit,
-                    offset,
-                ).data
+                service
+                    .list(
+                        call.request.queryParameters["status"]?.parseEnum<KycStatus>("kyc status"),
+                        limit,
+                        offset,
+                    ).data
             },
             row = {
                 listOf(
@@ -153,7 +154,8 @@ fun Route.adminKycRoutes() {
             val reason =
                 body.reason?.takeIf {
                     it.isNotBlank()
-                } ?: throw com.piashcse.utils.validator.ValidationException("Rejection reason is required")
+                } ?: throw com.piashcse.utils.validator
+                    .ValidationException("Rejection reason is required")
             call.respondOk(service.bulkReject(body.ids, reason, call.currentUserId))
         }.describe {
             summary = "Admin: bulk reject KYC"

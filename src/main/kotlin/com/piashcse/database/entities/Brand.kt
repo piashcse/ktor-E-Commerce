@@ -10,7 +10,9 @@ object BrandTable : BaseIdTable("brand") {
     val logo = text("logo").nullable()
 }
 
-class BrandDAO(id: EntityID<String>) : BaseEntity(id, BrandTable) {
+class BrandDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, BrandTable) {
     companion object : BaseEntityClass<BrandDAO>(BrandTable, BrandDAO::class.java)
 
     var name by BrandTable.name

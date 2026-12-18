@@ -68,7 +68,8 @@ internal class ShipmentLabelService(
     }
 
     private fun findShipmentForUpdate(shipmentId: String): ShipmentDAO? =
-        ShipmentDAO.find { ShipmentTable.id eq shipmentId.entityID(ShipmentTable) }
+        ShipmentDAO
+            .find { ShipmentTable.id eq shipmentId.entityID(ShipmentTable) }
             .forUpdate()
             .firstOrNull()
 
@@ -103,9 +104,11 @@ internal class ShipmentLabelService(
             val order = OrderDAO.findById(orderId) ?: orderId.throwNotFound("Order")
             requireShippingActor(order, userId)
             val shipment =
-                ShipmentDAO.find {
-                    (ShipmentTable.orderId eq order.id) and (ShipmentTable.idempotencyKey eq key)
-                }.forUpdate().firstOrNull() ?: return@query null
+                ShipmentDAO
+                    .find {
+                        (ShipmentTable.orderId eq order.id) and (ShipmentTable.idempotencyKey eq key)
+                    }.forUpdate()
+                    .firstOrNull() ?: return@query null
             when (shipment.status) {
                 ShipmentStatus.FAILED -> {
                     // A definitive carrier failure never created a label, so the
@@ -287,7 +290,8 @@ internal class ShipmentLabelService(
                 throw ConflictException("Shipment cannot be finalized from status ${shipment.status}")
             }
             val order =
-                OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
+                OrderDAO
+                    .find { OrderTable.id eq orderId.entityID(OrderTable) }
                     .forUpdate()
                     .firstOrNull() ?: orderId.throwNotFound("Order")
             val now = currentUtc()
@@ -329,23 +333,26 @@ internal class ShipmentLabelService(
                 query {
                     val order = OrderDAO.findById(orderId) ?: orderId.throwNotFound("Order")
                     requireShippingActor(order, userId)
-                    ShipmentDAO.find {
-                        (ShipmentTable.orderId eq order.id) and (ShipmentTable.idempotencyKey eq idempotencyKey)
-                    }.forUpdate().firstOrNull()?.let { shipment ->
-                        when (shipment.status) {
-                            ShipmentStatus.FAILED -> {
-                                shipment.delete()
-                                null
+                    ShipmentDAO
+                        .find {
+                            (ShipmentTable.orderId eq order.id) and (ShipmentTable.idempotencyKey eq idempotencyKey)
+                        }.forUpdate()
+                        .firstOrNull()
+                        ?.let { shipment ->
+                            when (shipment.status) {
+                                ShipmentStatus.FAILED -> {
+                                    shipment.delete()
+                                    null
+                                }
+                                ShipmentStatus.CANCELED -> throw ConflictException(
+                                    "Shipment with this idempotencyKey was canceled",
+                                )
+                                ShipmentStatus.PENDING -> throw ConflictException(
+                                    "Shipment with this idempotencyKey is already being created",
+                                )
+                                else -> shipment.toShipmentResponse()
                             }
-                            ShipmentStatus.CANCELED -> throw ConflictException(
-                                "Shipment with this idempotencyKey was canceled",
-                            )
-                            ShipmentStatus.PENDING -> throw ConflictException(
-                                "Shipment with this idempotencyKey is already being created",
-                            )
-                            else -> shipment.toShipmentResponse()
                         }
-                    }
                 }
             if (replay != null) return replay
         }
@@ -355,15 +362,25 @@ internal class ShipmentLabelService(
                 val allocation =
                     ShipmentAllocation.planTx(orderId, userId, request.items, allowOfflineShipment = true)
                 val order =
-                    OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
+                    OrderDAO
+                        .find { OrderTable.id eq orderId.entityID(OrderTable) }
                         .forUpdate()
                         .firstOrNull() ?: orderId.throwNotFound("Order")
                 val now = currentUtc()
                 val shipment =
                     ShipmentDAO.new {
                         this.orderId = order.id
-                        carrier = request.carrier.trim().uppercase().ifBlank { "MANUAL" }.take(50)
-                        service = request.service?.trim()?.takeIf { it.isNotEmpty() }?.take(100)
+                        carrier =
+                            request.carrier
+                                .trim()
+                                .uppercase()
+                                .ifBlank { "MANUAL" }
+                                .take(50)
+                        service =
+                            request.service
+                                ?.trim()
+                                ?.takeIf { it.isNotEmpty() }
+                                ?.take(100)
                         this.trackingNumber = trackingNumber
                         this.idempotencyKey = idempotencyKey
                         status = ShipmentStatus.IN_TRANSIT
@@ -392,9 +409,11 @@ internal class ShipmentLabelService(
                 query {
                     val order = OrderDAO.findById(orderId) ?: orderId.throwNotFound("Order")
                     requireShippingActor(order, userId)
-                    ShipmentDAO.find {
-                        (ShipmentTable.orderId eq order.id) and (ShipmentTable.idempotencyKey eq idempotencyKey)
-                    }.firstOrNull()?.toShipmentResponse()
+                    ShipmentDAO
+                        .find {
+                            (ShipmentTable.orderId eq order.id) and (ShipmentTable.idempotencyKey eq idempotencyKey)
+                        }.firstOrNull()
+                        ?.toShipmentResponse()
                 }?.let { return it }
                 throw ConflictException("Shipment with this idempotencyKey is already being created")
             }

@@ -28,7 +28,9 @@ object LoginAttemptTable : BaseIdTable("login_attempt") {
     }
 }
 
-class LoginAttemptDAO(id: EntityID<String>) : BaseEntity(id, LoginAttemptTable) {
+class LoginAttemptDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, LoginAttemptTable) {
     companion object : BaseEntityClass<LoginAttemptDAO>(LoginAttemptTable, LoginAttemptDAO::class.java)
 
     var email by LoginAttemptTable.email

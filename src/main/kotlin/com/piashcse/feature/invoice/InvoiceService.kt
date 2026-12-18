@@ -48,10 +48,11 @@ class InvoiceService {
     ): String =
         query {
             val order =
-                OrderDAO.find {
-                    (OrderTable.orderNumber eq orderNumber) and
-                        (OrderTable.contactEmail.lowerCase() eq email.trim().lowercase())
-                }.firstOrNull() ?: orderNumber.throwNotFound("Order")
+                OrderDAO
+                    .find {
+                        (OrderTable.orderNumber eq orderNumber) and
+                            (OrderTable.contactEmail.lowerCase() eq email.trim().lowercase())
+                    }.firstOrNull() ?: orderNumber.throwNotFound("Order")
             renderInvoice(order)
         }
 
@@ -189,14 +190,16 @@ class InvoiceService {
     private fun renderCreditNote(order: OrderDAO): String {
         val invoiceNumber = invoiceNumberForTx(order)
         val refunds =
-            RefundRequestDAO.find {
-                (RefundRequestTable.orderId eq order.id) and
-                    (RefundRequestTable.status eq RefundStatus.REFUNDED)
-            }.toList()
+            RefundRequestDAO
+                .find {
+                    (RefundRequestTable.orderId eq order.id) and
+                        (RefundRequestTable.status eq RefundStatus.REFUNDED)
+                }.toList()
         val creditNumber = "CN-${invoiceNumber.removePrefix("INV-")}-${refunds.size.coerceAtLeast(1)}"
         val totalRefunded =
             refunds.fold(BigDecimal.ZERO) { acc, refund ->
-                acc.add(refund.refundAmount ?: BigDecimal.ZERO)
+                acc
+                    .add(refund.refundAmount ?: BigDecimal.ZERO)
                     .add(refund.shippingRefund)
                     .add(refund.taxRefund)
             }
@@ -252,7 +255,8 @@ class InvoiceService {
     }
 
     private fun taxBreakdown(items: List<OrderItemDAO>): List<Pair<String, BigDecimal>> =
-        items.filter { it.taxAmount > BigDecimal.ZERO }
+        items
+            .filter { it.taxAmount > BigDecimal.ZERO }
             .groupBy { it.taxRate.stripTrailingZeros().toPlainString() }
             .mapValues { (_, rows) -> rows.fold(BigDecimal.ZERO) { acc, item -> acc.add(item.taxAmount) } }
             .toList()
@@ -374,7 +378,8 @@ class InvoiceService {
     }
 
     private fun pdfEscape(value: String): String =
-        value.map { ch -> if (ch.code in 32..126) ch else '?' }
+        value
+            .map { ch -> if (ch.code in 32..126) ch else '?' }
             .joinToString("")
             .replace("\\", "\\\\")
             .replace("(", "\\(")

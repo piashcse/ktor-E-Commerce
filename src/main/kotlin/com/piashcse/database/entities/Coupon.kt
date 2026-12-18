@@ -25,7 +25,9 @@ object CouponTable : BaseIdTable("coupon") {
     val isActive = bool("is_active").default(true)
 }
 
-class CouponDAO(id: EntityID<String>) : BaseEntity(id, CouponTable) {
+class CouponDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, CouponTable) {
     companion object : BaseEntityClass<CouponDAO>(CouponTable, CouponDAO::class.java)
 
     var code by CouponTable.code
@@ -57,7 +59,9 @@ object CouponUsageTable : BaseIdTable("coupon_usage") {
     }
 }
 
-class CouponUsageDAO(id: EntityID<String>) : BaseEntity(id, CouponUsageTable) {
+class CouponUsageDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, CouponUsageTable) {
     companion object : BaseEntityClass<CouponUsageDAO>(CouponUsageTable, CouponUsageDAO::class.java)
 
     var couponId by CouponUsageTable.couponId

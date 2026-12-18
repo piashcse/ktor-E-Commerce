@@ -111,7 +111,8 @@ class ShipmentIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -157,7 +158,8 @@ class ShipmentIntegrationTest {
                 kycStatus = KycStatus.NOT_SUBMITTED
             }
             val category =
-                ProductCategoryDAO.find { com.piashcse.database.entities.ProductCategoryTable.name eq "Electronics" }
+                ProductCategoryDAO
+                    .find { com.piashcse.database.entities.ProductCategoryTable.name eq "Electronics" }
                     .firstOrNull()
                     ?: ProductCategoryDAO.new { name = "Electronics" }
             val product =
@@ -182,25 +184,27 @@ class ShipmentIntegrationTest {
                 }
             orderId = order.id.value
             itemA =
-                OrderItemDAO.new {
-                    this.orderId = order.id
-                    productId = product.id
-                    shopId = shop.id
-                    quantity = 2
-                    price = BigDecimal("10.00")
-                    total = BigDecimal("20.00")
-                    productName = product.name
-                }.id.value
+                OrderItemDAO
+                    .new {
+                        this.orderId = order.id
+                        productId = product.id
+                        shopId = shop.id
+                        quantity = 2
+                        price = BigDecimal("10.00")
+                        total = BigDecimal("20.00")
+                        productName = product.name
+                    }.id.value
             itemB =
-                OrderItemDAO.new {
-                    this.orderId = order.id
-                    productId = product.id
-                    shopId = shop.id
-                    quantity = 1
-                    price = BigDecimal("10.00")
-                    total = BigDecimal("10.00")
-                    productName = product.name
-                }.id.value
+                OrderItemDAO
+                    .new {
+                        this.orderId = order.id
+                        productId = product.id
+                        shopId = shop.id
+                        quantity = 1
+                        price = BigDecimal("10.00")
+                        total = BigDecimal("10.00")
+                        productName = product.name
+                    }.id.value
         }
 
         val service = ShipmentService(FakeCarrier())
@@ -316,7 +320,8 @@ class ShipmentIntegrationTest {
     @Test
     fun `early webhook retries until manual shipment exists and manual shipments cancel`() {
         PostgresTestSupport.withDatabase { jdbcUrl, user, password ->
-            Flyway.configure()
+            Flyway
+                .configure()
                 .dataSource(jdbcUrl, user, password)
                 .locations("classpath:db/migration")
                 .load()
@@ -359,7 +364,8 @@ class ShipmentIntegrationTest {
                     kycStatus = KycStatus.NOT_SUBMITTED
                 }
                 val category =
-                    ProductCategoryDAO.find { com.piashcse.database.entities.ProductCategoryTable.name eq "Electronics" }
+                    ProductCategoryDAO
+                        .find { com.piashcse.database.entities.ProductCategoryTable.name eq "Electronics" }
                         .firstOrNull() ?: ProductCategoryDAO.new { name = "Electronics" }
                 val product =
                     ProductDAO.new {
@@ -383,15 +389,16 @@ class ShipmentIntegrationTest {
                     }
                 orderId = order.id.value
                 itemId =
-                    OrderItemDAO.new {
-                        this.orderId = order.id
-                        productId = product.id
-                        shopId = shop.id
-                        quantity = 2
-                        price = BigDecimal("10.00")
-                        total = BigDecimal("20.00")
-                        productName = product.name
-                    }.id.value
+                    OrderItemDAO
+                        .new {
+                            this.orderId = order.id
+                            productId = product.id
+                            shopId = shop.id
+                            quantity = 2
+                            price = BigDecimal("10.00")
+                            total = BigDecimal("20.00")
+                            productName = product.name
+                        }.id.value
             }
             val service = ShipmentService(FakeCarrier())
             val deliveredPayload =
@@ -403,9 +410,10 @@ class ShipmentIntegrationTest {
             assertFalse(early.accepted)
             transaction {
                 val record =
-                    CarrierWebhookEventDAO.find {
-                        CarrierWebhookEventTable.eventId eq ShippoCarrierGateway.sha256(deliveredPayload)
-                    }.single()
+                    CarrierWebhookEventDAO
+                        .find {
+                            CarrierWebhookEventTable.eventId eq ShippoCarrierGateway.sha256(deliveredPayload)
+                        }.single()
                 assertEquals(WebhookEventStatus.RECEIVED, record.status)
                 assertEquals(null, record.processedAt)
             }
@@ -452,10 +460,12 @@ class ShipmentIntegrationTest {
                 assertEquals(OrderStatus.DELIVERED, OrderDAO.findById(orderId)!!.status)
                 assertEquals(
                     ShipmentStatus.DELIVERED,
-                    ShipmentDAO.find {
-                        (ShipmentTable.orderId eq orderId.entityID(com.piashcse.database.entities.OrderTable)) and
-                            (ShipmentTable.trackingNumber eq "TRACK-EARLY-$suffix")
-                    }.single().status,
+                    ShipmentDAO
+                        .find {
+                            (ShipmentTable.orderId eq orderId.entityID(com.piashcse.database.entities.OrderTable)) and
+                                (ShipmentTable.trackingNumber eq "TRACK-EARLY-$suffix")
+                        }.single()
+                        .status,
                 )
             }
         }

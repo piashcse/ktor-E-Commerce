@@ -12,7 +12,9 @@ object ProductImageTable : BaseIdTable("product_image") {
     val sortOrder = integer("sort_order").default(0)
 }
 
-class ProductImageDAO(id: EntityID<String>) : BaseEntity(id, ProductImageTable) {
+class ProductImageDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ProductImageTable) {
     companion object : BaseEntityClass<ProductImageDAO>(ProductImageTable, ProductImageDAO::class.java) {
         fun imagesForProducts(productIds: List<EntityID<String>>): Map<String, List<String>> =
             find { ProductImageTable.productId inList productIds }

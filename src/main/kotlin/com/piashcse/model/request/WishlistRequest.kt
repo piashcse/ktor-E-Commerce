@@ -6,7 +6,9 @@ import org.valiktor.functions.isNotNull
 import org.valiktor.validate
 
 @Serializable
-data class WishlistRequest(val productId: String) {
+data class WishlistRequest(
+    val productId: String,
+) {
     init {
         validate(this) {
             validate(WishlistRequest::productId).isNotNull().isNotEmpty()

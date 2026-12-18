@@ -24,14 +24,16 @@ class MigrationUpgradeIntegrationTest {
                 }
             }
             try {
-                Flyway.configure()
+                Flyway
+                    .configure()
                     .dataSource(targetUrl, user, password)
                     .locations("classpath:db/migration")
                     .target("1")
                     .load()
                     .migrate()
                 val baselineApplied =
-                    Flyway.configure()
+                    Flyway
+                        .configure()
                         .dataSource(targetUrl, user, password)
                         .locations("classpath:db/migration")
                         .load()
@@ -41,7 +43,8 @@ class MigrationUpgradeIntegrationTest {
                 assertTrue(baselineApplied >= 1, "expected V1 baseline to be applied")
 
                 val latest =
-                    Flyway.configure()
+                    Flyway
+                        .configure()
                         .dataSource(targetUrl, user, password)
                         .locations("classpath:db/migration")
                         .baselineOnMigrate(true)
@@ -53,16 +56,17 @@ class MigrationUpgradeIntegrationTest {
 
                 DriverManager.getConnection(targetUrl, user, password).use { connection ->
                     connection.createStatement().use { statement ->
-                        statement.executeQuery(
-                            "SELECT indexdef FROM pg_indexes " +
-                                "WHERE tablename = 'login_attempt' AND indexname = 'login_attempt_email_type_ip_idx'",
-                        ).use { rows ->
-                            assertTrue(rows.next(), "expected V73 login_attempt index to exist")
-                            assertTrue(
-                                rows.getString(1).contains("COALESCE", ignoreCase = true),
-                                "expected V73 login_attempt index to coalesce nullable IP addresses",
-                            )
-                        }
+                        statement
+                            .executeQuery(
+                                "SELECT indexdef FROM pg_indexes " +
+                                    "WHERE tablename = 'login_attempt' AND indexname = 'login_attempt_email_type_ip_idx'",
+                            ).use { rows ->
+                                assertTrue(rows.next(), "expected V73 login_attempt index to exist")
+                                assertTrue(
+                                    rows.getString(1).contains("COALESCE", ignoreCase = true),
+                                    "expected V73 login_attempt index to coalesce nullable IP addresses",
+                                )
+                            }
                     }
                 }
             } finally {

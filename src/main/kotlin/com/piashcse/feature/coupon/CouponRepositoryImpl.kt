@@ -78,7 +78,8 @@ class CouponRepositoryImpl : CouponRepository {
             active?.let { enabled ->
                 query.andWhere { CouponTable.isActive eq enabled }
             }
-            query.orderBy(CouponTable.createdAt to SortOrder.DESC)
+            query
+                .orderBy(CouponTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) {
                     CouponDAO.wrapRow(it).toResponse()
                 }
@@ -87,12 +88,14 @@ class CouponRepositoryImpl : CouponRepository {
     override suspend fun getCouponByCode(code: String): CouponResponse? =
         query {
             val now = currentUtc()
-            CouponDAO.find {
-                (CouponTable.code eq normalizeCode(code)) and
-                    (CouponTable.isActive eq true) and
-                    (CouponTable.startDate lessEq now) and
-                    (CouponTable.endDate greaterEq now)
-            }.firstOrNull()?.toResponse()
+            CouponDAO
+                .find {
+                    (CouponTable.code eq normalizeCode(code)) and
+                        (CouponTable.isActive eq true) and
+                        (CouponTable.startDate lessEq now) and
+                        (CouponTable.endDate greaterEq now)
+                }.firstOrNull()
+                ?.toResponse()
         }
 
     override suspend fun deleteCoupon(couponId: String): Boolean =
@@ -108,7 +111,8 @@ class CouponRepositoryImpl : CouponRepository {
         active: Boolean?,
     ): PaginatedResponse<CouponResponse> =
         query {
-            CouponTable.selectAll()
+            CouponTable
+                .selectAll()
                 .andWhere { CouponTable.shopId eq shopId.entityID(ShopTable) }
                 .also { query ->
                     active?.let { query.andWhere { CouponTable.isActive eq it } }
@@ -153,10 +157,12 @@ class CouponRepositoryImpl : CouponRepository {
         actorId: String?,
     ): CouponResponse {
         val (startDate, endDate) = parseWindow(request)
-        return CouponDAO.new {
-            applyCouponRequest(request, startDate, endDate)
-            this.shopId = shopId
-        }.toResponse().also { auditCoupon(actorId, "COUPON_CREATED", it.id) }
+        return CouponDAO
+            .new {
+                applyCouponRequest(request, startDate, endDate)
+                this.shopId = shopId
+            }.toResponse()
+            .also { auditCoupon(actorId, "COUPON_CREATED", it.id) }
     }
 
     private fun updateCouponRecord(
@@ -169,10 +175,12 @@ class CouponRepositoryImpl : CouponRepository {
         if (request.usageLimit != null && request.usageLimit < coupon.usageCount) {
             throw ValidationException("Usage limit cannot be lower than the current usage count (${coupon.usageCount})")
         }
-        return coupon.apply {
-            applyCouponRequest(request, startDate, endDate)
-            if (updateShopId) this.shopId = request.shopId?.let { it.entityID(ShopTable) }
-        }.toResponse().also { auditCoupon(actorId, "COUPON_UPDATED", it.id) }
+        return coupon
+            .apply {
+                applyCouponRequest(request, startDate, endDate)
+                if (updateShopId) this.shopId = request.shopId?.let { it.entityID(ShopTable) }
+            }.toResponse()
+            .also { auditCoupon(actorId, "COUPON_UPDATED", it.id) }
     }
 
     private fun retireOrDeleteCoupon(coupon: CouponDAO): Boolean {

@@ -38,7 +38,10 @@ class I18nRoutesTest {
     fun `locales are public`() =
         testApplication {
             coEvery { i18n.locales() } returns
-                listOf(com.piashcse.feature.i18n.LocaleResponse("en", "English", "English", "USD"))
+                listOf(
+                    com.piashcse.feature.i18n
+                        .LocaleResponse("en", "English", "English", "USD"),
+                )
             setup()
             val res = client.get("/api/v1/i18n/locales")
             assertEquals(HttpStatusCode.OK, res.status)

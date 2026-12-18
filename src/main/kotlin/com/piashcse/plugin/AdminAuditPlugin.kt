@@ -23,10 +23,16 @@ private data class RouteAuditTarget(
 )
 
 private fun ApplicationCall.routeAuditTarget(): RouteAuditTarget {
-    val segments = request.path().removePrefix("/api/v1/admin/").split('/').filter { it.isNotBlank() }
+    val segments =
+        request
+            .path()
+            .removePrefix("/api/v1/admin/")
+            .split('/')
+            .filter { it.isNotBlank() }
     val resourceType = (segments.firstOrNull() ?: "admin").take(100)
     val pathParameter =
-        parameters.names()
+        parameters
+            .names()
             .filter { it.lowercase().endsWith("id") }
             .firstNotNullOfOrNull { name ->
                 parameters.getAll(name)?.firstOrNull { it.isNotBlank() }
@@ -49,7 +55,10 @@ private fun ApplicationCall.boundedAction(
 }
 
 private fun ApplicationCall.auditUserAgent(): String? =
-    request.headers[HttpHeaders.UserAgent]?.trim()?.takeIf { it.isNotBlank() }?.take(512)
+    request.headers[HttpHeaders.UserAgent]
+        ?.trim()
+        ?.takeIf { it.isNotBlank() }
+        ?.take(512)
 
 private fun ApplicationCall.isAuditedMutation(): Boolean =
     request.httpMethod != HttpMethod.Get && request.path().startsWith("/api/v1/admin/")

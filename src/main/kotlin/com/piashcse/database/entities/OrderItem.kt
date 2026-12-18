@@ -36,7 +36,9 @@ object OrderItemTable : BaseIdTable("order_item") {
     // createdAt and updatedAt are inherited from BaseIdTable
 }
 
-class OrderItemDAO(id: EntityID<String>) : BaseEntity(id, OrderItemTable) {
+class OrderItemDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, OrderItemTable) {
     companion object : BaseEntityClass<OrderItemDAO>(OrderItemTable, OrderItemDAO::class.java) {
         fun itemsForOrder(orderId: EntityID<String>) = find { OrderItemTable.orderId eq orderId }.toList()
 

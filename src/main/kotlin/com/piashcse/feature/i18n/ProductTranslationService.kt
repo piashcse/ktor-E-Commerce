@@ -45,13 +45,19 @@ class ProductTranslationService {
     suspend fun list(productId: String): List<ProductTranslationResponse> =
         query {
             ensureProduct(productId)
-            ProductTranslationTable.selectAll()
+            ProductTranslationTable
+                .selectAll()
                 .where { ProductTranslationTable.productId eq productId.entityID(ProductTable) }
                 .map { ProductTranslationDAO.wrapRow(it).toResponse() }
         }
 
     private fun requireLocale(locale: String): String {
-        val base = locale.trim().lowercase().substringBefore('-').substringBefore('_')
+        val base =
+            locale
+                .trim()
+                .lowercase()
+                .substringBefore('-')
+                .substringBefore('_')
         if (base !in Localization.CODES) {
             throw ValidationException("Unsupported locale: $locale")
         }
@@ -68,10 +74,11 @@ class ProductTranslationService {
             val normalized = requireLocale(locale)
             val productEntity = productId.entityID(ProductTable)
             val existing =
-                ProductTranslationDAO.find {
-                    (ProductTranslationTable.productId eq productEntity) and
-                        (ProductTranslationTable.locale eq normalized)
-                }.firstOrNull()
+                ProductTranslationDAO
+                    .find {
+                        (ProductTranslationTable.productId eq productEntity) and
+                            (ProductTranslationTable.locale eq normalized)
+                    }.firstOrNull()
             val dao =
                 existing?.apply {
                     name = request.name
@@ -92,10 +99,11 @@ class ProductTranslationService {
         query {
             val normalized = requireLocale(locale)
             val existing =
-                ProductTranslationDAO.find {
-                    (ProductTranslationTable.productId eq productId.entityID(ProductTable)) and
-                        (ProductTranslationTable.locale eq normalized)
-                }.firstOrNull() ?: return@query false
+                ProductTranslationDAO
+                    .find {
+                        (ProductTranslationTable.productId eq productId.entityID(ProductTable)) and
+                            (ProductTranslationTable.locale eq normalized)
+                    }.firstOrNull() ?: return@query false
             existing.delete()
             true
         }
@@ -132,10 +140,12 @@ class ProductTranslationService {
         locale: String,
     ): ProductTranslationResponse? =
         query {
-            ProductTranslationDAO.find {
-                (ProductTranslationTable.productId eq productId.entityID(ProductTable)) and
-                    (ProductTranslationTable.locale eq Localization.normalize(locale))
-            }.firstOrNull()?.toResponse()
+            ProductTranslationDAO
+                .find {
+                    (ProductTranslationTable.productId eq productId.entityID(ProductTable)) and
+                        (ProductTranslationTable.locale eq Localization.normalize(locale))
+                }.firstOrNull()
+                ?.toResponse()
         }
 
     private suspend fun translationsFor(
@@ -143,7 +153,8 @@ class ProductTranslationService {
         locale: String,
     ): Map<String, ProductTranslationResponse> =
         query {
-            ProductTranslationTable.selectAll()
+            ProductTranslationTable
+                .selectAll()
                 .where {
                     (
                         ProductTranslationTable.productId inList

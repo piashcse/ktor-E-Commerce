@@ -16,7 +16,8 @@ internal object RmaLifecycleService {
         userId: String,
     ): RmaDAO {
         val rma =
-            RmaDAO.find { RmaTable.id eq rmaId.entityID(RmaTable) }
+            RmaDAO
+                .find { RmaTable.id eq rmaId.entityID(RmaTable) }
                 .forUpdate()
                 .firstOrNull() ?: rmaId.throwNotFound("RMA")
         if (rma.userId.value != userId) throw ForbiddenException(Message.Orders.UNAUTHORIZED)

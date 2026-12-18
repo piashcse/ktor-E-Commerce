@@ -74,7 +74,8 @@ class ServiceIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -122,7 +123,8 @@ class ServiceIntegrationTest {
                     kycStatus = KycStatus.NOT_SUBMITTED
                 }
             val category =
-                ProductCategoryDAO.find { com.piashcse.database.entities.ProductCategoryTable.name eq "Electronics" }
+                ProductCategoryDAO
+                    .find { com.piashcse.database.entities.ProductCategoryTable.name eq "Electronics" }
                     .firstOrNull()
                     ?: ProductCategoryDAO.new { name = "Electronics" }
             val product =
@@ -230,7 +232,8 @@ class ServiceIntegrationTest {
         assertEquals(0, kotlinx.coroutines.runBlocking { fx.rateTo("EUR") }.compareTo(BigDecimal("0.92")))
         assertEquals(
             0,
-            kotlinx.coroutines.runBlocking { fx.convertUsd(BigDecimal("10.00"), "EUR") }
+            kotlinx.coroutines
+                .runBlocking { fx.convertUsd(BigDecimal("10.00"), "EUR") }
                 .compareTo(BigDecimal("9.20")),
         )
         assertTrue(kotlinx.coroutines.runBlocking { fx.listRates() }.any { it.targetCurrency == "EUR" })
@@ -248,7 +251,11 @@ class ServiceIntegrationTest {
         // Outbox summary/list (tolerates rows produced by other tests)
         val outbox = OutboxService()
         assertTrue(kotlinx.coroutines.runBlocking { outbox.summary() }.pending >= 0)
-        assertTrue(kotlinx.coroutines.runBlocking { outbox.listDeadLetters(5, 0) }.data.size <= 5)
+        assertTrue(
+            kotlinx.coroutines
+                .runBlocking { outbox.listDeadLetters(5, 0) }
+                .data.size <= 5,
+        )
 
         // Shipping methods
         val shipping = ShippingMethodRepositoryImpl()
@@ -265,7 +272,12 @@ class ServiceIntegrationTest {
                 )
             }
         assertEquals("12.99", updated.price)
-        assertTrue(kotlinx.coroutines.runBlocking { shipping.getShippingMethods(20, 0) }.data.any { it.id == method.id })
+        assertTrue(
+            kotlinx.coroutines
+                .runBlocking { shipping.getShippingMethods(20, 0) }
+                .data
+                .any { it.id == method.id },
+        )
         assertTrue(kotlinx.coroutines.runBlocking { shipping.deleteShippingMethod(method.id) })
 
         // Notification preferences
@@ -273,7 +285,12 @@ class ServiceIntegrationTest {
         val saved = kotlinx.coroutines.runBlocking { prefs.set(customerId, "ORDER_PLACED", "EMAIL") }
         assertEquals("EMAIL", saved.channel)
         assertEquals("EMAIL", kotlinx.coroutines.runBlocking { prefs.get(customerId, "ORDER_PLACED") }.channel)
-        assertTrue(kotlinx.coroutines.runBlocking { prefs.list(customerId) }.overrides.isNotEmpty())
+        assertTrue(
+            kotlinx.coroutines
+                .runBlocking { prefs.list(customerId) }
+                .overrides
+                .isNotEmpty(),
+        )
         kotlinx.coroutines.runBlocking { prefs.set(customerId, "default", "email") }
         assertEquals("EMAIL", kotlinx.coroutines.runBlocking { prefs.list(customerId) }.defaultChannel)
         assertEquals("EMAIL", kotlinx.coroutines.runBlocking { prefs.get(customerId, "unset_event") }.channel)
@@ -294,10 +311,11 @@ class ServiceIntegrationTest {
         assertTrue(kotlinx.coroutines.runBlocking { InAppNotificationProvider().send(message) })
         transaction {
             val count =
-                NotificationDAO.find {
-                    (NotificationTable.userId eq customerId.entityID(UserTable)) and
-                        (NotificationTable.eventKey eq dedupeKey)
-                }.count()
+                NotificationDAO
+                    .find {
+                        (NotificationTable.userId eq customerId.entityID(UserTable)) and
+                            (NotificationTable.eventKey eq dedupeKey)
+                    }.count()
             assertEquals(1L, count)
         }
 

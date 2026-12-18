@@ -66,17 +66,18 @@ class StockAlertService {
         val userEntityId = userId.entityID(UserTable)
         val variantEntityId = request.variantId?.entityID(ProductVariantTable)
         val existing =
-            StockAlertDAO.find {
-                (StockAlertTable.userId eq userEntityId) and
-                    (StockAlertTable.productId eq product.id) and
-                    (
-                        if (variantEntityId == null) {
-                            StockAlertTable.variantId.isNull()
-                        } else {
-                            StockAlertTable.variantId eq variantEntityId
-                        }
-                    )
-            }.firstOrNull()
+            StockAlertDAO
+                .find {
+                    (StockAlertTable.userId eq userEntityId) and
+                        (StockAlertTable.productId eq product.id) and
+                        (
+                            if (variantEntityId == null) {
+                                StockAlertTable.variantId.isNull()
+                            } else {
+                                StockAlertTable.variantId eq variantEntityId
+                            }
+                        )
+                }.firstOrNull()
 
         val alert =
             existing?.apply {
@@ -97,10 +98,11 @@ class StockAlertService {
     ): Boolean =
         query {
             deleteAlerts(
-                StockAlertDAO.find {
-                    (StockAlertTable.userId eq userId.entityID(UserTable)) and
-                        (StockAlertTable.productId eq productId.entityID(ProductTable))
-                }.toList(),
+                StockAlertDAO
+                    .find {
+                        (StockAlertTable.userId eq userId.entityID(UserTable)) and
+                            (StockAlertTable.productId eq productId.entityID(ProductTable))
+                    }.toList(),
             )
         }
 
@@ -121,11 +123,12 @@ class StockAlertService {
                     StockAlertTable.variantId eq variantId.entityID(ProductVariantTable)
                 }
             deleteAlerts(
-                StockAlertDAO.find {
-                    (StockAlertTable.userId eq userId.entityID(UserTable)) and
-                        (StockAlertTable.productId eq productId.entityID(ProductTable)) and
-                        variantCondition
-                }.toList(),
+                StockAlertDAO
+                    .find {
+                        (StockAlertTable.userId eq userId.entityID(UserTable)) and
+                            (StockAlertTable.productId eq productId.entityID(ProductTable)) and
+                            variantCondition
+                    }.toList(),
             )
         }
 
@@ -137,7 +140,8 @@ class StockAlertService {
 
     suspend fun list(userId: String): List<StockAlertResponse> =
         query {
-            StockAlertDAO.find { StockAlertTable.userId eq userId.entityID(UserTable) }
+            StockAlertDAO
+                .find { StockAlertTable.userId eq userId.entityID(UserTable) }
                 .orderBy(StockAlertTable.createdAt to SortOrder.DESC)
                 .map { it.toResponse() }
         }

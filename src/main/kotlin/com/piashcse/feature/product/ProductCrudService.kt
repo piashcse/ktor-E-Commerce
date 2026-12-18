@@ -16,7 +16,8 @@ class ProductCrudService(
         shopId: String?,
         productRequest: ProductRequest,
     ): ProductResponse =
-        productRepo.createProduct(userId, shopId, productRequest)
+        productRepo
+            .createProduct(userId, shopId, productRequest)
             .also { CatalogCache.invalidate(cache) }
 
     suspend fun updateProduct(
@@ -24,24 +25,28 @@ class ProductCrudService(
         productId: String,
         updateProduct: UpdateProductRequest,
     ): ProductResponse =
-        productRepo.updateProduct(userId, productId, updateProduct)
+        productRepo
+            .updateProduct(userId, productId, updateProduct)
             .also { CatalogCache.invalidate(cache) }
 
     suspend fun deleteProduct(
         userId: String,
         productId: String,
     ): String =
-        productRepo.deleteProduct(userId, productId)
+        productRepo
+            .deleteProduct(userId, productId)
             .also { CatalogCache.invalidate(cache) }
 
     suspend fun deleteProductAsAdmin(productId: String): String =
-        productRepo.deleteProductAsAdmin(productId)
+        productRepo
+            .deleteProductAsAdmin(productId)
             .also { CatalogCache.invalidate(cache) }
 
     suspend fun curateProduct(
         productId: String,
         request: ProductCurationRequest,
     ): ProductResponse =
-        productRepo.curateProduct(productId, request)
+        productRepo
+            .curateProduct(productId, request)
             .also { CatalogCache.invalidate(cache) }
 }

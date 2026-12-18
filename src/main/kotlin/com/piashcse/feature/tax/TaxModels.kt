@@ -124,7 +124,9 @@ data class TaxExemptionResponse(
 )
 
 @Serializable
-data class ProductTaxClassRequest(val taxClassId: String? = null)
+data class ProductTaxClassRequest(
+    val taxClassId: String? = null,
+)
 
 /** Resolved tax treatment for one line. */
 data class TaxQuote(

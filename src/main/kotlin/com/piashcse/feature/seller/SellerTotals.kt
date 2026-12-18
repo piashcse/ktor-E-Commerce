@@ -61,9 +61,10 @@ object SellerTotals {
         val shopIds = orders.mapNotNull { it.shopId?.value }.distinct()
         if (shopIds.isEmpty()) return
         val sellersByShop =
-            SellerDAO.find {
-                SellerTable.shopId inList shopIds.map { it.entityID(ShopTable) }
-            }.associateBy { it.shopId?.value }
+            SellerDAO
+                .find {
+                    SellerTable.shopId inList shopIds.map { it.entityID(ShopTable) }
+                }.associateBy { it.shopId?.value }
         orders.forEach { order ->
             val seller = sellersByShop[order.shopId?.value] ?: return@forEach
             val lines = itemsByOrder[order.id.value].orEmpty()

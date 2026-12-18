@@ -166,14 +166,15 @@ fun Route.rmaAdminRoutes() {
                 "rmas.csv",
                 listOf("id", "order_number", "customer_email", "product", "status", "type", "quantity", "note", "created_at"),
                 fetch = { limit, offset ->
-                    service.getAdminRmas(
-                        limit,
-                        offset,
-                        call.request.queryParameters["status"]?.parseEnum<RmaStatus>("RMA status"),
-                        call.request.queryParameters["q"],
-                        call.queryInstant("from"),
-                        call.queryInstant("to"),
-                    ).data
+                    service
+                        .getAdminRmas(
+                            limit,
+                            offset,
+                            call.request.queryParameters["status"]?.parseEnum<RmaStatus>("RMA status"),
+                            call.request.queryParameters["q"],
+                            call.queryInstant("from"),
+                            call.queryInstant("to"),
+                        ).data
                 },
                 row = {
                     listOf(

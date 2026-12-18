@@ -25,7 +25,9 @@ object PaymentWebhookEventTable : BaseIdTable("payment_webhook_event") {
     }
 }
 
-class PaymentWebhookEventDAO(id: EntityID<String>) : BaseEntity(id, PaymentWebhookEventTable) {
+class PaymentWebhookEventDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, PaymentWebhookEventTable) {
     companion object : BaseEntityClass<PaymentWebhookEventDAO>(PaymentWebhookEventTable, PaymentWebhookEventDAO::class.java)
 
     var provider by PaymentWebhookEventTable.provider

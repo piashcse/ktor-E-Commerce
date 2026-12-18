@@ -21,7 +21,9 @@ data class NotificationResponse(
 )
 
 @Serializable
-data class UnreadCountResponse(val unreadCount: Long)
+data class UnreadCountResponse(
+    val unreadCount: Long,
+)
 
 @Serializable
 data class NotificationPreferencesResponse(

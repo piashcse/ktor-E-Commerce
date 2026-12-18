@@ -51,7 +51,8 @@ class FeatureFlagRepositoryImpl : FeatureFlagRepository {
         }.getOrNull()?.let { return it }
         val flags =
             query {
-                FeatureFlagTable.selectAll()
+                FeatureFlagTable
+                    .selectAll()
                     .orderBy(FeatureFlagTable.key to SortOrder.ASC)
                     .map { FeatureFlagDAO.wrapRow(it).toResponse() }
             }

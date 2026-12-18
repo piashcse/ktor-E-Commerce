@@ -56,7 +56,8 @@ class PrivacyErasureIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -101,15 +102,16 @@ class PrivacyErasureIntegrationTest {
                     isActive = true
                 }
             consentId =
-                PolicyConsentDAO.new {
-                    this.userId = account.id
-                    policyId = policy
-                    consentDate = currentUtc()
-                    ipAddress = "hashed-ip"
-                    userAgent = "browser"
-                    policyVersion = policy.version
-                    policyContentHash = "hash"
-                }.id.value
+                PolicyConsentDAO
+                    .new {
+                        this.userId = account.id
+                        policyId = policy
+                        consentDate = currentUtc()
+                        ipAddress = "hashed-ip"
+                        userAgent = "browser"
+                        policyVersion = policy.version
+                        policyContentHash = "hash"
+                    }.id.value
             val ticket =
                 SupportTicketDAO.new {
                     this.userId = account.id
@@ -165,15 +167,17 @@ class PrivacyErasureIntegrationTest {
             assertNotNull(wallet, "wallet account retained")
             assertTrue(wallet.referralCode.startsWith("del-"))
             assertTrue(
-                WalletLedgerDAO.find {
-                    WalletLedgerTable.userId eq userId.entityID(UserTable)
-                }.count() == 1L,
+                WalletLedgerDAO
+                    .find {
+                        WalletLedgerTable.userId eq userId.entityID(UserTable)
+                    }.count() == 1L,
             )
             val audit =
-                AuditLogDAO.find {
-                    (AuditLogTable.action eq "DSAR_ERASURE") and
-                        (AuditLogTable.resourceId eq userId)
-                }.firstOrNull()
+                AuditLogDAO
+                    .find {
+                        (AuditLogTable.action eq "DSAR_ERASURE") and
+                            (AuditLogTable.resourceId eq userId)
+                    }.firstOrNull()
             assertNotNull(audit)
             val userRow = UserDAO.findById(userId)
             assertNotNull(userRow)

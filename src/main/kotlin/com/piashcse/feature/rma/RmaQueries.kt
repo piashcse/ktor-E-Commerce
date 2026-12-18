@@ -21,7 +21,9 @@ internal object RmaQueries {
         offset: Int,
     ): PaginatedResponse<RmaResponse> =
         query {
-            RmaTable.selectAll().andWhere { RmaTable.userId eq userId }
+            RmaTable
+                .selectAll()
+                .andWhere { RmaTable.userId eq userId }
                 .orderBy(RmaTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { RmaDAO.wrapRow(it).toRmaResponse() }
                 .let { enrichRmas(it) }
@@ -42,13 +44,17 @@ internal object RmaQueries {
             val orderIds =
                 OrderSearch.matchingOrderIdsTx(search, shopId)
                     ?: OrderDAO.find { OrderTable.shopId eq shopId }.map { it.id }
-            if (orderIds.isEmpty()) return@readQuery com.piashcse.utils.common.emptyPage(limit, offset)
-            RmaTable.selectAll().andWhere { RmaTable.orderId inList orderIds }
+            if (orderIds.isEmpty()) {
+                return@readQuery com.piashcse.utils.common
+                    .emptyPage(limit, offset)
+            }
+            RmaTable
+                .selectAll()
+                .andWhere { RmaTable.orderId inList orderIds }
                 .also { q ->
                     status?.let { q.andWhere { RmaTable.status eq it } }
                     q.applyCreatedRange(RmaTable.createdAt, from, to)
-                }
-                .orderBy(RmaTable.createdAt to SortOrder.DESC)
+                }.orderBy(RmaTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { RmaDAO.wrapRow(it).toRmaResponse() }
                 .let { enrichRmas(it) }
         }
@@ -64,13 +70,15 @@ internal object RmaQueries {
         readQuery {
             val matchingOrderIds = OrderSearch.matchingOrderIdsTx(search)
             if (matchingOrderIds != null && matchingOrderIds.isEmpty()) {
-                return@readQuery com.piashcse.utils.common.emptyPage(limit, offset)
+                return@readQuery com.piashcse.utils.common
+                    .emptyPage(limit, offset)
             }
             val query = RmaTable.selectAll()
             status?.let { query.andWhere { RmaTable.status eq it } }
             matchingOrderIds?.let { query.andWhere { RmaTable.orderId inList it } }
             query.applyCreatedRange(RmaTable.createdAt, from, to)
-            query.orderBy(RmaTable.createdAt to SortOrder.DESC)
+            query
+                .orderBy(RmaTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { RmaDAO.wrapRow(it).toRmaResponse() }
                 .let { enrichRmas(it) }
         }
@@ -78,15 +86,32 @@ internal object RmaQueries {
     private fun enrichRmas(page: PaginatedResponse<RmaResponse>): PaginatedResponse<RmaResponse> {
         if (page.data.isEmpty()) return page
         val orders =
-            OrderDAO.find { OrderTable.id inList page.data.map { it.orderId }.distinct().map { it.entityID(OrderTable) } }
-                .associateBy { it.id.value }
+            OrderDAO
+                .find {
+                    OrderTable.id inList
+                        page.data
+                            .map { it.orderId }
+                            .distinct()
+                            .map { it.entityID(OrderTable) }
+                }.associateBy { it.id.value }
         val items =
-            OrderItemDAO.find {
-                OrderItemTable.id inList page.data.map { it.orderItemId }.distinct().map { it.entityID(OrderItemTable) }
-            }.associateBy { it.id.value }
+            OrderItemDAO
+                .find {
+                    OrderItemTable.id inList
+                        page.data
+                            .map { it.orderItemId }
+                            .distinct()
+                            .map { it.entityID(OrderItemTable) }
+                }.associateBy { it.id.value }
         val users =
-            UserDAO.find { UserTable.id inList page.data.map { it.userId }.distinct().map { it.entityID(UserTable) } }
-                .associateBy { it.id.value }
+            UserDAO
+                .find {
+                    UserTable.id inList
+                        page.data
+                            .map { it.userId }
+                            .distinct()
+                            .map { it.entityID(UserTable) }
+                }.associateBy { it.id.value }
         return page.copy(
             data =
                 page.data.map { rma ->

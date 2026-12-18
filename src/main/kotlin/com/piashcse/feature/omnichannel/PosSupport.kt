@@ -35,8 +35,12 @@ internal fun requirePosWarehouse(
 }
 
 internal fun escapeHtml(value: String): String =
-    value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        .replace("\"", "&quot;").replace("'", "&#39;")
+    value
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+        .replace("'", "&#39;")
 
 internal fun PosSessionDAO.toResponse() =
     PosSessionResponse(

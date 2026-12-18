@@ -36,7 +36,8 @@ fun Route.wishlistRoutes() {
                 val productId = call.requireQueryParameter("productId")
                 val quantity =
                     call.request.queryParameters["quantity"]?.let {
-                        it.toIntOrNull() ?: throw com.piashcse.utils.validator.ValidationException("quantity must be an integer")
+                        it.toIntOrNull() ?: throw com.piashcse.utils.validator
+                            .ValidationException("quantity must be an integer")
                     } ?: 1
                 val variantId = call.request.queryParameters["variantId"]
                 call.respondCreated(wishlistRepo.moveToCart(call.currentUserId, productId, quantity, variantId))

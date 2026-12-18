@@ -30,7 +30,8 @@ class CartSummaryService(
             // address when available. With no address it falls back to the
             // configured default tax rule instead of a second hardcoded rate.
             val address =
-                ShippingAddressDAO.find { ShippingAddressTable.userId eq userId.entityID(UserTable) }
+                ShippingAddressDAO
+                    .find { ShippingAddressTable.userId eq userId.entityID(UserTable) }
                     .orderBy(ShippingAddressTable.isDefault to SortOrder.DESC)
                     .firstOrNull()
             var taxTotals = TaxTotals()
@@ -58,14 +59,17 @@ class CartSummaryService(
                     .filter { !it.isDigital }
                     .groupBy { it.shopId?.value }
                     .count { (_, shopProducts) -> shopProducts.any { !it.freeShipping } }
-            val cartShopIds = catalog.products.values.mapNotNull { it.shopId?.value }.distinct()
+            val cartShopIds =
+                catalog.products.values
+                    .mapNotNull { it.shopId?.value }
+                    .distinct()
             val cheapestMethod =
-                ShippingMethodDAO.all()
+                ShippingMethodDAO
+                    .all()
                     .filter { method ->
                         method.isAvailable() &&
                             (method.shopId == null || method.shopId?.value in cartShopIds)
-                    }
-                    .minByOrNull { it.price }
+                    }.minByOrNull { it.price }
             val freeShipping = StorefrontSettings.freeShippingReached(subtotal)
             val shippingUsd =
                 if (freeShipping || physicalShops == 0 || cheapestMethod == null) {
@@ -102,7 +106,8 @@ class CartSummaryService(
                             shopId = shopId,
                             shopName = shopItems.firstOrNull()?.shopName,
                             subtotal =
-                                PricingService.subtotal(shopItems.map { Money.of(it.price) to it.quantity })
+                                PricingService
+                                    .subtotal(shopItems.map { Money.of(it.price) to it.quantity })
                                     .toPlainString(),
                             itemCount = shopItems.sumOf { it.quantity },
                         )
@@ -131,9 +136,11 @@ class CartSummaryService(
     private fun loadCartCatalog(userId: String): CartCatalog {
         val rawCartItems = CartItemDAO.find { CartItemTable.userId eq userId }.toList()
         val products =
-            ProductDAO.find {
-                ProductTable.id inList rawCartItems.map { it.productId.value }.distinct()
-            }.filter { it.deletedAt == null }.associateBy { it.id.value }
+            ProductDAO
+                .find {
+                    ProductTable.id inList rawCartItems.map { it.productId.value }.distinct()
+                }.filter { it.deletedAt == null }
+                .associateBy { it.id.value }
         // Soft-deleted products stay hidden from items, subtotals, counts and shops.
         val cartItems = rawCartItems.filter { it.productId.value in products }
         val productEntityIds = products.keys.map { it.entityID(ProductTable) }
@@ -146,9 +153,10 @@ class CartSummaryService(
         val variantIds = cartItems.mapNotNull { it.variantId?.value }.distinct()
         val variantsById =
             if (variantIds.isNotEmpty()) {
-                ProductVariantDAO.find {
-                    ProductVariantTable.id inList variantIds.map { it.entityID(ProductVariantTable) }
-                }.associateBy { it.id.value }
+                ProductVariantDAO
+                    .find {
+                        ProductVariantTable.id inList variantIds.map { it.entityID(ProductVariantTable) }
+                    }.associateBy { it.id.value }
             } else {
                 emptyMap()
             }
@@ -157,14 +165,17 @@ class CartSummaryService(
             if (shopIds.isEmpty()) {
                 emptySet()
             } else {
-                WarehouseDAO.find {
-                    (WarehouseTable.shopId inList shopIds.map { it.entityID(ShopTable) }) and
-                        (WarehouseTable.isActive eq true)
-                }.map { it.id.value }.toSet()
+                WarehouseDAO
+                    .find {
+                        (WarehouseTable.shopId inList shopIds.map { it.entityID(ShopTable) }) and
+                            (WarehouseTable.isActive eq true)
+                    }.map { it.id.value }
+                    .toSet()
             }
         val inventoryRows =
             if (products.isNotEmpty()) {
-                InventoryDAO.find { InventoryTable.productId inList productEntityIds }
+                InventoryDAO
+                    .find { InventoryTable.productId inList productEntityIds }
                     .filter { it.warehouseId.value in activeWarehouseIds }
             } else {
                 emptyList()

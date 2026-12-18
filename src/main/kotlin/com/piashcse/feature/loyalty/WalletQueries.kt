@@ -28,7 +28,8 @@ internal object WalletQueries {
         offset: Int,
     ): PaginatedResponse<WalletLedgerResponse> =
         query {
-            WalletLedgerTable.selectAll()
+            WalletLedgerTable
+                .selectAll()
                 .where { WalletLedgerTable.userId eq userId.entityID(UserTable) }
                 .orderBy(WalletLedgerTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { WalletLedgerDAO.wrapRow(it).toLedgerResponse() }

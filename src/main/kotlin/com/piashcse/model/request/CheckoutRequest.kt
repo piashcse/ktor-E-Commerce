@@ -50,7 +50,12 @@ data class CheckoutRequest(
             if (shippingMethodId.isNullOrBlank()) throw ValidationException("shippingMethodId is required for delivery")
         }
         SupportedCurrencies.requireValid(currency)
-        if (locale.trim().lowercase().substringBefore('-').substringBefore('_') !in Localization.CODES) {
+        if (locale
+                .trim()
+                .lowercase()
+                .substringBefore('-')
+                .substringBefore('_') !in Localization.CODES
+        ) {
             throw ValidationException("Unsupported locale: $locale")
         }
         if (usePoints < 0) throw ValidationException("usePoints cannot be negative")

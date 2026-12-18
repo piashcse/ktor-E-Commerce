@@ -31,12 +31,13 @@ internal class OrderLoyaltyEffects(
     ) {
         val user = userId.entityID(UserTable)
         val alreadyAwarded =
-            WalletLedgerDAO.find {
-                (WalletLedgerTable.userId eq user) and
-                    (WalletLedgerTable.type eq WalletEntryType.POINTS_EARN) and
-                    (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER) and
-                    (WalletLedgerTable.referenceId eq orderId)
-            }.any()
+            WalletLedgerDAO
+                .find {
+                    (WalletLedgerTable.userId eq user) and
+                        (WalletLedgerTable.type eq WalletEntryType.POINTS_EARN) and
+                        (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER) and
+                        (WalletLedgerTable.referenceId eq orderId)
+                }.any()
         if (!alreadyAwarded) {
             val points =
                 orderTotal
@@ -70,21 +71,23 @@ internal class OrderLoyaltyEffects(
     ) {
         val user = userId.entityID(UserTable)
         val alreadyReversed =
-            WalletLedgerDAO.find {
-                (WalletLedgerTable.userId eq user) and
-                    (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER) and
-                    (WalletLedgerTable.referenceId eq orderId) and
-                    (WalletLedgerTable.type inList listOf(WalletEntryType.POINTS_REVERSAL, WalletEntryType.CREDIT_REVERSAL))
-            }.any()
+            WalletLedgerDAO
+                .find {
+                    (WalletLedgerTable.userId eq user) and
+                        (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER) and
+                        (WalletLedgerTable.referenceId eq orderId) and
+                        (WalletLedgerTable.type inList listOf(WalletEntryType.POINTS_REVERSAL, WalletEntryType.CREDIT_REVERSAL))
+                }.any()
         if (alreadyReversed) return
 
         val account = LoyaltyAccounts.accountFor(userId)
         val entries =
-            WalletLedgerDAO.find {
-                (WalletLedgerTable.userId eq user) and
-                    (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER) and
-                    (WalletLedgerTable.referenceId eq orderId)
-            }.toList()
+            WalletLedgerDAO
+                .find {
+                    (WalletLedgerTable.userId eq user) and
+                        (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER) and
+                        (WalletLedgerTable.referenceId eq orderId)
+                }.toList()
         var pointsToRestore = 0
         var creditToRestore = BigDecimal.ZERO
         entries.forEach { entry ->
@@ -100,24 +103,24 @@ internal class OrderLoyaltyEffects(
             }
         }
         val alreadyRestored =
-            WalletLedgerDAO.find {
-                (WalletLedgerTable.userId eq user) and
-                    (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER_PARTIAL) and
-                    (WalletLedgerTable.referenceId eq orderId)
-            }.toList()
+            WalletLedgerDAO
+                .find {
+                    (WalletLedgerTable.userId eq user) and
+                        (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER_PARTIAL) and
+                        (WalletLedgerTable.referenceId eq orderId)
+                }.toList()
         pointsToRestore =
             (
                 pointsToRestore -
                     alreadyRestored.filter { it.type == WalletEntryType.POINTS_REVERSAL }.sumOf { it.pointsDelta }
-            )
-                .coerceAtLeast(0)
+            ).coerceAtLeast(0)
         creditToRestore =
             creditToRestore
                 .subtract(
-                    alreadyRestored.filter { it.type == WalletEntryType.CREDIT_REVERSAL }
+                    alreadyRestored
+                        .filter { it.type == WalletEntryType.CREDIT_REVERSAL }
                         .fold(BigDecimal.ZERO) { acc, entry -> acc.add(entry.creditDelta) },
-                )
-                .max(BigDecimal.ZERO)
+                ).max(BigDecimal.ZERO)
 
         if (pointsToRestore > 0) {
             account.pointsBalance += pointsToRestore
@@ -153,12 +156,14 @@ internal class OrderLoyaltyEffects(
             }
         }
 
-        GiftCardRedemptionDAO.find { GiftCardRedemptionTable.orderId eq orderId.entityID(OrderTable) }
+        GiftCardRedemptionDAO
+            .find { GiftCardRedemptionTable.orderId eq orderId.entityID(OrderTable) }
             .forUpdate()
             .forEach { redemption ->
                 if (redemption.reversedAt == null) {
                     val card =
-                        GiftCardDAO.find { GiftCardTable.id eq redemption.giftCardId }
+                        GiftCardDAO
+                            .find { GiftCardTable.id eq redemption.giftCardId }
                             .forUpdate()
                             .firstOrNull() ?: return@forEach
                     restoreGiftCardBalance(card, redemption.amount)
@@ -186,29 +191,33 @@ internal class OrderLoyaltyEffects(
 
         if (walletUsd > BigDecimal.ZERO) {
             val orderEntries =
-                WalletLedgerDAO.find {
-                    (WalletLedgerTable.userId eq user) and
-                        (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER) and
-                        (WalletLedgerTable.referenceId eq orderId)
-                }.toList()
+                WalletLedgerDAO
+                    .find {
+                        (WalletLedgerTable.userId eq user) and
+                            (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER) and
+                            (WalletLedgerTable.referenceId eq orderId)
+                    }.toList()
             val pointsUsd =
                 BigDecimal(orderEntries.filter { it.type == WalletEntryType.POINTS_REDEEM }.sumOf { -it.pointsDelta })
                     .divide(BigDecimal(AppConstants.LOYALTY_POINTS_PER_USD_REDEEM), 2, RoundingMode.HALF_UP)
             val creditUsd =
-                orderEntries.filter { it.type == WalletEntryType.CREDIT_REDEEM }
+                orderEntries
+                    .filter { it.type == WalletEntryType.CREDIT_REDEEM }
                     .fold(BigDecimal.ZERO) { acc, entry -> acc.add(entry.creditDelta.negate()) }
             val totalUsd = pointsUsd.add(creditUsd)
             if (totalUsd > BigDecimal.ZERO) {
                 val alreadyRestored =
-                    WalletLedgerDAO.find {
-                        (WalletLedgerTable.userId eq user) and
-                            (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER_PARTIAL) and
-                            (WalletLedgerTable.referenceId eq orderId)
-                    }.toList()
+                    WalletLedgerDAO
+                        .find {
+                            (WalletLedgerTable.userId eq user) and
+                                (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER_PARTIAL) and
+                                (WalletLedgerTable.referenceId eq orderId)
+                        }.toList()
                 val pointsAlready =
                     alreadyRestored.filter { it.type == WalletEntryType.POINTS_REVERSAL }.sumOf { it.pointsDelta }
                 val creditAlready =
-                    alreadyRestored.filter { it.type == WalletEntryType.CREDIT_REVERSAL }
+                    alreadyRestored
+                        .filter { it.type == WalletEntryType.CREDIT_REVERSAL }
                         .fold(BigDecimal.ZERO) { acc, entry -> acc.add(entry.creditDelta) }
                 val remainingUsd =
                     walletUsd.min(
@@ -217,8 +226,10 @@ internal class OrderLoyaltyEffects(
                 val pointsShare =
                     remainingUsd.multiply(pointsUsd).divide(totalUsd, 2, RoundingMode.HALF_UP)
                 val points =
-                    pointsShare.multiply(BigDecimal(AppConstants.LOYALTY_POINTS_PER_USD_REDEEM))
-                        .setScale(0, RoundingMode.DOWN).toInt()
+                    pointsShare
+                        .multiply(BigDecimal(AppConstants.LOYALTY_POINTS_PER_USD_REDEEM))
+                        .setScale(0, RoundingMode.DOWN)
+                        .toInt()
                 val credit = remainingUsd.subtract(pointsShare).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
                 if (points > 0) {
                     account.pointsBalance += points
@@ -249,9 +260,10 @@ internal class OrderLoyaltyEffects(
             // Negative redemption rows record the partial restoration and are
             // netted by the final reverseOrderTx.
             val remainingByCard =
-                GiftCardRedemptionDAO.find {
-                    GiftCardRedemptionTable.orderId eq orderEntity
-                }.toList()
+                GiftCardRedemptionDAO
+                    .find {
+                        GiftCardRedemptionTable.orderId eq orderEntity
+                    }.toList()
                     .groupBy { it.giftCardId.value }
                     .mapValues { (_, rows) -> rows.fold(BigDecimal.ZERO) { acc, row -> acc.add(row.amount) } }
                     .filterValues { it > BigDecimal.ZERO }
@@ -262,7 +274,8 @@ internal class OrderLoyaltyEffects(
                 val take = remaining.min(remainingByCard[cardId] ?: BigDecimal.ZERO)
                 if (take <= BigDecimal.ZERO) return@forEach
                 val card =
-                    GiftCardDAO.find { GiftCardTable.id eq cardId.entityID(GiftCardTable) }
+                    GiftCardDAO
+                        .find { GiftCardTable.id eq cardId.entityID(GiftCardTable) }
                         .forUpdate()
                         .firstOrNull() ?: return@forEach
                 restoreGiftCardBalance(card, take)

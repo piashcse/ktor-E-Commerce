@@ -112,17 +112,18 @@ object OutboxPoller {
         val now = currentUtc()
         val pending =
             query {
-                OutboxDAO.find {
-                    (OutboxTable.publishedAt.isNull()) and
-                        (OutboxTable.attempts less MAX_ATTEMPTS) and
-                        (
-                            OutboxTable.claimedAt.isNull() or
-                                (OutboxTable.claimedAt lessEq now)
-                        )
-                }
-                    .forUpdate()
+                OutboxDAO
+                    .find {
+                        (OutboxTable.publishedAt.isNull()) and
+                            (OutboxTable.attempts less MAX_ATTEMPTS) and
+                            (
+                                OutboxTable.claimedAt.isNull() or
+                                    (OutboxTable.claimedAt lessEq now)
+                            )
+                    }.forUpdate()
                     .orderBy(OutboxTable.createdAt to SortOrder.ASC)
-                    .limit(batchSize).toList()
+                    .limit(batchSize)
+                    .toList()
                     .map { row ->
                         row.claimedAt = now.plusMinutes(CLAIM_LEASE_MINUTES)
                         PendingRow(

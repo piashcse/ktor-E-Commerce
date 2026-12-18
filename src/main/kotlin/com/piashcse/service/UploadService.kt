@@ -217,7 +217,8 @@ object UploadService {
             val lock = directoryLocks.computeIfAbsent(targetDirPath.toString()) { Any() }
             synchronized(lock) {
                 val dirSize =
-                    targetDir.walkTopDown()
+                    targetDir
+                        .walkTopDown()
                         .filter { it.isFile && !Files.isSymbolicLink(it.toPath()) }
                         .sumOf { it.length() }
                 if (dirSize + bytes.size > MAX_STORAGE_PER_DIR) {

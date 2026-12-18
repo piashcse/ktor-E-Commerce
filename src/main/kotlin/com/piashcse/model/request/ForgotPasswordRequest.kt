@@ -6,7 +6,10 @@ import org.valiktor.functions.isNotNull
 import org.valiktor.validate
 
 @Serializable
-data class ForgotPasswordRequest(val email: String, val userType: String) {
+data class ForgotPasswordRequest(
+    val email: String,
+    val userType: String,
+) {
     init {
         validate(this) {
             validate(ForgotPasswordRequest::email).isNotNull().isEmail()

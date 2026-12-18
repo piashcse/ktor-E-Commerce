@@ -51,7 +51,8 @@ internal object AdminDashboardService {
             ): WorkQueueItem {
                 val count = query.count()
                 val oldest =
-                    query.orderBy(column to SortOrder.ASC)
+                    query
+                        .orderBy(column to SortOrder.ASC)
                         .limit(1)
                         .firstOrNull()
                         ?.let { row -> (row[column] as? java.time.LocalDateTime)?.toUtcString() }

@@ -18,7 +18,9 @@ object OutboxTable : BaseIdTable("outbox") {
     val claimedAt = datetime("claimed_at").nullable()
 }
 
-class OutboxDAO(id: EntityID<String>) : BaseEntity(id, OutboxTable) {
+class OutboxDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, OutboxTable) {
     companion object : BaseEntityClass<OutboxDAO>(OutboxTable, OutboxDAO::class.java)
 
     var aggregateType by OutboxTable.aggregateType

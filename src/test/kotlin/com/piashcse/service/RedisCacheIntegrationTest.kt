@@ -9,7 +9,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @Serializable
-data class RedisIntegrationDto(val id: String, val values: List<String>)
+data class RedisIntegrationDto(
+    val id: String,
+    val values: List<String>,
+)
 
 /**
  * Opt-in real-Redis check. CI sets `TEST_REDIS_URL` with a Redis service; local

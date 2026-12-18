@@ -90,7 +90,9 @@ class AuthTokenService {
         reason: String = RefreshTokenRevokedReason.REVOKED,
     ): Boolean =
         query {
-            RefreshTokenDAO.find { RefreshTokenTable.tokenHash eq tokenHash }.singleOrNull()
+            RefreshTokenDAO
+                .find { RefreshTokenTable.tokenHash eq tokenHash }
+                .singleOrNull()
                 ?.also { it.revokeIfActive(reason) } != null
         }
 
@@ -114,7 +116,8 @@ class AuthTokenService {
         reason: String,
     ) {
         val now = AppClock.now()
-        RefreshTokenDAO.find { RefreshTokenTable.familyId eq familyId }
+        RefreshTokenDAO
+            .find { RefreshTokenTable.familyId eq familyId }
             .forEach { it.revokeIfActive(reason, now) }
     }
 
@@ -130,7 +133,8 @@ class AuthTokenService {
         reason: String,
     ) {
         val now = AppClock.now()
-        RefreshTokenDAO.find { RefreshTokenTable.userId eq userId.entityID(UserTable) }
+        RefreshTokenDAO
+            .find { RefreshTokenTable.userId eq userId.entityID(UserTable) }
             .forEach { it.revokeIfActive(reason, now) }
     }
 
@@ -138,8 +142,9 @@ class AuthTokenService {
         revokeAllRefreshTokensTx(userId, RefreshTokenRevokedReason.REVOKED_ALL)
         // Role changes, password resets and deactivation must invalidate API keys
         // as well; otherwise an old key keeps the previous role's access.
-        ApiKeyDAO.find {
-            (ApiKeyTable.userId eq userId.entityID(UserTable)) and (ApiKeyTable.isActive eq true)
-        }.forEach { it.isActive = false }
+        ApiKeyDAO
+            .find {
+                (ApiKeyTable.userId eq userId.entityID(UserTable)) and (ApiKeyTable.isActive eq true)
+            }.forEach { it.isActive = false }
     }
 }

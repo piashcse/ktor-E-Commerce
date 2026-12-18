@@ -29,7 +29,9 @@ object SupportTicketTable : BaseIdTable("support_ticket") {
     val csatRatedAt = datetime("csat_rated_at").nullable()
 }
 
-class SupportTicketDAO(id: EntityID<String>) : BaseEntity(id, SupportTicketTable) {
+class SupportTicketDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, SupportTicketTable) {
     companion object : BaseEntityClass<SupportTicketDAO>(SupportTicketTable, SupportTicketDAO::class.java)
 
     var userId by SupportTicketTable.userId
@@ -58,7 +60,9 @@ object SupportMessageTable : BaseIdTable("support_message") {
     val isInternal = bool("is_internal").default(false)
 }
 
-class SupportMessageDAO(id: EntityID<String>) : BaseEntity(id, SupportMessageTable) {
+class SupportMessageDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, SupportMessageTable) {
     companion object : BaseEntityClass<SupportMessageDAO>(SupportMessageTable, SupportMessageDAO::class.java)
 
     var ticketId by SupportMessageTable.ticketId
@@ -77,7 +81,9 @@ object SupportAttachmentTable : BaseIdTable("support_attachment") {
     val sizeBytes = long("size_bytes").default(0)
 }
 
-class SupportAttachmentDAO(id: EntityID<String>) : BaseEntity(id, SupportAttachmentTable) {
+class SupportAttachmentDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, SupportAttachmentTable) {
     companion object : BaseEntityClass<SupportAttachmentDAO>(SupportAttachmentTable, SupportAttachmentDAO::class.java)
 
     var ticketId by SupportAttachmentTable.ticketId

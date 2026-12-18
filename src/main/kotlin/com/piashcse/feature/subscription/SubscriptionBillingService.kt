@@ -65,7 +65,9 @@ class SubscriptionBillingService(
     )
 
     private sealed interface Loaded {
-        data class Ready(val snapshot: RenewalSnapshot) : Loaded
+        data class Ready(
+            val snapshot: RenewalSnapshot,
+        ) : Loaded
 
         data object Expired : Loaded
 
@@ -79,35 +81,39 @@ class SubscriptionBillingService(
             query {
                 val cutoff = now.minusHours(pendingExpiryHours)
                 val abandoned =
-                    SubscriptionDAO.find {
-                        (SubscriptionTable.status eq SubscriptionStatus.PENDING) and
-                            (SubscriptionTable.startedAt less cutoff)
-                    }.toList()
+                    SubscriptionDAO
+                        .find {
+                            (SubscriptionTable.status eq SubscriptionStatus.PENDING) and
+                                (SubscriptionTable.startedAt less cutoff)
+                        }.toList()
                 abandoned.forEach { subscription ->
                     subscription.status = SubscriptionStatus.CANCELED
                     subscription.cancelAtPeriodEnd = false
-                    SubscriptionInvoiceDAO.find {
-                        (SubscriptionInvoiceTable.subscriptionId eq subscription.id) and
-                            (SubscriptionInvoiceTable.status inList listOf(InvoiceStatus.PENDING, InvoiceStatus.FAILED))
-                    }.forEach { invoice ->
-                        invoice.status = InvoiceStatus.FAILED
-                        invoice.failureReason = "Subscription pending activation expired"
-                        invoice.nextRetryAt = null
-                    }
+                    SubscriptionInvoiceDAO
+                        .find {
+                            (SubscriptionInvoiceTable.subscriptionId eq subscription.id) and
+                                (SubscriptionInvoiceTable.status inList listOf(InvoiceStatus.PENDING, InvoiceStatus.FAILED))
+                        }.forEach { invoice ->
+                            invoice.status = InvoiceStatus.FAILED
+                            invoice.failureReason = "Subscription pending activation expired"
+                            invoice.nextRetryAt = null
+                        }
                 }
                 abandoned.size
             }
         val dueIds =
             query {
                 val active =
-                    SubscriptionDAO.find {
-                        (SubscriptionTable.status eq SubscriptionStatus.ACTIVE) and
-                            (SubscriptionTable.currentPeriodEnd lessEq now)
-                    }.map { it.id.value }
+                    SubscriptionDAO
+                        .find {
+                            (SubscriptionTable.status eq SubscriptionStatus.ACTIVE) and
+                                (SubscriptionTable.currentPeriodEnd lessEq now)
+                        }.map { it.id.value }
                 val pastDue =
-                    SubscriptionDAO.find {
-                        SubscriptionTable.status eq SubscriptionStatus.PAST_DUE
-                    }.map { it.id.value }
+                    SubscriptionDAO
+                        .find {
+                            SubscriptionTable.status eq SubscriptionStatus.PAST_DUE
+                        }.map { it.id.value }
                 (active + pastDue).distinct()
             }
         var created = 0
@@ -152,11 +158,17 @@ class SubscriptionBillingService(
     }
 
     private sealed interface RenewalOutcome {
-        data class InvoiceCreated(val invoiceId: String) : RenewalOutcome
+        data class InvoiceCreated(
+            val invoiceId: String,
+        ) : RenewalOutcome
 
-        data class Paid(val invoiceId: String) : RenewalOutcome
+        data class Paid(
+            val invoiceId: String,
+        ) : RenewalOutcome
 
-        data class Failed(val invoiceId: String) : RenewalOutcome
+        data class Failed(
+            val invoiceId: String,
+        ) : RenewalOutcome
 
         data object Expired : RenewalOutcome
 
@@ -173,7 +185,8 @@ class SubscriptionBillingService(
         val snapshot =
             query {
                 val subscription =
-                    SubscriptionDAO.find { SubscriptionTable.id eq subscriptionId.entityID(SubscriptionTable) }
+                    SubscriptionDAO
+                        .find { SubscriptionTable.id eq subscriptionId.entityID(SubscriptionTable) }
                         .forUpdate()
                         .firstOrNull() ?: return@query Loaded.Skipped
                 val plan = SubscriptionPlanDAO.findById(subscription.planId.value) ?: return@query Loaded.Skipped
@@ -190,13 +203,14 @@ class SubscriptionBillingService(
                     return@query Loaded.Skipped
                 }
                 val openInvoice =
-                    SubscriptionInvoiceDAO.find {
-                        (SubscriptionInvoiceTable.subscriptionId eq subscription.id) and
-                            (
-                                SubscriptionInvoiceTable.status inList
-                                    listOf(InvoiceStatus.PENDING, InvoiceStatus.FAILED)
-                            )
-                    }.orderBy(SubscriptionInvoiceTable.createdAt to SortOrder.DESC)
+                    SubscriptionInvoiceDAO
+                        .find {
+                            (SubscriptionInvoiceTable.subscriptionId eq subscription.id) and
+                                (
+                                    SubscriptionInvoiceTable.status inList
+                                        listOf(InvoiceStatus.PENDING, InvoiceStatus.FAILED)
+                                )
+                        }.orderBy(SubscriptionInvoiceTable.createdAt to SortOrder.DESC)
                         .forUpdate()
                         .firstOrNull()
 
@@ -214,14 +228,15 @@ class SubscriptionBillingService(
                 var createdInvoice = false
                 val invoice =
                     openInvoice ?: if (!graceExpired) {
-                        SubscriptionInvoiceDAO.new {
-                            this.subscriptionId = subscription.id
-                            amount = plan.price
-                            currency = plan.currency
-                            status = InvoiceStatus.PENDING
-                            periodStart = subscription.currentPeriodEnd
-                            periodEnd = periodEnd(subscription.currentPeriodEnd, plan)
-                        }.also { createdInvoice = true }
+                        SubscriptionInvoiceDAO
+                            .new {
+                                this.subscriptionId = subscription.id
+                                amount = plan.price
+                                currency = plan.currency
+                                status = InvoiceStatus.PENDING
+                                periodStart = subscription.currentPeriodEnd
+                                periodEnd = periodEnd(subscription.currentPeriodEnd, plan)
+                            }.also { createdInvoice = true }
                     } else {
                         null
                     }
@@ -357,14 +372,17 @@ class SubscriptionBillingService(
         currency: String?,
     ): Boolean {
         val invoice =
-            SubscriptionInvoiceDAO.find {
-                SubscriptionInvoiceTable.id eq invoiceId.entityID(SubscriptionInvoiceTable)
-            }.forUpdate().firstOrNull() ?: return false
+            SubscriptionInvoiceDAO
+                .find {
+                    SubscriptionInvoiceTable.id eq invoiceId.entityID(SubscriptionInvoiceTable)
+                }.forUpdate()
+                .firstOrNull() ?: return false
         if (invoice.status == InvoiceStatus.PAID) return false
         if (paidAmount != null && paidAmount.compareTo(invoice.amount) != 0) return false
         if (currency != null && !currency.equals(invoice.currency, ignoreCase = true)) return false
         val subscription =
-            SubscriptionDAO.find { SubscriptionTable.id eq invoice.subscriptionId }
+            SubscriptionDAO
+                .find { SubscriptionTable.id eq invoice.subscriptionId }
                 .forUpdate()
                 .firstOrNull() ?: return false
         val plan = SubscriptionPlanDAO.findById(subscription.planId.value)
@@ -392,9 +410,11 @@ class SubscriptionBillingService(
         reason: String,
     ): Boolean {
         val invoice =
-            SubscriptionInvoiceDAO.find {
-                SubscriptionInvoiceTable.id eq invoiceId.entityID(SubscriptionInvoiceTable)
-            }.forUpdate().firstOrNull() ?: return false
+            SubscriptionInvoiceDAO
+                .find {
+                    SubscriptionInvoiceTable.id eq invoiceId.entityID(SubscriptionInvoiceTable)
+                }.forUpdate()
+                .firstOrNull() ?: return false
         if (invoice.status == InvoiceStatus.PAID) return false
         // A synchronous charge failure and its webhook describe the same
         // attempt; only count it once.

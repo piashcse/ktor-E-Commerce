@@ -48,7 +48,8 @@ class PaymentReconciliationService(
             val completed = PaymentDAO.find { PaymentTable.status eq PaymentStatus.COMPLETED }.toList()
             completed.groupBy { it.orderId.value }.forEach { (orderId, payments) ->
                 val order =
-                    OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
+                    OrderDAO
+                        .find { OrderTable.id eq orderId.entityID(OrderTable) }
                         .forUpdate()
                         .firstOrNull() ?: return@forEach
                 if (order.paymentStatus == PaymentStatus.COMPLETED ||
@@ -70,10 +71,11 @@ class PaymentReconciliationService(
             }
 
             val pendingProviderPayments =
-                PaymentDAO.find {
-                    (PaymentTable.status eq PaymentStatus.PENDING) and
-                        (PaymentTable.provider neq PaymentProvider.MANUAL)
-                }.toList()
+                PaymentDAO
+                    .find {
+                        (PaymentTable.status eq PaymentStatus.PENDING) and
+                            (PaymentTable.provider neq PaymentProvider.MANUAL)
+                    }.toList()
             pendingProviderPayments.forEach { payment ->
                 val order = OrderDAO.findById(payment.orderId.value)
                 if (order != null && (order.status == OrderStatus.CANCELED || order.status == OrderStatus.RECEIVED)) {
@@ -86,11 +88,12 @@ class PaymentReconciliationService(
 
         val refundIds =
             query {
-                RefundRequestDAO.find {
-                    (RefundRequestTable.providerRefundStatus eq ProviderRefundState.SUCCEEDED) and
-                        (RefundRequestTable.status neq com.piashcse.constants.RefundStatus.REFUNDED) and
-                        RefundRequestTable.providerRefundId.isNotNull()
-                }.mapNotNull { it.providerRefundId }
+                RefundRequestDAO
+                    .find {
+                        (RefundRequestTable.providerRefundStatus eq ProviderRefundState.SUCCEEDED) and
+                            (RefundRequestTable.status neq com.piashcse.constants.RefundStatus.REFUNDED) and
+                            RefundRequestTable.providerRefundId.isNotNull()
+                    }.mapNotNull { it.providerRefundId }
             }
         var reconciledRefunds = 0
         refundIds.forEach { providerRefundId ->
@@ -108,20 +111,23 @@ class PaymentReconciliationService(
 
         val failedWebhooks =
             query {
-                PaymentWebhookEventTable.selectAll()
+                PaymentWebhookEventTable
+                    .selectAll()
                     .where { PaymentWebhookEventTable.status eq WebhookEventStatus.FAILED }
                     .count()
             }
         val pendingProviderRefunds =
             query {
-                RefundRequestDAO.find {
-                    RefundRequestTable.providerRefundStatus inList
-                        listOf(
-                            ProviderRefundState.PROCESSING,
-                            ProviderRefundState.PENDING,
-                            ProviderRefundState.FAILED,
-                        )
-                }.count().toLong()
+                RefundRequestDAO
+                    .find {
+                        RefundRequestTable.providerRefundStatus inList
+                            listOf(
+                                ProviderRefundState.PROCESSING,
+                                ProviderRefundState.PENDING,
+                                ProviderRefundState.FAILED,
+                            )
+                    }.count()
+                    .toLong()
             }
         return PaymentReconciliationResponse(
             repairedOrders = repairedOrders,

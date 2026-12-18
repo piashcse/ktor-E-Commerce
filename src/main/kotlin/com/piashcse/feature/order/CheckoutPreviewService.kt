@@ -61,9 +61,10 @@ internal class CheckoutPreviewService(
             giftCardDiscount = giftDiscount.toPlainString(),
             giftCardError = giftError,
             total =
-                Money.scale2(
-                    responseTotal.subtract(walletDiscount).subtract(giftDiscount).max(BigDecimal.ZERO),
-                ).toPlainString(),
+                Money
+                    .scale2(
+                        responseTotal.subtract(walletDiscount).subtract(giftDiscount).max(BigDecimal.ZERO),
+                    ).toPlainString(),
             pointsBalance = preview.pointsAvailable,
             storeCreditBalance = preview.creditAvailable.toPlainString(),
         )
@@ -76,7 +77,9 @@ internal class CheckoutPreviewService(
         fxRate: BigDecimal,
         subUsd: BigDecimal,
     ): CheckoutSummaryResponse {
-        val locale = com.piashcse.constants.Localization.normalize(checkoutRequest.locale)
+        val locale =
+            com.piashcse.constants.Localization
+                .normalize(checkoutRequest.locale)
         return response.copy(
             locale = locale,
             freeShippingThreshold =

@@ -18,7 +18,9 @@ data class CachedTestDto(
 )
 
 @Serializable
-data class CachedTestBox<T>(val items: List<T>)
+data class CachedTestBox<T>(
+    val items: List<T>,
+)
 
 private class FakeRedisCommands(
     val store: MutableMap<String, String> = ConcurrentHashMap(),

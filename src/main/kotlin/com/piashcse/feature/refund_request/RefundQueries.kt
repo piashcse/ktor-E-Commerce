@@ -33,7 +33,8 @@ internal object RefundQueries {
 
             requireRefundAccess(order.userId.value, order.shopId?.value, userId, userType)
 
-            RefundRequestTable.selectAll()
+            RefundRequestTable
+                .selectAll()
                 .andWhere { RefundRequestTable.orderId eq orderId.entityID(OrderTable) }
                 .orderBy(RefundRequestTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) {
@@ -85,7 +86,8 @@ internal object RefundQueries {
             if (orderIds.isEmpty()) {
                 return@readQuery emptyPage(limit, offset)
             }
-            RefundRequestTable.selectAll()
+            RefundRequestTable
+                .selectAll()
                 .where { RefundRequestTable.orderId inList orderIds }
                 .also { q ->
                     status?.let { q.andWhere { RefundRequestTable.status eq it } }
@@ -109,7 +111,8 @@ internal object RefundQueries {
             if (matchingOrderIds != null && matchingOrderIds.isEmpty()) {
                 return@readQuery emptyPage(limit, offset)
             }
-            RefundRequestTable.selectAll()
+            RefundRequestTable
+                .selectAll()
                 .also { q ->
                     status?.let { q.andWhere { RefundRequestTable.status eq it } }
                     matchingOrderIds?.let { q.andWhere { RefundRequestTable.orderId inList it } }
@@ -123,15 +126,32 @@ internal object RefundQueries {
     private fun enrichRefundPage(page: PaginatedResponse<RefundRequestResponse>): PaginatedResponse<RefundRequestResponse> {
         if (page.data.isEmpty()) return page
         val orders =
-            OrderDAO.find { OrderTable.id inList page.data.map { it.orderId }.distinct().map { it.entityID(OrderTable) } }
-                .associateBy { it.id.value }
+            OrderDAO
+                .find {
+                    OrderTable.id inList
+                        page.data
+                            .map { it.orderId }
+                            .distinct()
+                            .map { it.entityID(OrderTable) }
+                }.associateBy { it.id.value }
         val items =
-            OrderItemDAO.find {
-                OrderItemTable.id inList page.data.map { it.orderItemId }.distinct().map { it.entityID(OrderItemTable) }
-            }.associateBy { it.id.value }
+            OrderItemDAO
+                .find {
+                    OrderItemTable.id inList
+                        page.data
+                            .map { it.orderItemId }
+                            .distinct()
+                            .map { it.entityID(OrderItemTable) }
+                }.associateBy { it.id.value }
         val users =
-            UserDAO.find { UserTable.id inList page.data.map { it.userId }.distinct().map { it.entityID(UserTable) } }
-                .associateBy { it.id.value }
+            UserDAO
+                .find {
+                    UserTable.id inList
+                        page.data
+                            .map { it.userId }
+                            .distinct()
+                            .map { it.entityID(UserTable) }
+                }.associateBy { it.id.value }
         return page.copy(
             data =
                 page.data.map { refund ->

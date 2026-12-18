@@ -63,7 +63,8 @@ class B2bIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -231,10 +232,17 @@ class B2bIntegrationTest {
             assertEquals("210.00", order.total.toPlainString())
             assertEquals(PaymentStatus.PENDING, order.paymentStatus)
         }
-        assertEquals(1, kotlinx.coroutines.runBlocking { b2b.myPurchaseOrders(buyerId, 10, 0) }.data.size)
+        assertEquals(
+            1,
+            kotlinx.coroutines
+                .runBlocking { b2b.myPurchaseOrders(buyerId, 10, 0) }
+                .data.size,
+        )
 
         val invoice =
-            kotlinx.coroutines.runBlocking { b2b.myInvoices(buyerId, 10, 0) }.data
+            kotlinx.coroutines
+                .runBlocking { b2b.myInvoices(buyerId, 10, 0) }
+                .data
                 .first { it.purchaseOrderId == po.id }
         assertEquals(B2bInvoiceStatus.PENDING, invoice.status)
         assertEquals("210.00", invoice.amount)
@@ -244,18 +252,29 @@ class B2bIntegrationTest {
         assertTrue(dunning.reminded >= 1)
         assertEquals(
             B2bInvoiceStatus.OVERDUE,
-            kotlinx.coroutines.runBlocking { b2b.myInvoices(buyerId, 10, 0) }.data
-                .first { it.id == invoice.id }.status,
+            kotlinx.coroutines
+                .runBlocking { b2b.myInvoices(buyerId, 10, 0) }
+                .data
+                .first { it.id == invoice.id }
+                .status,
         )
         val paid = kotlinx.coroutines.runBlocking { b2b.markInvoicePaid(invoice.id, "wire-123") }
         assertEquals(B2bInvoiceStatus.PAID, paid.status)
         transaction {
             assertEquals(PaymentStatus.COMPLETED, OrderDAO.findById(fulfilled.orderId!!)!!.paymentStatus)
         }
-        assertEquals(1, kotlinx.coroutines.runBlocking { b2b.sellerPurchaseOrders(sellerUserId, null, 10, 0) }.data.size)
         assertEquals(
             1,
-            kotlinx.coroutines.runBlocking { b2b.adminAccounts(null, 10, 0) }.data.count { it.userId == buyerId },
+            kotlinx.coroutines
+                .runBlocking { b2b.sellerPurchaseOrders(sellerUserId, null, 10, 0) }
+                .data.size,
+        )
+        assertEquals(
+            1,
+            kotlinx.coroutines
+                .runBlocking { b2b.adminAccounts(null, 10, 0) }
+                .data
+                .count { it.userId == buyerId },
         )
 
         // Expired quote accept persists EXPIRED in a committed transaction before failing.
@@ -326,8 +345,10 @@ class B2bIntegrationTest {
         assertTrue(expiryRun.pendingExpired >= 1)
         assertEquals(
             SubscriptionStatus.CANCELED,
-            kotlinx.coroutines.runBlocking { plans.mySubscriptions(buyerId) }
-                .first { it.id == abandoned.id }.status,
+            kotlinx.coroutines
+                .runBlocking { plans.mySubscriptions(buyerId) }
+                .first { it.id == abandoned.id }
+                .status,
         )
         val resubscribed =
             kotlinx.coroutines.runBlocking {
@@ -356,7 +377,8 @@ class B2bIntegrationTest {
         val graceRun = kotlinx.coroutines.runBlocking { plans.runBilling(dueAt) }
         assertTrue(graceRun.invoicesCreated >= 1)
         val pastDue =
-            kotlinx.coroutines.runBlocking { plans.mySubscriptions(buyerId) }
+            kotlinx.coroutines
+                .runBlocking { plans.mySubscriptions(buyerId) }
                 .first { it.id == manualSubscription.id }
         assertEquals(SubscriptionStatus.PAST_DUE, pastDue.status)
         assertTrue(pastDue.graceUntil != null)
@@ -364,8 +386,10 @@ class B2bIntegrationTest {
         assertTrue(expiredRun.expired >= 1)
         assertEquals(
             SubscriptionStatus.EXPIRED,
-            kotlinx.coroutines.runBlocking { plans.mySubscriptions(buyerId) }
-                .first { it.id == manualSubscription.id }.status,
+            kotlinx.coroutines
+                .runBlocking { plans.mySubscriptions(buyerId) }
+                .first { it.id == manualSubscription.id }
+                .status,
         )
 
         val trialPlan =
@@ -390,6 +414,11 @@ class B2bIntegrationTest {
         val formatter = java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME
         val trialStart = java.time.LocalDateTime.parse(trialInvoice.periodStart, formatter)
         val subStart = java.time.LocalDateTime.parse(trialSubscription.startedAt, formatter)
-        assertEquals(7L, java.time.Duration.between(subStart, trialStart).toDays())
+        assertEquals(
+            7L,
+            java.time.Duration
+                .between(subStart, trialStart)
+                .toDays(),
+        )
     }
 }
