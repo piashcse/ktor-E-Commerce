@@ -31,7 +31,7 @@ All errors are produced by `ApiError.of(...)` and include RFC 9457-style aliases
 | Field | Description |
 |---|---|
 | `message` | Human-readable, safe to display |
-| `code` | Stable machine-readable code (`BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `VALIDATION_FAILED`, `SERVICE_UNAVAILABLE`, `INTERNAL_SERVER_ERROR`) |
+| `code` | Stable machine-readable code (`BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `VALIDATION_FAILED`, `SERVICE_UNAVAILABLE`, `INTERNAL`) |
 | `errors` | Field-level errors for validation failures, otherwise `null` |
 | `requestId` | Correlation ID also written to logs and the `X-Request-Id` response header |
 | `type` / `title` / `status` | RFC 9457 compatibility aliases |
@@ -80,6 +80,8 @@ The following HTTP status codes are systematically returned across all API endpo
 | <span class="status-pill s404">404 Not Found</span> | Resource Missing | Non-existent ID or unmapped route path | `"Product not found"` |
 | <span class="status-pill s409">409 Conflict</span> | State Conflict | Duplicate unique key (e.g., user email already registered, SKU duplicate) | `"User already exists with this email"` |
 | <span class="status-pill s400">400 Bad Request</span> | Validation / Business Rule Failure | Malformed JSON, missing fields, invalid parameters, or a violated business constraint | `"Requested quantity exceeds available stock"` |
+| <span class="status-pill s400">413 Payload Too Large</span> | Body Limit Exceeded | JSON/multipart body exceeds configured limits | `"Request payload is too large"` |
+| <span class="status-pill s400">415 Unsupported Media Type</span> | Content Type | Missing/unsupported request or response content type | `"Unsupported media type"` |
 | <span class="status-pill s400">429 Too Many Requests</span> | Rate Limit Exceeded | Auth or checkout brute-force limits triggered | `"Too many requests. Please try again later."` |
 | <span class="status-pill s500">500 Internal Server Error</span> | Server Fault | Unexpected unhandled exception logged with request correlation ID | `"Internal server error"` |
 

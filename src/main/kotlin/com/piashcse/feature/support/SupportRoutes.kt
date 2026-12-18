@@ -72,10 +72,12 @@ fun Route.supportRoutes() {
             service.myTicket(call.currentUserId, ticketId)
             var attachment: TicketAttachmentResponse? = null
             call.receiveMultipart().forEachPart { part ->
+                var uploadedStorage: String? = null
                 try {
                     if (part is PartData.FileItem) {
                         val bytes = UploadService.readAndValidateImagePart(part, "support attachment")
                         val storage = UploadService.upload(UploadPurpose.SUPPORT, part, bytes)
+                        uploadedStorage = storage
                         attachment =
                             service.attach(
                                 call.currentUserId,
@@ -85,8 +87,12 @@ fun Route.supportRoutes() {
                                 storage,
                                 bytes.size.toLong(),
                             )
+                        uploadedStorage = null
                     }
                 } finally {
+                    // A failure after upload (validation/permission/DB) must not
+                    // leave an orphaned attachment file on disk.
+                    uploadedStorage?.let { UploadService.delete(UploadPurpose.SUPPORT, it) }
                     part.dispose()
                 }
             }
@@ -190,8 +196,29 @@ private suspend fun respondPrivateAttachment(
     if (!file.canonicalPath.startsWith(root.canonicalPath) || !file.isFile) {
         throw NotFoundException("Attachment file not found")
     }
+    val safeName = sanitizeAttachmentFileName(download.fileName)
+    val asciiFallback =
+        safeName
+            .map { ch -> if (ch.code in 32..126 && ch != '"' && ch != '\\' && ch != ';') ch else '_' }
+            .joinToString("")
+            .take(150)
+            .ifBlank { "attachment" }
+    val encodedName =
+        java.net.URLEncoder.encode(safeName, java.nio.charset.StandardCharsets.UTF_8)
+            .replace("+", "%20")
+    val contentType =
+        download.contentType
+            ?.substringBefore(';')
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { it in SUPPORT_ATTACHMENT_TYPES }
+            ?: "application/octet-stream"
     call.response.header(HttpHeaders.CacheControl, "private, no-store")
-    call.response.header(HttpHeaders.ContentDisposition, "attachment; filename=\"${download.fileName}\"")
-    download.contentType?.let { call.response.header(HttpHeaders.ContentType, it) }
+    call.response.header(
+        HttpHeaders.ContentDisposition,
+        "attachment; filename=\"$asciiFallback\"; filename*=UTF-8''$encodedName",
+    )
+    call.response.header(HttpHeaders.ContentType, contentType)
+    call.response.header("X-Content-Type-Options", "nosniff")
     call.respondFile(file)
 }

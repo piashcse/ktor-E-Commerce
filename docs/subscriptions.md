@@ -56,13 +56,22 @@ Admin CRUD:
 }
 ```
 
-- With a `paymentReference`, creates an `ACTIVE` subscription with a paid invoice.
-- Without a reference, creates a `PENDING` subscription and a `PENDING` invoice; no entitlement is granted until payment is recorded.
-- `paymentMethodReference` / `providerCustomerReference` are **provider tokens**, not card data. They
-  enable off-session renewal charges with `PAYMENT_PROVIDER=stripe`. Never send raw card numbers.
-- Period starts now and ends after one month/year (plus trial days).
+- Subscribing always creates a `PENDING` subscription and a `PENDING` invoice, even when a
+  `paymentReference` is supplied. Client-supplied references never self-activate a subscription.
+- Activation happens only through `POST /api/v1/admin/subscriptions/{id}/activate` or a verified
+  provider webhook (`PAYMENT_SUCCEEDED`); the pending invoice is marked paid, the period advances,
+  and access is granted.
+- `paymentMethodReference` / `providerCustomerReference` are **provider tokens**, not card data.
+  Both must be supplied together, are verified with the provider (Stripe REST lookup) as belonging
+  to the customer, and cannot be reused by another account. They enable off-session renewal charges
+  with `PAYMENT_PROVIDER=stripe`; reject unverifiable tokens (including when `PAYMENT_PROVIDER=manual`).
+  Never send raw card numbers.
+- With `trialDays`, the trial is free; the first paid billing period and initial invoice period start
+  when the trial ends. `currentPeriodEnd` covers the end of the first paid period.
 - Grants a digital entitlement when the plan’s product is digital and payment is confirmed.
-- Rejects duplicate active subscriptions for the same plan.
+- Rejects duplicate live (pending/active/past-due) subscriptions for the same plan.
+- Unactivated `PENDING` subscriptions older than 24 hours are cancelled and their pending invoices
+  failed by the billing run, so they no longer block re-subscription.
 
 Other endpoints:
 
@@ -77,20 +86,25 @@ Other endpoints:
   <span class="endpoint-path">/api/v1/admin/subscriptions/run-billing</span>
 </div>
 
-- with a stored payment method and `PAYMENT_PROVIDER=stripe` → charges the saved payment method
-  off-session. A successful charge extends the period, records a `PAID` invoice, resets dunning and
-  refreshes the entitlement. A `requires_action`/`processing` charge stays pending.
-- without a payment method (or with the manual provider) → creates/keeps a `PENDING` invoice and
-  sets the subscription `PAST_DUE` for manual collection.
-- failed charges record the attempt, failure reason and next retry, and keep the subscription
-  `PAST_DUE` during the 3-day grace period. After the configured attempts/grace period it becomes
-  `EXPIRED` and digital access is revoked.
+- with a verified stored payment method and `PAYMENT_PROVIDER=stripe` → charges the saved payment
+  method off-session. A successful charge extends the period, records a `PAID` invoice, resets
+  dunning, sends a receipt email through the outbox, and refreshes the entitlement. A
+  `requires_action`/`processing` charge stays pending.
+- without a payment method (or with the manual provider) → enters `PAST_DUE` with
+  `graceUntil = now + graceDays`, creates/keeps a `PENDING` invoice for manual collection, and only
+  expires after the grace period has actually elapsed (never immediately).
+- failed charges record the attempt, failure reason, next retry and notify the customer, and keep
+  the subscription `PAST_DUE` during the 3-day grace period. After the configured attempts or grace
+  period it becomes `EXPIRED` and digital access is revoked.
 
 Returns:
 
 ```json
-{ "invoicesCreated": 1, "canceled": 0, "paid": 1, "failed": 0, "expired": 0 }
+{ "invoicesCreated": 1, "canceled": 0, "paid": 1, "failed": 0, "expired": 0, "pendingExpired": 0 }
 ```
+
+Invoice responses include `attemptCount`, `failureReason`, `nextRetryAt` and a `receiptNumber` once
+paid. The background billing worker retries failed runs with backoff and jitters its daily schedule.
 
 Provider renewal webhooks (Stripe `payment_intent.*`) are matched by the
 `subscription_invoice_id` metadata and applied idempotently; a successful webhook also marks the
@@ -162,11 +176,12 @@ Digital-only orders have **zero shipping cost** and the order shipping method is
 - The raw asset URL is never returned in JSON; the signed endpoint validates the HMAC/expiry and
   redirects to the asset.
 
-Subscription entitlements have a higher download limit (50) and expire at the end of the current
-paid period. Canceled/PAST_DUE/expired subscriptions no longer expose active downloads and their
-entitlements are removed on cancellation/expiry; one-off
-order entitlements allow 5 downloads and expire after one year. Order cancellation/full refund
-revokes order-based entitlements immediately.
+Subscription entitlements have a higher download limit (50) per paid period and are refreshed on
+renewal. They expire at the end of the current paid period, except that `PAST_DUE` subscriptions
+keep grace access until `graceUntil` (and the library shows them active during grace). Canceled/
+expired subscriptions lose access and their subscription entitlements are removed on cancellation/
+expiry. One-off order entitlements allow 5 downloads and expire after one year. Order cancellation/
+full refund revokes order-based entitlements immediately.
 
 Other operations:
 

@@ -36,10 +36,25 @@ fun Route.stockAlertRoutes() {
             }
 
             delete("{productId}") {
-                val removed = service.unsubscribe(call.currentUserId, call.requirePathParameter("productId"))
+                val variantId = call.request.queryParameters["variantId"]
+                val removed =
+                    if (variantId != null) {
+                        service.unsubscribe(
+                            call.currentUserId,
+                            call.requirePathParameter("productId"),
+                            variantId.takeIf { it.isNotBlank() },
+                        )
+                    } else {
+                        service.unsubscribe(call.currentUserId, call.requirePathParameter("productId"))
+                    }
                 if (!removed) throw com.piashcse.utils.validator.NotFoundException("Back-in-stock alert not found")
                 call.respondDeleted("Back-in-stock alert removed")
-            }.describe { summary = "Remove a back-in-stock alert" }
+            }.describe {
+                summary = "Remove a back-in-stock alert"
+                description =
+                    "Optional variantId removes only that variant subscription; " +
+                    "omitting variantId removes all alerts for the product"
+            }
         }
     }
 }

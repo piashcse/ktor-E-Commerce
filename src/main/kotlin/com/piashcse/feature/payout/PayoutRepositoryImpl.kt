@@ -45,14 +45,23 @@ class PayoutRepositoryImpl : PayoutRepository {
         offset: Int,
     ) = PayoutQueries.allPayoutRequests(status, sellerQuery, limit, offset)
 
-    override suspend fun approvePayoutRequest(requestId: String): PayoutRequestResponse = PayoutSettlementService.approveRequest(requestId)
+    override suspend fun approvePayoutRequest(
+        requestId: String,
+        actorId: String?,
+    ): PayoutRequestResponse = PayoutSettlementService.approveRequest(requestId, actorId)
 
     override suspend fun rejectPayoutRequest(
         requestId: String,
         reason: String?,
-    ): PayoutRequestResponse = PayoutSettlementService.rejectRequest(requestId, reason)
+        actorId: String?,
+    ): PayoutRequestResponse = PayoutSettlementService.rejectRequest(requestId, reason, actorId)
 
-    override suspend fun payPayoutRequest(requestId: String): PayoutRequestResponse = PayoutSettlementService.payRequest(requestId)
+    override suspend fun payPayoutRequest(
+        requestId: String,
+        actorId: String?,
+        payoutMethod: String?,
+        transferReference: String?,
+    ): PayoutRequestResponse = PayoutSettlementService.payRequest(requestId, actorId, payoutMethod, transferReference)
 
     override suspend fun sellerPayoutRequestDetail(
         sellerUserId: String,
@@ -72,12 +81,17 @@ class PayoutRepositoryImpl : PayoutRepository {
         amount: BigDecimal,
         requestKey: String?,
         currency: String?,
-    ): List<PayoutResponse> = PayoutBalanceService.requestPayout(sellerUserId, amount, requestKey, currency)
+        payoutMethod: String?,
+    ): List<PayoutResponse> = PayoutBalanceService.requestPayout(sellerUserId, amount, requestKey, currency, payoutMethod)
 
-    override suspend fun approvePayout(payoutId: String) = PayoutSettlementService.approve(payoutId)
+    override suspend fun approvePayout(
+        payoutId: String,
+        actorId: String?,
+    ) = PayoutSettlementService.approve(payoutId, actorId)
 
     override suspend fun rejectPayout(
         payoutId: String,
         reason: String?,
-    ) = PayoutSettlementService.reject(payoutId, reason)
+        actorId: String?,
+    ) = PayoutSettlementService.reject(payoutId, reason, actorId)
 }

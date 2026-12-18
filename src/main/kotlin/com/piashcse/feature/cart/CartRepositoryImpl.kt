@@ -6,7 +6,9 @@ import com.piashcse.mapper.toCartResponse
 import com.piashcse.mapper.toProductResponse
 import com.piashcse.model.response.CartSummaryResponse
 import com.piashcse.model.response.ProductResponse
+import com.piashcse.service.CatalogCache
 import com.piashcse.utils.common.PaginatedResponse
+import com.piashcse.utils.db.isUniqueViolation
 import com.piashcse.utils.extension.*
 import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.and
@@ -42,51 +44,60 @@ class CartRepositoryImpl : CartRepository {
         productId: String,
         quantity: Int,
         variantId: String?,
-    ): Cart =
-        query {
-            requireCartParams(userId, productId, quantity)
-
-            // Advisory stock check only: read-then-write here is inherently racy (TOCTOU).
-            // The authoritative check runs at order creation with a row-locked
-            // effectiveStock(forUpdate = true) read, which re-validates before decrementing.
-            val (product, variant) = requireCartSelection(productId, quantity, variantId = variantId)
-
-            val existing =
-                CartItemDAO.find {
-                    (CartItemTable.userId eq userId) and
-                        (CartItemTable.productId eq productId) and variantOp(variantId)
-                }.singleOrNull()
-            existing?.let { item ->
-                // Merge duplicate adds instead of rejecting them, then re-check stock
-                // against the combined quantity.
-                val merged = item.quantity + quantity
-                requireProductWithStock(productId, merged, variantId = variantId)
-                item.quantity = merged
-                return@query item.toCartResponse(product.toProductResponse(), variant?.toResponse())
-            }
-
+    ): Cart {
+        val cart =
             try {
-                CartItemDAO.new {
-                    this.userId = userId.entityID(UserTable)
-                    this.productId = productId.entityID(ProductTable)
-                    this.variantId = variant?.id
-                    this.quantity = quantity
-                }.toCartResponse(product.toProductResponse(), variant?.toResponse())
+                query {
+                    requireCartParams(userId, productId, quantity)
+
+                    // Advisory stock check only: read-then-write here is inherently racy (TOCTOU).
+                    // The authoritative check runs at order creation with a row-locked
+                    // effectiveStock(forUpdate = true) read, which re-validates before decrementing.
+                    val (product, variant) = requireCartSelection(productId, quantity, variantId = variantId)
+
+                    val existing =
+                        CartItemDAO.find {
+                            (CartItemTable.userId eq userId) and
+                                (CartItemTable.productId eq productId) and variantOp(variantId)
+                        }.singleOrNull()
+                    if (existing != null) {
+                        // Merge duplicate adds instead of rejecting them, then re-check stock
+                        // against the combined quantity.
+                        val merged = existing.quantity + quantity
+                        requireProductWithStock(productId, merged, variantId = variantId)
+                        existing.quantity = merged
+                        return@query existing.toCartResponse(product.toProductResponse(), variant?.toResponse())
+                    }
+
+                    CartItemDAO.new {
+                        this.userId = userId.entityID(UserTable)
+                        this.productId = productId.entityID(ProductTable)
+                        this.variantId = variant?.id
+                        this.quantity = quantity
+                    }.toCartResponse(product.toProductResponse(), variant?.toResponse())
+                }
             } catch (e: Exception) {
-                // Unique constraint race: concurrent adds → merge into the winner.
-                if ((e.message ?: "").contains("duplicate", ignoreCase = true)) {
+                // Unique constraint race: concurrent add inserted the winner row and
+                // aborted this transaction. Run a fresh transaction to merge into it
+                // and revalidate stock against the combined quantity.
+                if (!e.isUniqueViolation()) throw e
+                query {
+                    requireCartParams(userId, productId, quantity)
+                    val (product, variant) = requireCartSelection(productId, quantity, variantId = variantId)
                     val winner =
                         CartItemDAO.find {
                             (CartItemTable.userId eq userId) and
                                 (CartItemTable.productId eq productId) and variantOp(variantId)
                         }.singleOrNull() ?: throw e
-                    winner.quantity += quantity
+                    val merged = winner.quantity + quantity
+                    requireProductWithStock(productId, merged, variantId = variantId)
+                    winner.quantity = merged
                     winner.toCartResponse(product.toProductResponse(), variant?.toResponse())
-                } else {
-                    throw e
                 }
             }
-        }
+        CatalogCache.invalidateUserRecommendations(userId)
+        return cart
+    }
 
     override suspend fun getCartItems(
         userId: String,
@@ -94,7 +105,13 @@ class CartRepositoryImpl : CartRepository {
         offset: Int,
     ): PaginatedResponse<Cart> =
         query {
-            val base = CartItemTable.selectAll().andWhere { CartItemTable.userId eq userId }
+            // Soft-deleted products are excluded from listing/pagination counts.
+            val base =
+                CartItemTable.innerJoin(ProductTable)
+                    .selectAll()
+                    .andWhere {
+                        (CartItemTable.userId eq userId) and ProductTable.deletedAt.isNull()
+                    }
             base.paginateWithPreload(limit, offset, rowMapper = { it }) { rows ->
                 val productIds = rows.map { it[CartItemTable.productId] }
                 val products =
@@ -161,7 +178,7 @@ class CartRepositoryImpl : CartRepository {
             cartItem.quantity = quantity
 
             cartItem.toCartResponse(product.toProductResponse(), variant?.toResponse())
-        }
+        }.also { CatalogCache.invalidateUserRecommendations(userId) }
 
     override suspend fun removeCartItem(
         userId: String,
@@ -176,14 +193,14 @@ class CartRepositoryImpl : CartRepository {
             val product = requireProduct(cartItem.productId.value)
             cartItem.delete()
             product.toProductResponse()
-        }
+        }.also { CatalogCache.invalidateUserRecommendations(userId) }
 
     override suspend fun clearCart(userId: String): Boolean =
         query {
             userId.requireNotBlank("User ID")
             CartItemTable.deleteWhere { CartItemTable.userId eq userId }
             true
-        }
+        }.also { CatalogCache.invalidateUserRecommendations(userId) }
 
     override suspend fun getCartSummary(userId: String): CartSummaryResponse = summary.getCartSummary(userId)
 }

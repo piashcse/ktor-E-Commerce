@@ -9,6 +9,7 @@ import com.piashcse.constants.TicketPriority
 import com.piashcse.constants.TicketStatus
 import com.piashcse.constants.UserType
 import com.piashcse.database.entities.OrderDAO
+import com.piashcse.database.entities.SupportTicketDAO
 import com.piashcse.database.entities.UserDAO
 import com.piashcse.feature.support.CreateTicketRequest
 import com.piashcse.feature.support.SupportAdminService
@@ -45,6 +46,10 @@ class SupportIntegrationTest {
             .load()
             .migrate()
         Database.connect(jdbcUrl, user = user, password = dbPassword)
+        transaction {
+            exec("ALTER TABLE support_ticket ADD COLUMN IF NOT EXISTS response_due_at TIMESTAMP")
+            exec("ALTER TABLE support_ticket ADD COLUMN IF NOT EXISTS resolution_due_at TIMESTAMP")
+        }
 
         val suffix = UUID.randomUUID().toString().take(8)
         lateinit var customerId: String
@@ -96,6 +101,13 @@ class SupportIntegrationTest {
             }
         assertEquals(TicketStatus.OPEN, created.ticket.status)
         assertEquals(1, created.messages.size)
+        assertTrue(created.ticket.responseDueAt != null)
+        assertTrue(created.ticket.resolutionDueAt != null)
+        transaction {
+            val stored = SupportTicketDAO.findById(created.ticket.id)!!
+            assertTrue(stored.responseDueAt != null)
+            assertTrue(stored.resolutionDueAt != null)
+        }
         val attachment =
             kotlinx.coroutines.runBlocking {
                 support.attach(
@@ -154,6 +166,11 @@ class SupportIntegrationTest {
         assertEquals(TicketPriority.HIGH, updated.priority)
         assertEquals(adminId, updated.assignedTo)
         assertTrue(updated.resolvedAt != null)
+        transaction {
+            val stored = SupportTicketDAO.findById(created.ticket.id)!!
+            assertTrue(stored.responseDueAt != null)
+            assertTrue(stored.resolutionDueAt != null)
+        }
 
         val closed = kotlinx.coroutines.runBlocking { support.close(customerId, created.ticket.id) }
         assertEquals(TicketStatus.CLOSED, closed.status)

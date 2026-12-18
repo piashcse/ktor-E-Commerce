@@ -1,11 +1,11 @@
 package com.piashcse.feature.auth
 
-import at.favre.lib.crypto.bcrypt.BCrypt
 import com.piashcse.constants.AppConstants
 import com.piashcse.constants.Message
 import com.piashcse.constants.UserType
 import com.piashcse.database.entities.LoginResponse
-import com.piashcse.event.EventBus
+import com.piashcse.event.OutboxAggregate
+import com.piashcse.event.OutboxPublisher
 import com.piashcse.event.SendEmailEvent
 import com.piashcse.event.UserRegisteredEvent
 import com.piashcse.mapper.toUserResponse
@@ -33,7 +33,9 @@ class UserAuthenticationService(
         val result = authRepo.register(registerRequest)
         when (result) {
             is RegistrationResult.Created -> {
-                EventBus.publish(
+                OutboxPublisher.enqueue(
+                    OutboxAggregate.AUTH,
+                    result.id,
                     UserRegisteredEvent(
                         userId = result.id,
                         email = result.email,
@@ -53,7 +55,9 @@ class UserAuthenticationService(
         otp: String? = null,
     ) {
         val code = otp ?: authRepo.getRegistrationOtp(userId)
-        EventBus.publish(
+        OutboxPublisher.enqueue(
+            OutboxAggregate.AUTH,
+            userId,
             SendEmailEvent(
                 to = email,
                 subject = AppConstants.SmtpServer.OTP_SUBJECT,
@@ -84,6 +88,21 @@ class UserAuthenticationService(
         authRepo.lockAccount(email, type, AppConstants.Authentication.ACCOUNT_LOCKOUT_MINUTES, ip)
     }
 
+    private suspend fun recordFailure(
+        email: String,
+        type: UserType,
+        ip: String?,
+        actorId: String?,
+        action: String,
+    ): Int {
+        val attemptCount = authRepo.recordFailedAttempt(email, type, ip)
+        actorId?.let { auditAuth(it, action, "USER", it, "Failed login attempt", outcome = "FAILURE", ipAddress = ip) }
+        if (attemptCount >= AppConstants.Authentication.MAX_LOGIN_ATTEMPTS) {
+            lockAccount(email, type, ip)
+        }
+        return attemptCount
+    }
+
     suspend fun login(
         loginRequest: LoginRequest,
         ipAddress: String? = null,
@@ -101,25 +120,18 @@ class UserAuthenticationService(
 
         val user = authRepo.findUserByEmailAndType(loginRequest.email, userTypeEnum)
         if (user == null) {
-            val attemptCount = authRepo.recordFailedAttempt(loginRequest.email, userTypeEnum, ipAddress)
+            // Spend the same BCrypt work as an existing account to avoid timing enumeration.
+            PasswordHasher.verifyDummy(loginRequest.password)
+            val attemptCount = recordFailure(loginRequest.email, userTypeEnum, ipAddress, null, "USER_LOGIN_FAILED")
             if (attemptCount >= AppConstants.Authentication.MAX_LOGIN_ATTEMPTS) {
-                lockAccount(loginRequest.email, userTypeEnum, ipAddress)
                 throw ValidationException(Message.Auth.accountLocked(AppConstants.Authentication.ACCOUNT_LOCKOUT_MINUTES))
             }
             throw InvalidCredentialsException(remainingAttempts = AppConstants.Authentication.MAX_LOGIN_ATTEMPTS - attemptCount)
         }
 
-        if (!BCrypt.verifyer().verify(loginRequest.password.toCharArray(), user.password).verified) {
-            val attemptCount = authRepo.recordFailedAttempt(loginRequest.email, userTypeEnum, ipAddress)
-            EventBus.publishAdminAction(
-                Triple(user.id.value, user.email, user.userType.name),
-                "LOGIN_FAILED",
-                "USER",
-                user.id.value,
-                "Failed login attempt",
-            )
+        if (!PasswordHasher.verify(loginRequest.password, user.password)) {
+            val attemptCount = recordFailure(loginRequest.email, userTypeEnum, ipAddress, user.id.value, "USER_LOGIN_FAILED")
             if (attemptCount >= AppConstants.Authentication.MAX_LOGIN_ATTEMPTS) {
-                lockAccount(loginRequest.email, userTypeEnum, ipAddress)
                 throw ValidationException(Message.Auth.accountLocked(AppConstants.Authentication.ACCOUNT_LOCKOUT_MINUTES))
             }
             throw InvalidCredentialsException(remainingAttempts = AppConstants.Authentication.MAX_LOGIN_ATTEMPTS - attemptCount)
@@ -128,34 +140,43 @@ class UserAuthenticationService(
         if (!user.isActive) throw ValidationException(Message.Auth.ACCOUNT_DEACTIVATED)
         if (!user.isVerified) throw ValidationException(Message.Auth.ACCOUNT_NOT_VERIFIED)
 
-        // Use the already-loaded user: avoids a second lookup on every login.
-        val matchedStep =
-            if (!user.mfaEnabled) {
-                null
-            } else {
-                user.mfaSecret?.let { mfaService.verifyStoredStep(it, loginRequest.mfaCode.orEmpty()) }
-            }
-        val mfaValid =
-            !user.mfaEnabled ||
-                (matchedStep != null && matchedStep > (user.mfaLastUsedStep ?: Long.MIN_VALUE))
-        if (mfaValid && matchedStep != null) {
-            // Persist in a repository transaction: mutating the DAO returned by
-            // findUserByEmailAndType after its transaction closes throws in Exposed.
-            authRepo.recordMfaStep(user.id.value, matchedStep)
-        }
-        if (!mfaValid) {
-            val attemptCount = authRepo.recordFailedAttempt(loginRequest.email, userTypeEnum, ipAddress)
-            if (attemptCount >= AppConstants.Authentication.MAX_LOGIN_ATTEMPTS) {
-                lockAccount(loginRequest.email, userTypeEnum, ipAddress)
-                throw ValidationException(Message.Auth.accountLocked(AppConstants.Authentication.ACCOUNT_LOCKOUT_MINUTES))
-            }
+        if (user.mfaEnabled) {
             if (loginRequest.mfaCode.isNullOrBlank()) throw MfaRequiredException()
-            throw InvalidMfaCodeException()
+            val secret = user.mfaSecret ?: throw ValidationException("MFA is not configured")
+            val mfaValid =
+                mfaService.verifyAndConsumeLoginCode(
+                    userId = user.id.value,
+                    storedSecret = secret,
+                    lastUsedStep = user.mfaLastUsedStep,
+                    code = loginRequest.mfaCode,
+                    authRepo = authRepo,
+                )
+            if (!mfaValid) {
+                val attemptCount =
+                    recordFailure(
+                        loginRequest.email,
+                        userTypeEnum,
+                        ipAddress,
+                        user.id.value,
+                        "USER_LOGIN_MFA_FAILED",
+                    )
+                if (attemptCount >= AppConstants.Authentication.MAX_LOGIN_ATTEMPTS) {
+                    throw ValidationException(Message.Auth.accountLocked(AppConstants.Authentication.ACCOUNT_LOCKOUT_MINUTES))
+                }
+                throw InvalidMfaCodeException()
+            }
         }
 
         resetLoginAttempts(loginRequest.email, userTypeEnum, ipAddress)
         val tokenPair = authRepo.generateTokenPair(user.id.value, user.email, user.userType.name)
         authRepo.storeRefreshToken(user.id.value, tokenPair.refreshToken)
+        auditAuth(
+            actorUserId = user.id.value,
+            action = "USER_LOGIN_SUCCESS",
+            resourceType = "USER",
+            resourceId = user.id.value,
+            ipAddress = ipAddress,
+        )
         return LoginResponse(user.toUserResponse(), tokenPair.accessToken, tokenPair.refreshToken, tokenPair.expiresIn)
     }
 
@@ -176,7 +197,9 @@ class UserAuthenticationService(
                 authRepo.findResetUserByEmail(forgotPasswordRequest.email, forgotPasswordRequest.userType)
             }.getOrNull() ?: return
         val otp = authRepo.forgotPassword(forgotPasswordRequest)
-        EventBus.publish(
+        OutboxPublisher.enqueue(
+            OutboxAggregate.AUTH,
+            user.id.value,
             SendEmailEvent(
                 to = user.email,
                 subject = AppConstants.SmtpServer.RESET_SUBJECT,

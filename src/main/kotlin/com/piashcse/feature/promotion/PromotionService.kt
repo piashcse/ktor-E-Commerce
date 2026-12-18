@@ -92,6 +92,9 @@ data class PromotionMatch(
     val type: PromotionType,
     val discount: BigDecimal,
     val freeShipping: Boolean,
+    val usageLimit: Int? = null,
+    val usageCount: Int = 0,
+    val shopId: String? = null,
 )
 
 class PromotionService {
@@ -137,27 +140,53 @@ class PromotionService {
             type = promotion.type,
             discount = Money.scale2(discount),
             freeShipping = promotion.type == PromotionType.FREE_SHIPPING,
+            usageLimit = promotion.usageLimit,
+            usageCount = promotion.usageCount,
+            shopId = promotion.shopId?.value,
         )
     }
 
+    /**
+     * Evaluates automatic promotions per shop so multi-shop carts use each
+     * shop's eligible seller promotion (or its eligible platform promotion)
+     * against that shop's own subtotal. Locks candidate promotion rows.
+     */
+    fun evaluateForShopsTx(shopSubtotalsUsd: Map<String, BigDecimal>): Map<String, PromotionMatch> =
+        shopSubtotalsUsd.entries
+            .mapNotNull { (shopId, amountUsd) ->
+                if (amountUsd <= BigDecimal.ZERO) {
+                    null
+                } else {
+                    evaluateTx(amountUsd, setOf(shopId))?.let { shopId to it }
+                }
+            }.toMap()
+
     suspend fun evaluate(amountUsd: BigDecimal): PromotionMatch? = query { evaluateTx(amountUsd) }
 
-    /** Must be called inside the same DB transaction as the order write. */
+    /**
+     * Atomically reserves usage rows for all split orders. Must be called
+     * inside the same DB transaction as the order write. Either every requested
+     * usage fits under the limit (counter and rows are written together) or the
+     * whole placement is rejected; rows are never inserted without the counter.
+     */
     fun markUsedTx(
         promotionId: String,
         userId: String,
         orderIds: List<String>,
         checkoutReference: String,
     ) {
+        if (orderIds.isEmpty()) return
         val promotion =
             PromotionDAO.find { PromotionTable.id eq promotionId }
                 .forUpdate()
                 .firstOrNull() ?: return
-        if (promotion.usageLimit?.let { promotion.usageCount + orderIds.size <= it } ?: true) {
-            // Each split order owns one usage row; keep the counter equal to
-            // the number of active rows so per-order reversal is exact.
-            promotion.usageCount += orderIds.size
+        val limit = promotion.usageLimit
+        if (limit != null && promotion.usageCount + orderIds.size > limit) {
+            throw ValidationException("Promotion usage limit reached")
         }
+        // Each split order owns one usage row; keep the counter equal to the
+        // number of active rows so per-order reversal is exact.
+        promotion.usageCount += orderIds.size
         orderIds.forEach { orderId ->
             PromotionUsageDAO.new {
                 this.promotionId = promotion.id
@@ -167,6 +196,23 @@ class PromotionService {
                 this.usedAt = currentUtc()
             }
         }
+    }
+
+    /** Reserves one usage row per matched split order, grouped per promotion. */
+    fun markMatchesUsedTx(
+        matchesByShop: Map<String, PromotionMatch>,
+        orderIdByShop: Map<String, String>,
+        userId: String,
+        checkoutReference: String,
+    ) {
+        matchesByShop.entries
+            .groupBy { it.value.id }
+            .forEach { (promotionId, entries) ->
+                val orderIds = entries.mapNotNull { orderIdByShop[it.key] }
+                if (orderIds.isNotEmpty()) {
+                    markUsedTx(promotionId, userId, orderIds, checkoutReference)
+                }
+            }
     }
 
     suspend fun markUsed(

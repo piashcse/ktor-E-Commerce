@@ -2,6 +2,11 @@
 
 Manage the authenticated customer's shopping cart, update item quantities, and calculate cart checkout totals.
 
+Cart lines store only product/variant/quantity; prices, discounts and stock are always resolved
+live from the catalog (price reconciliation happens on every read). Soft-deleted products are
+excluded from cart listings, summaries, subtotals, shop summaries and `itemCount`. Concurrent
+adds merge into the existing line only after revalidating stock against the combined quantity.
+
 ---
 
 ## Authentication

@@ -11,6 +11,17 @@ class RbacService {
 
     suspend fun permissionsForUser(user: UserDAO): Set<String> = users.permissionsForUser(user)
 
+    suspend fun activeShopIds(
+        userId: String,
+        authzVersion: Int? = null,
+    ): Set<String> = users.activeShopIds(userId, authzVersion)
+
+    suspend fun permissionsForShop(
+        userId: String,
+        shopId: String,
+        authzVersion: Int? = null,
+    ): Set<String> = users.permissionsForShop(userId, shopId, authzVersion)
+
     suspend fun canGrantRole(
         actorUserId: String,
         roleCode: String,

@@ -2,6 +2,14 @@
 
 Delivery methods, prices and delivery estimates.
 
+Methods have an `isActive` flag and are soft-deleted (`deletedAt`) instead of physically
+removed, preserving historical order references. Public checkout listing returns only active,
+non-deleted methods; deleting a method deactivates and soft-deletes it. Admin/seller
+create/update bodies accept an optional `isActive` toggle (create defaults to active; update
+leaves it unchanged when omitted). Checkout rejects inactive/deleted methods, and a
+shop-scoped method is only valid when the cart belongs to that single shop (shops must be
+approved). Orders snapshot the chosen method id, name and observed base price.
+
 **Admin URL:** `http://localhost:8080/api/v1/admin/shipping-methods` (Admin)
 
 > [!NOTE]

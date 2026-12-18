@@ -36,14 +36,22 @@ fun Application.configureAuth() {
             validate { credential ->
                 val token = bearerToken()
                 val cacheKey = token?.let { "blacklisted_token:$it" }
-                val cachedBlacklist = cacheKey?.let { CacheService.cache.get<Boolean>(it) }
+                val cachedBlacklist = cacheKey?.let { runCatching { CacheService.cache.get<Boolean>(it) }.getOrNull() }
                 if (cachedBlacklist == true) {
                     authLog.warn("Blacklisted token rejected (from cache)")
                     return@validate null
                 }
-                // A negative cache is short (10s) so revocation propagates quickly
-                // while avoiding a blacklist-table lookup on every request.
-                val queryBlacklist = token != null && cachedBlacklist == null
+                // Safe negative cache: entries are keyed by a global blacklist
+                // epoch that rotates whenever any token is revoked, so a new
+                // logout invalidates stale "not revoked" entries on every node.
+                val blacklistEpoch =
+                    runCatching {
+                        CacheService.cache.get<String>(com.piashcse.feature.auth.AuthSessionService.BLACKLIST_EPOCH_CACHE_KEY)
+                    }.getOrNull()
+                val negativeCacheKey =
+                    if (blacklistEpoch != null && token != null) "blacklist_ok:$blacklistEpoch:$token" else null
+                val cachedNotBlacklisted =
+                    negativeCacheKey?.let { key -> runCatching { CacheService.cache.get<Boolean>(key) }.getOrNull() }
 
                 val userId = credential.payload.getClaim("userId").asString()
                 val email = credential.payload.getClaim("email").asString()
@@ -58,16 +66,17 @@ fun Application.configureAuth() {
                 val (isBlacklisted, dbUser) =
                     query {
                         val blacklisted =
-                            queryBlacklist &&
+                            cachedNotBlacklisted != true &&
                                 token != null &&
                                 BlacklistedTokenDAO.find { BlacklistedTokenTable.token eq token }.firstOrNull() != null
                         val user = UserDAO.findById(userId)
                         blacklisted to user
                     }
-                // Cache only positive revocations. A negative hit must not keep
-                // a token alive on another node for the TTL window.
                 if (cacheKey != null && isBlacklisted) {
-                    CacheService.cache.set(cacheKey, true, 10)
+                    runCatching { CacheService.cache.set(cacheKey, true, AppConstants.Authentication.JWT_EXPIRY_SECONDS) }
+                }
+                if (negativeCacheKey != null && !isBlacklisted && cachedNotBlacklisted != true) {
+                    runCatching { CacheService.cache.set(negativeCacheKey, true, 10) }
                 }
                 if (isBlacklisted) {
                     authLog.warn("Blacklisted token rejected (from database)")

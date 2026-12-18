@@ -4,7 +4,7 @@ import com.piashcse.constants.PolicyType
 import com.piashcse.constants.UserType
 import com.piashcse.database.entities.*
 import com.piashcse.database.entities.base.currentUtc
-import com.piashcse.event.EventBus
+import com.piashcse.event.AdminAudit
 import com.piashcse.mapper.toPolicyConsentResponse
 import com.piashcse.model.request.PolicyConsentRequest
 import com.piashcse.model.response.UserPolicyConsentResponse
@@ -66,12 +66,7 @@ class ConsentRepositoryImpl : ConsentRepository {
                     policyContentHash = sha256Hex(policy.content)
                 }
 
-            EventBus.publishAdminAction(
-                Triple(userId, user.email, user.userType.name),
-                "CONSENT_GRANTED",
-                "CONSENT",
-                consent.id.value,
-            )
+            AdminAudit.publish(userId, "CONSENT_GRANTED", "CONSENT", consent.id.value)
             consent.toPolicyConsentResponse()
         }
 
@@ -120,13 +115,7 @@ class ConsentRepositoryImpl : ConsentRepository {
                 consent.verifyOwnership(userId, "Consent") { it.userId.value }
             }
             if (consent.revokedAt == null) consent.revokedAt = currentUtc()
-            val actor = runCatching { UserDAO.findById(userId) }.getOrNull()
-            EventBus.publishAdminAction(
-                Triple(userId, actor?.email.orEmpty(), actor?.userType?.name ?: userType.name),
-                "CONSENT_REVOKED",
-                "CONSENT",
-                consentId,
-            )
+            AdminAudit.publish(userId, "CONSENT_REVOKED", "CONSENT", consentId)
             true
         }
 

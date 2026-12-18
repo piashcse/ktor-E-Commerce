@@ -83,18 +83,24 @@ Custom roles may include codes that do not have an enum constant yet. Route gate
 ## 4. Effective permissions
 
 ```
-effective(user) =
+global(user) =
   union(permissions of active platform roles)
-  ∪ union(permissions of active shop memberships)
+
+shop(user, shopId) =
+  union(permissions of active SHOP roles for the ACTIVE membership in shopId)
 ```
+
+SHOP role permissions are **never unioned into the global principal**. Seller portal requests
+require an explicit shop context (single active membership, or `X-Shop-Id` / `?shopId=` when the
+user belongs to multiple shops) and are checked against `shop(user, shopId)`.
 
 Rules:
 
-- If the user has **no assignments**, the legacy `UserType.defaultPermissions()` mapping is used for customers and sellers. This keeps existing behavior working.
+- If the user has **no platform role assignments**, the legacy `UserType.defaultPermissions()` mapping is used for customers and sellers. This keeps onboarding behavior working.
 - Platform admins are the exception: an `ADMIN`/`SUPER_ADMIN` with no role assignment gets **no permissions**, so an orphaned admin can never fall back to full access.
-- If the user has **any assignment**, the result is exact. An assigned role with no permissions grants nothing.
-- Results are cached by `userId + authz_version` for 60 seconds.
-- Any role assignment or membership change increments `authz_version`, so the next request resolves fresh permissions.
+- If the user has **any platform assignment**, the global result is exact. An assigned role with no permissions grants nothing.
+- Global results are cached by `userId + authz_version` for 60 seconds; shop membership/shop permission lookups are cached by `userId + authz_version (+ shopId)` for 30 seconds.
+- Any role assignment or membership change increments `authz_version`, so the next request resolves fresh permissions. Privilege changes also increment `token_version` and revoke sessions.
 
 ## 5. Authentication flow
 
@@ -106,11 +112,17 @@ Rules:
 
 `JwtTokenRequest.hasPermission()`:
 
-- JWT: checks the resolved permission set (code or legacy enum name).
-- API key: checks explicit scopes (legacy enum names or codes).
+- JWT: checks the resolved global permission set (code or legacy enum name).
+- API key: checks explicit scopes (legacy enum names or codes) and fails closed on unmapped seller paths.
 - Fallback: role defaults only when no resolved set was supplied.
 
-API keys are validated against the owner's effective permissions at creation **and** at authentication, so a role change narrows an existing key.
+`ShopMemberAuthorizationPlugin` enforces shop-scoped permissions on every `/api/v1/seller/*` route.
+Seller accounts with no active shop membership retain legacy seller defaults for onboarding (e.g.
+creating the first shop). Active members must hold the route's mapped permission in the selected
+shop's SHOP roles. Multi-shop users must pass `X-Shop-Id`; ambiguous requests are denied.
+
+API keys are validated against the owner's effective global permissions at creation **and** at
+authentication, so a role change narrows an existing key.
 
 ## 6. Seeded roles
 
@@ -171,7 +183,10 @@ PUT    /api/v1/seller/members/{id}/roles
 DELETE /api/v1/seller/members/{id}
 ```
 
-The seller must own the shop. The invitation token is returned once; deliver it by email.
+The seller must own the shop. The invitation token is returned once and an invitation email is
+enqueued through the transactional outbox. Invitations expire after 7 days; accepting an expired
+invitation commits the EXPIRED status transition and acceptance is audited. Membership and role
+changes bump `authz_version` and invalidate membership caches.
 
 ### Shared
 
@@ -229,11 +244,11 @@ The following admin groups now require explicit permissions instead of relying o
 | `admin/dashboard`, queues, analytics | `dashboard:read` |
 | `admin/b2b` | `b2b:manage` |
 
-Mixed customer/seller/admin routes use `requireAdminPermission(...)` so a narrowly-scoped admin cannot bypass the permission gate through a customer or seller endpoint. `sellerAuth` is exact `SELLER` only; admins use the admin console.
+Mixed customer/seller/admin routes use `requireAdminPermission(...)` so a narrowly-scoped admin cannot bypass the permission gate through a customer or seller endpoint. `sellerAuth` accepts SELLER accounts and active shop members (including CUSTOMER accounts with an ACTIVE membership); admins use the admin console.
 
 ## 10. Behavior changes from the old model
 
-- `sellerAuth` now allows **exact `SELLER`** accounts only. Admins use the admin console instead of inheriting seller routes.
+- `sellerAuth` accepts `SELLER` accounts and active shop members (including `CUSTOMER` staff). Admins use the admin console instead of inheriting seller routes. Shop staff are restricted to the permissions of their SHOP role in the explicit shop context; SHOP roles never grant global permissions.
 - Customer order detail, refund evidence and invoice routes no longer give admins implicit access. Admin access is checked with `requireAdminPermission(...)` (`order:manage` / `refund:manage`) or through the admin routes.
 - `notifications/send` requires `notification:send` instead of any admin/seller role.
 - Feature flags now require `feature_flag:manage`; a plain `ADMIN` no longer gets implicit access (only `SUPER_ADMIN`/`platform:developer` do).
@@ -243,11 +258,9 @@ Mixed customer/seller/admin routes use `requireAdminPermission(...)` so a narrow
 
 ## 11. Known limitations / next phase
 
-- Seller **service** authorization still uses `requireSellerByUserId` and `sellerOwnsShop`. Invited staff have a membership, but seller endpoints that require a `seller` row will reject them. The next phase is to replace those checks with `requireShopPermission(user, shopId, permission)`.
-- Invited staff should be `SELLER` accounts to enter the seller center in this phase. A `CUSTOMER` invitee can accept and receive a membership, but the seller portal gate will reject them until membership-based portal access lands.
 - Route gates are still coarse (`CATALOG_MANAGE`, not `catalog:read` / `catalog:write`). Granular route gates can be added incrementally.
+- Seller service repositories still mostly resolve the caller's shop via `requireSellerShopId` / `findSellerByUserId`; multi-shop staff fail closed there until handlers pass `call.currentShopIdOrNull()` through to repositories. The route gate records the explicit shop context.
 - `platform:finance_approver` and `platform:finance_payer` currently share the coarse `payout:manage` code. Split into `payout:approve` and `payout:pay` when payout endpoints are migrated.
-- Invitation emails are not sent yet; the token is returned by the API.
 - `SUPER_ADMIN` should be removed from `UserType` after a data backfill and client migration.
 - B2B company memberships are out of scope.
 

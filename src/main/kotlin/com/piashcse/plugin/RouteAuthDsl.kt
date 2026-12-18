@@ -5,9 +5,12 @@ import com.piashcse.constants.AppConstants.Authentication.JWT_AUTHENTICATOR
 import com.piashcse.constants.Permission
 import com.piashcse.constants.UserType
 import com.piashcse.constants.defaultPermissions
+import com.piashcse.feature.rbac.activeShopIds
+import com.piashcse.feature.rbac.resolveShopPermissions
 import com.piashcse.model.request.JwtTokenRequest
 import com.piashcse.utils.common.ApiError
 import com.piashcse.utils.common.ApiErrorCode
+import com.piashcse.utils.extension.ShopIdAttributeKey
 import com.piashcse.utils.validator.ForbiddenException
 import io.ktor.http.*
 import io.ktor.server.application.*
@@ -182,11 +185,14 @@ private fun Route.authorized(
 // Convenience Scope Functions for drastically cleaner routing semantics
 
 /**
- * Coarse scope for a seller API key. Seller accounts still have all role
- * defaults; a scoped key is restricted to the matching subset.
+ * Maps a seller portal path to the coarse permission required. Returns null for
+ * unknown paths so both JWT and API-key callers fail closed instead of falling
+ * through with arbitrary access.
  */
-private fun sellerScopeFor(path: String): Permission? =
-    when (path.removePrefix("/api/v1/seller/").substringBefore('/')) {
+private fun sellerScopeFor(path: String): Permission? {
+    val sellerPath = path.removePrefix("/api/v1/seller/")
+    if (sellerPath == path) return null
+    return when (sellerPath.substringBefore('/')) {
         "shops", "members", "kyc", "commission" -> Permission.SHOP_MANAGE
         "products", "inventories", "warehouses" -> Permission.INVENTORY_MANAGE
         "orders", "pickup-orders", "pos", "b2b" -> Permission.ORDER_MANAGE
@@ -197,11 +203,16 @@ private fun sellerScopeFor(path: String): Permission? =
         "coupons", "promotions", "shipping-methods", "reviews" -> Permission.ORDER_MANAGE
         else -> null
     }
+}
 
 /**
- * Seller routes are available to seller accounts and to accepted shop staff.
- * The latter are CUSTOMER accounts with an active shop_member row; their
- * services resolve the inviting shop through findSellerByUserId().
+ * Seller routes are available to seller accounts and to active shop staff.
+ *
+ * Shop staff (including CUSTOMER accounts) are authorized against the SHOP
+ * roles of one explicit shop context; SHOP role permissions are never unioned
+ * into global principals. The shop context is selected from `X-Shop-Id` (or a
+ * `shopId` query parameter) when a user belongs to multiple shops, and is
+ * stored on the call via [ShopIdAttributeKey].
  */
 val ShopMemberAuthorizationPlugin =
     createRouteScopedPlugin(name = "ShopMemberAuthorizationPlugin") {
@@ -212,20 +223,66 @@ val ShopMemberAuthorizationPlugin =
                 call.respondAuthError(HttpStatusCode.Unauthorized, "Missing or invalid token")
                 return@on
             }
-            val membershipKey = "shopmember:${principal.userId}"
-            val cachedMembership = com.piashcse.service.CacheService.cache.get<Boolean>(membershipKey)
-            val isShopMember =
-                cachedMembership ?: runCatching {
-                    com.piashcse.utils.extension.query {
-                        com.piashcse.utils.extension.findSellerByUserId(principal.userId) != null
-                    }
-                }.getOrDefault(false).also { isMember ->
-                    com.piashcse.service.CacheService.cache.set(membershipKey, isMember, 30)
+            val requiredPermission = sellerScopeFor(call.request.path())
+            if (requiredPermission == null) {
+                call.respondAuthError(HttpStatusCode.Forbidden, "Permission Denied: unknown seller route")
+                return@on
+            }
+
+            if (principal.isApiKey) {
+                val allowed = principal.hasRole(UserType.SELLER) && principal.hasPermission(requiredPermission)
+                if (!allowed) {
+                    call.respondAuthError(HttpStatusCode.Forbidden, "Permission Denied: seller access required")
                 }
-            val allowed = principal.hasRole(UserType.SELLER) || isShopMember
-            val scopeOk =
-                !principal.isApiKey || sellerScopeFor(call.request.path())?.let { principal.hasPermission(it) } != false
-            if (!allowed || !scopeOk) {
+                return@on
+            }
+
+            val isSellerAccount = principal.hasRole(UserType.SELLER)
+            val membershipLookup = runCatching { activeShopIds(principal.userId, principal.authzVersion) }
+            if (membershipLookup.isFailure && !isSellerAccount) {
+                call.respondAuthError(HttpStatusCode.Forbidden, "Permission Denied: seller access required")
+                return@on
+            }
+            // DB-free route tests (and transient DB failures) for SELLER accounts
+            // fall back to the legacy seller default permissions.
+            val memberShopIds = membershipLookup.getOrDefault(emptySet())
+
+            val requestedShopId =
+                call.request.headers["X-Shop-Id"]?.takeIf { it.isNotBlank() }
+                    ?: call.request.queryParameters["shopId"]?.takeIf { it.isNotBlank() }
+            val selectedShopId =
+                when {
+                    requestedShopId != null -> requestedShopId.takeIf { it in memberShopIds }
+                    memberShopIds.size == 1 -> memberShopIds.single()
+                    memberShopIds.size > 1 -> null
+                    else -> null
+                }
+
+            if (memberShopIds.size > 1 && requestedShopId == null) {
+                call.respondAuthError(HttpStatusCode.Forbidden, "Explicit shop context required (X-Shop-Id)")
+                return@on
+            }
+            if (requestedShopId != null && selectedShopId == null) {
+                call.respondAuthError(HttpStatusCode.Forbidden, "Invalid shop context")
+                return@on
+            }
+
+            val hasAccess =
+                if (selectedShopId != null) {
+                    val shopPermissions =
+                        runCatching {
+                            resolveShopPermissions(principal.userId, selectedShopId, principal.authzVersion)
+                        }.getOrDefault(emptySet())
+                    call.attributes.put(ShopIdAttributeKey, selectedShopId)
+                    requiredPermission.code in shopPermissions || requiredPermission.name in shopPermissions
+                } else if (isSellerAccount && memberShopIds.isEmpty()) {
+                    // Pre-shop seller onboarding (e.g. creating the first shop).
+                    requiredPermission in UserType.SELLER.defaultPermissions()
+                } else {
+                    false
+                }
+
+            if (!hasAccess) {
                 call.respondAuthError(HttpStatusCode.Forbidden, "Permission Denied: seller access required")
             }
         }

@@ -40,10 +40,17 @@ REQUESTED --approve--> APPROVED --pay--> PAID
     +-------reject----------+--> REJECTED
 ```
 
-- A seller can only have one open request at a time; the balance is reserved when the request is created.
-- Rejecting a request releases the reserved balance.
-- `pay` is the only transition that records the external transfer; it requires `APPROVED` status.
-- Suspended sellers and shops without `APPROVED` status cannot request payouts.
+- A seller can only have one open (`REQUESTED`/`APPROVED`) request at a time; the balance is reserved when the request is created.
+- Requests must withdraw the full available balance for the selected currency and meet the minimum of `1.00`.
+- `payoutMethod` may be supplied when requesting; `pay` accepts optional `payoutMethod` and
+  `transferReference` metadata and records the acting admin/time.
+- Rejecting a request releases the reserved balance. Refunded/canceled order rows are zeroed and
+  detached from any open request; request totals always equal the sum of attached rows.
+- `pay` is the only transition that records the external transfer; it requires `APPROVED` status and
+  refuses canceled/refunded orders.
+- Suspended sellers, KYC-unverified sellers and shops without `APPROVED` status cannot request payouts.
+- `Idempotency-Key` replays must match the original amount and currency, otherwise `409` is returned;
+  status events are published only when a request is first created.
 
 ## Request a payout
 
@@ -55,6 +62,13 @@ curl -X 'POST' \
   -H 'Content-Type: application/json' \
   -d '{"amount": "250.00"}'
 ```
+
+## Statement accounting
+
+Statements are grouped by currency and tax/debt-aware: refunded payout rows are reported separately
+and excluded from gross sales/commission/net payout; `taxCollected` is net of tax refunds;
+`debtRecovered`/`debtOutstanding` and currency-grouped `available` are derived from the shared
+payout balance/debt ledger. CSV exports are bounded to 10,000 rows.
 
 ## Admin marks a payout paid
 

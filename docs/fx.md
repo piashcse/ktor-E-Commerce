@@ -4,13 +4,21 @@ Stored FX rates used for non-USD checkout, refunds and payouts.
 
 Rates are expressed as units of the target currency per 1 USD. Supported currencies are
 `USD`, `EUR`, `GBP`, `BDT` and `INR`. A rate older than `FX_MAX_AGE_HOURS` (default `168`)
-is rejected for new checkout calculations.
+is rejected for new checkout calculations. Every rate update appends an immutable snapshot to
+the FX rate history for auditing; orders persist the applied `currency` and `fxRate` on the
+order itself.
+
+#### Rate history
+
+`GET /api/v1/admin/fx-rates/history?targetCurrency=EUR` returns `FxRateResponse` rows newest
+first (omit `targetCurrency` for all currencies).
 
 ## Admin endpoints
 
 | Method | Endpoint | Description | Authentication Required |
 |---|---|---|---|
 | <span class="method-badge get">GET</span> | `/api/v1/admin/fx-rates` | List stored rates | Yes (Admin) |
+| <span class="method-badge get">GET</span> | `/api/v1/admin/fx-rates/history` | List append-only rate history (optional `targetCurrency`) | Yes (Admin) |
 | <span class="method-badge put">PUT</span> | `/api/v1/admin/fx-rates/{targetCurrency}` | Set/refresh a rate | Yes (Admin) |
 | <span class="method-badge get">GET</span> | `/api/v1/fx-rates` | List FX rates | No |
 

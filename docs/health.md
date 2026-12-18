@@ -16,7 +16,7 @@ Ktor-E-Commerce provides dedicated health check endpoints outside the `/api/v1` 
 |:---|:---|:---|:---|:---|
 | <span class="method-badge get">GET</span> | `/health` | Basic application ping | Application runtime | `200 OK` |
 | <span class="method-badge get">GET</span> | `/health/live` | Kubernetes Liveness probe | Application process active | `200 OK` |
-| <span class="method-badge get">GET</span> | `/health/ready` | Kubernetes Readiness probe | Database connection pool (`SELECT 1`) | `200 OK` or `503 Service Unavailable` |
+| <span class="method-badge get">GET</span> | `/health/ready` | Kubernetes Readiness probe | Bounded database probe pools (`SELECT 1`), Redis cache status, worker leadership | `200 OK` or `503 Service Unavailable` |
 
 ---
 
@@ -57,7 +57,7 @@ curl -i http://localhost:8080/health/live
   <span class="auth-badge public">Public / No Auth Required</span>
 </div>
 
-Executes an active test query (`SELECT 1`) against the PostgreSQL database connection pool with a **3,000 ms timeout**. If the database is unreachable or connection pools are exhausted, the endpoint responds with `503 Service Unavailable` so the load balancer temporarily diverts traffic.
+Executes an active `SELECT 1` (2s JDBC query timeout) on dedicated readiness probe pools with a **3,000 ms overall timeout**, then reports Redis cache health and background-worker leadership. Redis degradation does not fail readiness because cache/rate-limit operations fall back locally; database failure (or a configured read replica being unreachable) returns `503 Service Unavailable` with the standard `ApiError` shape. Compact `X-Readiness-Database`, `X-Readiness-Redis` and `X-Readiness-Workers` headers are included on both success and failure responses.
 
 #### Request
 
@@ -70,7 +70,13 @@ curl -i http://localhost:8080/health/ready
 === "200 OK (Healthy)"
     ```json
     {
-      "message": "READY"
+      "message": "READY",
+      "checks": {
+        "database": "UP",
+        "replica": "DISABLED",
+        "redis": "DISABLED",
+        "workers": "async-worker=UP; leaders=maintenance-cleanup,outbox-poller; standby=none"
+      }
     }
     ```
 

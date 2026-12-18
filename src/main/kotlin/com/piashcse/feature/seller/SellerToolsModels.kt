@@ -15,6 +15,9 @@ data class SellerReviewRequest(
 ) {
     init {
         if (rating !in 1..5) throw FieldValidationException(listOf(FieldViolation("rating", "Rating must be 1..5")))
+        if (comment != null && comment.length > 5000) {
+            throw FieldValidationException(listOf(FieldViolation("comment", "Comment must be at most 5000 characters")))
+        }
     }
 }
 
@@ -50,6 +53,9 @@ data class DisputeRequest(
 ) {
     init {
         if (subject.isBlank()) throw FieldValidationException(listOf(FieldViolation("subject", "Subject is required")))
+        if (subject.length > 200) {
+            throw FieldValidationException(listOf(FieldViolation("subject", "Subject must be at most 200 characters")))
+        }
         if (description.isBlank()) {
             throw FieldValidationException(listOf(FieldViolation("description", "Description is required")))
         }
@@ -66,6 +72,7 @@ data class DisputeUpdateRequest(
 data class DisputeMessageRequest(
     val body: String,
     val isInternal: Boolean = false,
+    val attachments: List<String> = emptyList(),
 )
 
 @Serializable
@@ -75,6 +82,7 @@ data class DisputeMessageResponse(
     val body: String,
     val isInternal: Boolean,
     val createdAt: String?,
+    val attachments: List<String> = emptyList(),
 )
 
 @Serializable
@@ -100,4 +108,11 @@ data class DisputeResponse(
 )
 
 @Serializable
-data class SellerReviewReplyRequest(val reply: String)
+data class SellerReviewReplyRequest(val reply: String) {
+    init {
+        if (reply.isBlank()) throw FieldValidationException(listOf(FieldViolation("reply", "Reply is required")))
+        if (reply.length > 2000) {
+            throw FieldValidationException(listOf(FieldViolation("reply", "Reply must be at most 2000 characters")))
+        }
+    }
+}

@@ -85,7 +85,7 @@ class ShopRoutesTest {
     @Test
     fun `public shops is public returns 200`() =
         testApplication {
-            coEvery { shopRepo.getShops(any(), any(), any(), any()) } returns pageOfShops()
+            coEvery { shopRepo.getShops(any(), any(), any(), any(), any()) } returns pageOfShops()
             setup()
             val res = client.get("/api/v1/shops/public")
             assertEquals(HttpStatusCode.OK, res.status)
@@ -94,7 +94,7 @@ class ShopRoutesTest {
     @Test
     fun `public shops happy path returns 200`() =
         testApplication {
-            coEvery { shopRepo.getShops(any(), any(), any(), any()) } returns pageOfShops()
+            coEvery { shopRepo.getShops(any(), any(), any(), any(), any()) } returns pageOfShops()
             setup()
             val res =
                 client.get("/api/v1/shops/public") {

@@ -24,6 +24,23 @@ class FxRateDAO(id: EntityID<String>) : BaseEntity(id, FxRateTable) {
     var effectiveAt by FxRateTable.effectiveAt
 }
 
+/** Append-only history of published FX rates so past order rates stay auditable. */
+object FxRateHistoryTable : BaseIdTable("fx_rate_history") {
+    val baseCurrency = varchar("base_currency", 3).default(AppConstants.DEFAULT_CURRENCY)
+    val targetCurrency = varchar("target_currency", 3).index()
+    val rate = decimal("rate", 18, 6)
+    val effectiveAt = datetime("effective_at")
+}
+
+class FxRateHistoryDAO(id: EntityID<String>) : BaseEntity(id, FxRateHistoryTable) {
+    companion object : BaseEntityClass<FxRateHistoryDAO>(FxRateHistoryTable, FxRateHistoryDAO::class.java)
+
+    var baseCurrency by FxRateHistoryTable.baseCurrency
+    var targetCurrency by FxRateHistoryTable.targetCurrency
+    var rate by FxRateHistoryTable.rate
+    var effectiveAt by FxRateHistoryTable.effectiveAt
+}
+
 /** Supported currencies — checkout validates against this allowlist (USD base). */
 object SupportedCurrencies {
     val ALL = setOf(AppConstants.DEFAULT_CURRENCY, "EUR", "GBP", "BDT", "INR")

@@ -5,12 +5,15 @@ package com.piashcse.database
 import com.piashcse.constants.B2bAccountStatus
 import com.piashcse.constants.B2bInvoiceStatus
 import com.piashcse.constants.B2bQuoteStatus
+import com.piashcse.constants.BillingInterval
 import com.piashcse.constants.InventoryStatus
 import com.piashcse.constants.KycStatus
 import com.piashcse.constants.PaymentStatus
 import com.piashcse.constants.PurchaseOrderStatus
 import com.piashcse.constants.ShopStatus
+import com.piashcse.constants.SubscriptionStatus
 import com.piashcse.constants.UserType
+import com.piashcse.database.entities.B2bQuoteDAO
 import com.piashcse.database.entities.InventoryDAO
 import com.piashcse.database.entities.OrderDAO
 import com.piashcse.database.entities.ProductCategoryDAO
@@ -29,6 +32,11 @@ import com.piashcse.feature.b2b.QuotePricedItem
 import com.piashcse.feature.b2b.QuoteRequest
 import com.piashcse.feature.b2b.QuoteRespondRequest
 import com.piashcse.feature.loyalty.LoyaltyService
+import com.piashcse.feature.payment.ManualPaymentGateway
+import com.piashcse.feature.subscription.SubscribeRequest
+import com.piashcse.feature.subscription.SubscriptionBillingService
+import com.piashcse.feature.subscription.SubscriptionPlanRequest
+import com.piashcse.feature.subscription.SubscriptionService
 import com.piashcse.service.DigitalDeliveryService
 import com.piashcse.utils.validator.ValidationException
 import org.flywaydb.core.Flyway
@@ -249,5 +257,139 @@ class B2bIntegrationTest {
             1,
             kotlinx.coroutines.runBlocking { b2b.adminAccounts(null, 10, 0) }.data.count { it.userId == buyerId },
         )
+
+        // Expired quote accept persists EXPIRED in a committed transaction before failing.
+        val expiringQuote =
+            kotlinx.coroutines.runBlocking {
+                b2b.createQuote(
+                    buyerId,
+                    QuoteRequest(items = listOf(QuoteItemRequest(productB, 1)), validDays = 1),
+                )
+            }
+        kotlinx.coroutines.runBlocking {
+            b2b.respond(
+                sellerUserId,
+                expiringQuote.id,
+                QuoteRespondRequest(status = B2bQuoteStatus.SENT, taxRate = BigDecimal("0.10")),
+            )
+        }
+        transaction {
+            B2bQuoteDAO.findById(expiringQuote.id)!!.validUntil = currentUtc().minusDays(1)
+        }
+        assertFailsWith<ValidationException> {
+            kotlinx.coroutines.runBlocking { b2b.accept(buyerId, expiringQuote.id) }
+        }
+        transaction {
+            assertEquals(B2bQuoteStatus.EXPIRED, B2bQuoteDAO.findById(expiringQuote.id)!!.status)
+        }
+
+        // Expiry sweep transitions overdue SENT quotes.
+        val sweepQuote =
+            kotlinx.coroutines.runBlocking {
+                b2b.createQuote(buyerId, QuoteRequest(items = listOf(QuoteItemRequest(productA, 1))))
+            }
+        kotlinx.coroutines.runBlocking {
+            b2b.respond(sellerUserId, sweepQuote.id, QuoteRespondRequest(status = B2bQuoteStatus.SENT))
+        }
+        transaction {
+            B2bQuoteDAO.findById(sweepQuote.id)!!.validUntil = currentUtc().minusDays(1)
+        }
+        assertTrue(kotlinx.coroutines.runBlocking { b2b.expireQuotes() } >= 1)
+        transaction {
+            assertEquals(B2bQuoteStatus.EXPIRED, B2bQuoteDAO.findById(sweepQuote.id)!!.status)
+        }
+
+        // Subscription regression flows: pending expiry, manual grace, trial billing.
+        val plans =
+            SubscriptionService(
+                DigitalDeliveryService(),
+                SubscriptionBillingService(DigitalDeliveryService(), ManualPaymentGateway()),
+            )
+        val expiringPlan =
+            kotlinx.coroutines.runBlocking {
+                plans.createPlan(
+                    SubscriptionPlanRequest(
+                        name = "Abandoned Monthly $suffix",
+                        description = "Pending expiry",
+                        productId = productB,
+                        interval = BillingInterval.MONTH,
+                        price = BigDecimal("1.99"),
+                    ),
+                )
+            }
+        val abandoned =
+            kotlinx.coroutines.runBlocking {
+                plans.subscribe(buyerId, SubscribeRequest(expiringPlan.id, paymentReference = "pay_abandoned"))
+            }
+        assertEquals(SubscriptionStatus.PENDING, abandoned.status)
+        val expiryRun = kotlinx.coroutines.runBlocking { plans.runBilling(currentUtc().plusHours(25)) }
+        assertTrue(expiryRun.pendingExpired >= 1)
+        assertEquals(
+            SubscriptionStatus.CANCELED,
+            kotlinx.coroutines.runBlocking { plans.mySubscriptions(buyerId) }
+                .first { it.id == abandoned.id }.status,
+        )
+        val resubscribed =
+            kotlinx.coroutines.runBlocking {
+                plans.subscribe(buyerId, SubscribeRequest(expiringPlan.id, paymentReference = "pay_again"))
+            }
+        assertEquals(SubscriptionStatus.PENDING, resubscribed.status)
+
+        val manualPlan =
+            kotlinx.coroutines.runBlocking {
+                plans.createPlan(
+                    SubscriptionPlanRequest(
+                        name = "Manual Grace $suffix",
+                        description = "Manual renewal grace",
+                        productId = productB,
+                        interval = BillingInterval.MONTH,
+                        price = BigDecimal("3.99"),
+                    ),
+                )
+            }
+        val manualSubscription =
+            kotlinx.coroutines.runBlocking {
+                plans.subscribe(buyerId, SubscribeRequest(manualPlan.id, paymentReference = "pay_manual"))
+            }
+        kotlinx.coroutines.runBlocking { plans.activate(manualSubscription.id, "pay_manual") }
+        val dueAt = currentUtc().plusDays(40)
+        val graceRun = kotlinx.coroutines.runBlocking { plans.runBilling(dueAt) }
+        assertTrue(graceRun.invoicesCreated >= 1)
+        val pastDue =
+            kotlinx.coroutines.runBlocking { plans.mySubscriptions(buyerId) }
+                .first { it.id == manualSubscription.id }
+        assertEquals(SubscriptionStatus.PAST_DUE, pastDue.status)
+        assertTrue(pastDue.graceUntil != null)
+        val expiredRun = kotlinx.coroutines.runBlocking { plans.runBilling(dueAt.plusDays(4)) }
+        assertTrue(expiredRun.expired >= 1)
+        assertEquals(
+            SubscriptionStatus.EXPIRED,
+            kotlinx.coroutines.runBlocking { plans.mySubscriptions(buyerId) }
+                .first { it.id == manualSubscription.id }.status,
+        )
+
+        val trialPlan =
+            kotlinx.coroutines.runBlocking {
+                plans.createPlan(
+                    SubscriptionPlanRequest(
+                        name = "Trial Monthly $suffix",
+                        description = "Trial billing",
+                        productId = productB,
+                        interval = BillingInterval.MONTH,
+                        price = BigDecimal("5.99"),
+                        trialDays = 7,
+                    ),
+                )
+            }
+        val trialSubscription =
+            kotlinx.coroutines.runBlocking {
+                plans.subscribe(buyerId, SubscribeRequest(trialPlan.id, paymentReference = "pay_trial"))
+            }
+        val trialInvoice =
+            kotlinx.coroutines.runBlocking { plans.invoicesForUser(buyerId, trialSubscription.id) }.single()
+        val formatter = java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME
+        val trialStart = java.time.LocalDateTime.parse(trialInvoice.periodStart, formatter)
+        val subStart = java.time.LocalDateTime.parse(trialSubscription.startedAt, formatter)
+        assertEquals(7L, java.time.Duration.between(subStart, trialStart).toDays())
     }
 }

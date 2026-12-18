@@ -3,14 +3,12 @@ package com.piashcse.feature.subscription
 import com.piashcse.constants.BillingInterval
 import com.piashcse.constants.InvoiceStatus
 import com.piashcse.constants.SubscriptionStatus
-import com.piashcse.database.entities.SubscriptionDAO
-import com.piashcse.database.entities.SubscriptionInvoiceDAO
-import com.piashcse.database.entities.SubscriptionInvoiceTable
-import com.piashcse.database.entities.SubscriptionPlanDAO
-import com.piashcse.database.entities.SubscriptionPlanTable
-import com.piashcse.database.entities.SubscriptionTable
+import com.piashcse.constants.WalletEntryType
+import com.piashcse.database.entities.*
 import com.piashcse.database.entities.base.currentUtc
 import com.piashcse.event.AdminAudit
+import com.piashcse.event.OutboxPublisher
+import com.piashcse.event.SendEmailEvent
 import com.piashcse.service.AppMetrics
 import com.piashcse.utils.common.DateTimes.toUtcString
 import com.piashcse.utils.common.Money
@@ -25,23 +23,38 @@ import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.neq
+import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.Duration
 import java.time.LocalDateTime
+import java.util.UUID
 
 /** Subscription enrollment, activation, cancellation, billing and invoices. */
 internal class SubscriptionLifecycleService(
     private val billing: SubscriptionBillingService,
 ) {
+    private data class Proration(
+        val oldCredit: BigDecimal,
+        val newCharge: BigDecimal,
+        val amountDue: BigDecimal,
+        val downgrade: Boolean,
+    )
+
     suspend fun subscribe(
         userId: String,
         request: SubscribeRequest,
-    ): SubscriptionResponse =
-        query {
+    ): SubscriptionResponse {
+        val (paymentMethodRef, customerRef) =
+            verifyTokens(userId, request.paymentMethodReference, request.providerCustomerReference)
+        return query {
             val plan = SubscriptionPlanDAO.findById(request.planId) ?: request.planId.throwNotFound("Subscription plan")
             if (!plan.isActive) throw ValidationException("Subscription plan is not active")
             val existing =
                 SubscriptionDAO.find {
-                    (SubscriptionTable.userId eq userId.entityID(com.piashcse.database.entities.UserTable)) and
+                    (SubscriptionTable.userId eq userId.entityID(UserTable)) and
                         (SubscriptionTable.planId eq plan.id) and
                         (
                             SubscriptionTable.status inList
@@ -55,13 +68,20 @@ internal class SubscriptionLifecycleService(
             if (existing != null) {
                 throw ValidationException("You already have a pending or active subscription for this plan")
             }
+            if (paymentMethodRef != null && customerRef != null) {
+                ensureTokenNotBoundToAnotherUser(userId, paymentMethodRef, customerRef)
+            }
             val start = currentUtc()
-            val end = periodEnd(start.plusDays(plan.trialDays.toLong()), plan.interval)
+            val trialDays = plan.trialDays.toLong().coerceAtLeast(0)
+            // The trial is free and the first paid billing period starts when
+            // it ends; the initial invoice always covers a full billing period.
+            val firstPeriodStart = start.plusDays(trialDays)
+            val end = periodEnd(firstPeriodStart, plan.interval)
             // Never activate from a client-supplied reference. Admin activation
             // (or a verified provider webhook) is the only path to PAID.
             val subscription =
                 SubscriptionDAO.new {
-                    this.userId = userId.entityID(com.piashcse.database.entities.UserTable)
+                    this.userId = userId.entityID(UserTable)
                     this.planId = plan.id
                     this.status = SubscriptionStatus.PENDING
                     this.startedAt = start
@@ -69,28 +89,36 @@ internal class SubscriptionLifecycleService(
                     this.currentPeriodEnd = end
                     this.cancelAtPeriodEnd = false
                     this.externalReference = request.paymentReference
-                    this.paymentMethodReference = request.paymentMethodReference
-                    this.providerCustomerReference = request.providerCustomerReference
+                    this.paymentMethodReference = paymentMethodRef
+                    this.providerCustomerReference = customerRef
                 }
-            SubscriptionInvoiceDAO.new {
-                this.subscriptionId = subscription.id
-                this.amount = plan.price
-                this.currency = plan.currency
-                this.status = InvoiceStatus.PENDING
-                this.periodStart = start
-                this.periodEnd = end
-                this.providerReference = request.paymentReference
-                this.paidAt = null
-            }
+            val invoice =
+                SubscriptionInvoiceDAO.new {
+                    this.subscriptionId = subscription.id
+                    this.amount = plan.price
+                    this.currency = plan.currency
+                    this.status = InvoiceStatus.PENDING
+                    this.periodStart = firstPeriodStart
+                    this.periodEnd = end
+                    this.providerReference = request.paymentReference
+                    this.paidAt = null
+                }
+            notifySubscriptionEmailTx(
+                userId,
+                "Subscription pending activation",
+                "Invoice ${invoice.id.value} for ${invoice.amount.toPlainString()} ${invoice.currency} " +
+                    "is awaiting payment before your ${plan.name} subscription starts.",
+            )
             AppMetrics.subscriptionsCreated.increment()
             subscription.toResponse(plan)
         }
+    }
 
     suspend fun mySubscriptions(userId: String): List<SubscriptionResponse> =
         query {
             val subscriptions =
                 SubscriptionDAO.find {
-                    SubscriptionTable.userId eq userId.entityID(com.piashcse.database.entities.UserTable)
+                    SubscriptionTable.userId eq userId.entityID(UserTable)
                 }.toList()
             val plans = plansFor(subscriptions)
             subscriptions.map { it.toResponse(plans[it.planId.value]) }
@@ -106,6 +134,9 @@ internal class SubscriptionLifecycleService(
             val subscription =
                 SubscriptionDAO.findById(subscriptionId)
                     ?: subscriptionId.throwNotFound("Subscription")
+            if (subscription.status in listOf(SubscriptionStatus.CANCELED, SubscriptionStatus.EXPIRED)) {
+                throw ValidationException("Subscription cannot be activated from ${subscription.status}")
+            }
             val invoice =
                 SubscriptionInvoiceDAO.find {
                     (SubscriptionInvoiceTable.subscriptionId eq subscription.id) and
@@ -149,6 +180,128 @@ internal class SubscriptionLifecycleService(
             subscription.toResponse(SubscriptionPlanDAO.findById(subscription.planId.value))
         }
 
+    suspend fun updatePaymentMethod(
+        userId: String,
+        subscriptionId: String,
+        request: UpdateSubscriptionPaymentMethodRequest,
+    ): SubscriptionResponse {
+        val rawMethod = request.paymentMethodReference?.trim()?.takeIf { it.isNotBlank() }
+        val rawCustomer = request.providerCustomerReference?.trim()?.takeIf { it.isNotBlank() }
+        if ((rawMethod == null) != (rawCustomer == null)) {
+            throw ValidationException("Both paymentMethodReference and providerCustomerReference are required")
+        }
+        val (paymentMethodRef, customerRef) =
+            if (rawMethod == null && rawCustomer == null) {
+                null to null
+            } else {
+                verifyTokens(userId, rawMethod, rawCustomer)
+            }
+        return query {
+            val subscription = SubscriptionDAO.findById(subscriptionId) ?: subscriptionId.throwNotFound("Subscription")
+            if (subscription.userId.value != userId) throw ValidationException("Subscription not found")
+            if (subscription.status in listOf(SubscriptionStatus.CANCELED, SubscriptionStatus.EXPIRED)) {
+                throw ValidationException("Cannot update payment method for a ${subscription.status} subscription")
+            }
+            if (paymentMethodRef != null && customerRef != null) {
+                ensureTokenNotBoundToAnotherUser(userId, paymentMethodRef, customerRef)
+            }
+            subscription.paymentMethodReference = paymentMethodRef
+            subscription.providerCustomerReference = customerRef
+            AdminAudit.publish(
+                userId,
+                "SUBSCRIPTION_PAYMENT_METHOD_UPDATED",
+                "SUBSCRIPTION",
+                subscription.id.value,
+                if (paymentMethodRef == null) "Switched to manual renewal" else "Stored provider payment method updated",
+            )
+            subscription.toResponse(SubscriptionPlanDAO.findById(subscription.planId.value))
+        }
+    }
+
+    suspend fun previewPlanChange(
+        userId: String,
+        subscriptionId: String,
+        newPlanId: String,
+    ): SubscriptionPlanChangePreviewResponse =
+        query {
+            val subscription = ownedSubscription(userId, subscriptionId)
+            val currentPlan =
+                SubscriptionPlanDAO.findById(subscription.planId.value)
+                    ?: subscription.planId.value.throwNotFound("Subscription plan")
+            val newPlan = SubscriptionPlanDAO.findById(newPlanId) ?: newPlanId.throwNotFound("Subscription plan")
+            validatePlanChange(subscription, currentPlan, newPlan)
+            val now = currentUtc()
+            val proration = calculateProration(subscription, currentPlan, newPlan, now)
+            SubscriptionPlanChangePreviewResponse(
+                subscriptionId = subscription.id.value,
+                currentPlanId = currentPlan.id.value,
+                newPlanId = newPlan.id.value,
+                currentPeriodEnd = subscription.currentPeriodEnd.toUtcString(),
+                prorationCredit = Money.str(proration.oldCredit),
+                proratedCharge = Money.str(proration.newCharge),
+                amountDue = Money.str(proration.amountDue.max(BigDecimal.ZERO)),
+                currency = currentPlan.currency,
+                immediate = true,
+                downgrade = proration.downgrade,
+            )
+        }
+
+    suspend fun changePlan(
+        userId: String,
+        subscriptionId: String,
+        request: ChangeSubscriptionPlanRequest,
+    ): SubscriptionResponse =
+        query {
+            val subscription = ownedSubscription(userId, subscriptionId)
+            val currentPlan =
+                SubscriptionPlanDAO.findById(subscription.planId.value)
+                    ?: subscription.planId.value.throwNotFound("Subscription plan")
+            val newPlan = SubscriptionPlanDAO.findById(request.newPlanId) ?: request.newPlanId.throwNotFound("Subscription plan")
+            validatePlanChange(subscription, currentPlan, newPlan)
+            val now = currentUtc()
+            val proration = calculateProration(subscription, currentPlan, newPlan, now)
+            subscription.planId = newPlan.id
+            subscription.cancelAtPeriodEnd = false
+            var invoiceId: String? = null
+            if (proration.amountDue > BigDecimal.ZERO) {
+                val invoice =
+                    SubscriptionInvoiceDAO.new {
+                        this.subscriptionId = subscription.id
+                        this.amount = proration.amountDue
+                        this.currency = currentPlan.currency
+                        this.status = InvoiceStatus.PENDING
+                        this.periodStart = now
+                        this.periodEnd = subscription.currentPeriodEnd
+                        this.failureReason = "Prorated upgrade from ${currentPlan.name} to ${newPlan.name}"
+                    }
+                invoiceId = invoice.id.value
+                notifySubscriptionEmailTx(
+                    userId,
+                    "Subscription upgrade invoice",
+                    "Invoice ${invoice.id.value} for ${proration.amountDue.toPlainString()} ${currentPlan.currency} " +
+                        "covers the prorated upgrade from ${currentPlan.name} to ${newPlan.name}.",
+                )
+            } else if (proration.amountDue < BigDecimal.ZERO) {
+                creditProrationWalletTx(
+                    userId = userId,
+                    credit = proration.amountDue.negate().setScale(2, RoundingMode.HALF_UP),
+                    subscriptionId = subscription.id.value,
+                    note = "Proration credit for downgrade from ${currentPlan.name} to ${newPlan.name}",
+                )
+            }
+            // Replace subscription-granted entitlements with the new plan's product.
+            billing.replaceSubscriptionEntitlementTx(subscription.id.value, userId, newPlan.productId.value)
+            AdminAudit.publish(
+                userId,
+                "SUBSCRIPTION_PLAN_CHANGED",
+                "SUBSCRIPTION",
+                subscription.id.value,
+                "${currentPlan.name} -> ${newPlan.name}; proration due ${proration.amountDue.toPlainString()}" +
+                    (invoiceId?.let { "; invoice $it" } ?: ""),
+            )
+            subscription.toResponse(newPlan)
+        }
+
     suspend fun adminSubscriptions(
         limit: Int,
         offset: Int,
@@ -190,7 +343,8 @@ internal class SubscriptionLifecycleService(
                 "SUBSCRIPTION",
                 null,
                 "Created ${result.invoicesCreated}, paid ${result.invoicesPaid}, " +
-                    "failed ${result.paymentFailures}, expired ${result.expired}",
+                    "failed ${result.paymentFailures}, expired ${result.expired}, " +
+                    "pending expired ${result.pendingExpired}",
             )
         }
         return BillingRunResponse(
@@ -199,6 +353,7 @@ internal class SubscriptionLifecycleService(
             paid = result.invoicesPaid,
             failed = result.paymentFailures,
             expired = result.expired,
+            pendingExpired = result.pendingExpired,
         )
     }
 
@@ -222,6 +377,128 @@ internal class SubscriptionLifecycleService(
                 .orderBy(SubscriptionInvoiceTable.createdAt to SortOrder.DESC)
                 .map { SubscriptionInvoiceDAO.wrapRow(it).toInvoiceResponse() }
         }
+
+    private suspend fun verifyTokens(
+        userId: String,
+        rawMethod: String?,
+        rawCustomer: String?,
+    ): Pair<String?, String?> {
+        val method = rawMethod?.trim()?.takeIf { it.isNotBlank() }
+        val customer = rawCustomer?.trim()?.takeIf { it.isNotBlank() }
+        if (method == null && customer == null) return null to null
+        if (method == null || customer == null) {
+            throw ValidationException("Both paymentMethodReference and providerCustomerReference are required")
+        }
+        if (!billing.verifyStoredPaymentMethod(userId, customer, method)) {
+            throw ValidationException("Stored payment method could not be verified for this account")
+        }
+        return method to customer
+    }
+
+    private fun ensureTokenNotBoundToAnotherUser(
+        userId: String,
+        paymentMethodReference: String,
+        providerCustomerReference: String,
+    ) {
+        val conflict =
+            SubscriptionDAO.find {
+                (SubscriptionTable.userId neq userId.entityID(UserTable)) and
+                    (
+                        (SubscriptionTable.paymentMethodReference eq paymentMethodReference) or
+                            (SubscriptionTable.providerCustomerReference eq providerCustomerReference)
+                    )
+            }.any()
+        if (conflict) throw ValidationException("Payment method is already bound to another account")
+    }
+
+    private fun ownedSubscription(
+        userId: String,
+        subscriptionId: String,
+    ): SubscriptionDAO {
+        val subscription = SubscriptionDAO.findById(subscriptionId) ?: subscriptionId.throwNotFound("Subscription")
+        if (subscription.userId.value != userId) throw ValidationException("Subscription not found")
+        return subscription
+    }
+
+    private fun validatePlanChange(
+        subscription: SubscriptionDAO,
+        currentPlan: SubscriptionPlanDAO,
+        newPlan: SubscriptionPlanDAO,
+    ) {
+        if (subscription.status != SubscriptionStatus.ACTIVE) {
+            throw ValidationException("Only active subscriptions can change plans")
+        }
+        if (!newPlan.isActive) throw ValidationException("Subscription plan is not active")
+        if (newPlan.id.value == currentPlan.id.value) throw ValidationException("Subscription is already on this plan")
+        if (!newPlan.currency.equals(currentPlan.currency, ignoreCase = true)) {
+            throw ValidationException("New plan currency must match the current subscription currency")
+        }
+    }
+
+    private fun calculateProration(
+        subscription: SubscriptionDAO,
+        currentPlan: SubscriptionPlanDAO,
+        newPlan: SubscriptionPlanDAO,
+        now: LocalDateTime,
+    ): Proration {
+        val totalSeconds = Duration.between(subscription.currentPeriodStart, subscription.currentPeriodEnd).seconds
+        val remainingSeconds = Duration.between(now, subscription.currentPeriodEnd).seconds.coerceAtLeast(0)
+        val ratio =
+            if (totalSeconds <= 0) {
+                BigDecimal.ZERO
+            } else {
+                BigDecimal.valueOf(remainingSeconds)
+                    .divide(BigDecimal.valueOf(totalSeconds), 8, RoundingMode.HALF_UP)
+            }
+        val oldCredit = currentPlan.price.multiply(ratio).setScale(2, RoundingMode.HALF_UP)
+        val newCharge = newPlan.price.multiply(ratio).setScale(2, RoundingMode.HALF_UP)
+        val amountDue = newCharge.subtract(oldCredit).setScale(2, RoundingMode.HALF_UP)
+        val downgrade = newPlan.price < currentPlan.price
+        return Proration(oldCredit, newCharge, amountDue, downgrade)
+    }
+
+    private fun creditProrationWalletTx(
+        userId: String,
+        credit: BigDecimal,
+        subscriptionId: String,
+        note: String,
+    ) {
+        val userEntity = userId.entityID(UserTable)
+        val account =
+            WalletAccountDAO.find { WalletAccountTable.userId eq userEntity }
+                .forUpdate()
+                .firstOrNull()
+                ?: WalletAccountDAO.new {
+                    this.userId = userEntity
+                    referralCode = uniqueReferralCodeTx()
+                }
+        account.creditBalance = account.creditBalance.add(credit).setScale(2, RoundingMode.HALF_UP)
+        WalletLedgerDAO.new {
+            this.userId = userEntity
+            type = WalletEntryType.ADMIN_ADJUSTMENT
+            creditDelta = credit
+            referenceType = "SUBSCRIPTION"
+            referenceId = subscriptionId
+            this.note = note
+        }
+    }
+
+    private fun uniqueReferralCodeTx(): String {
+        repeat(10) {
+            val code = UUID.randomUUID().toString().replace("-", "").take(10).uppercase()
+            if (!WalletAccountDAO.find { WalletAccountTable.referralCode eq code }.any()) return code
+        }
+        throw ValidationException("Could not allocate a referral code")
+    }
+
+    private fun notifySubscriptionEmailTx(
+        userId: String,
+        subject: String,
+        body: String,
+    ) {
+        val email = UserDAO.findById(userId)?.email?.takeIf { it.isNotBlank() } ?: return
+        OutboxPublisher.enqueueTx("SUBSCRIPTION", userId, SendEmailEvent(to = email, subject = subject, body = body))
+    }
 
     private fun periodEnd(
         start: LocalDateTime,
@@ -270,5 +547,9 @@ internal class SubscriptionLifecycleService(
             periodEnd = periodEnd.toUtcString(),
             providerReference = providerReference,
             paidAt = paidAt?.toUtcString(),
+            attemptCount = attemptCount,
+            failureReason = failureReason,
+            nextRetryAt = nextRetryAt?.toUtcString(),
+            receiptNumber = if (status == InvoiceStatus.PAID) "RCPT-${id.value}" else null,
         )
 }

@@ -44,23 +44,32 @@ class RecommendationService(
     private val repository: RecommendationRepository,
     private val cache: Cache = CacheService.cache,
 ) {
+    private fun cappedLimit(limit: Int): Int = limit.coerceIn(1, RecommendationRanking.MAX_LIMIT)
+
     suspend fun related(
         productId: String,
         limit: Int,
-    ): RecommendationResponse =
-        cached("recommendations:related:$productId:$limit") {
+    ): RecommendationResponse {
+        val capped = cappedLimit(limit)
+        return cached("recommendations:related:$productId:$capped") {
             val target = requireProduct(productId)
             val candidates = validProducts(repository.findByCategory(target.categoryId, productId))
-            val ranked = rankCandidates(target, candidates, limit)
+            val ranked = rankCandidates(target, candidates, capped)
             val products = repository.loadResponses(ranked)
-            if (products.isEmpty()) fallbackResponse(productId, "related", limit) else response("related", productId, products)
+            if (products.isEmpty()) {
+                fallbackResponse(productId, "related", capped, exclude = setOf(productId))
+            } else {
+                response("related", productId, products)
+            }
         }
+    }
 
     suspend fun alsoBought(
         productId: String,
         limit: Int,
-    ): RecommendationResponse =
-        cached("recommendations:also-bought:$productId:$limit") {
+    ): RecommendationResponse {
+        val capped = cappedLimit(limit)
+        return cached("recommendations:also-bought:$productId:$capped") {
             val target = requireProduct(productId)
             val orderIds = repository.orderIdsForProduct(target.id)
             val paidOrderIds = repository.paidOrderIds(orderIds)
@@ -76,77 +85,117 @@ class RecommendationService(
                             rating = it.rating,
                         )
                     },
-                    limit,
+                    capped,
                 )
             val products = repository.loadResponses(ranked)
             if (products.isEmpty()) {
-                related(
-                    productId,
-                    limit,
-                ).copy(strategy = "also-bought")
+                related(productId, capped).copy(strategy = "also-bought")
             } else {
                 response("also-bought", productId, products)
             }
         }
+    }
 
     suspend fun personalized(
         userId: String,
         limit: Int,
-    ): RecommendationResponse =
-        cached("recommendations:user:$userId:$limit") {
+    ): RecommendationResponse {
+        val capped = cappedLimit(limit)
+        return cached("recommendations:user:$userId:$capped") {
             val purchased = repository.purchasedProductIds(userId)
             val cartIds = repository.cartProductIds(userId)
             val wishlistIds = repository.wishlistProductIds(userId)
-            val signalIds = (purchased + cartIds + wishlistIds).filter { it.isNotBlank() }.distinct()
-            val weights = repository.findByIds(signalIds).groupingBy { it.categoryId }.eachCount()
-            val excluded = purchased + cartIds + wishlistIds
+            val excluded = (purchased + cartIds + wishlistIds).filter { it.isNotBlank() }.toSet()
+            val signalProducts =
+                repository.findByIds(excluded).associateBy { it.id }
+            val categoryWeights = mutableMapOf<String, Int>()
+            val brandWeights = mutableMapOf<String, Int>()
+
+            fun applySignals(
+                ids: Set<String>,
+                weight: Int,
+            ) {
+                ids.forEach { id ->
+                    val signal = signalProducts[id] ?: return@forEach
+                    categoryWeights.merge(signal.categoryId, weight, Int::plus)
+                    signal.brandId?.let { brandWeights.merge(it, weight, Int::plus) }
+                }
+            }
+            applySignals(purchased, PURCHASED_WEIGHT)
+            applySignals(cartIds, CART_WEIGHT)
+            applySignals(wishlistIds, WISHLIST_WEIGHT)
+            val averageSignalPrice =
+                signalProducts.values
+                    .map { it.price }
+                    .filter { it > 0.0 }
+                    .takeIf { it.isNotEmpty() }
+                    ?.average()
+
             val candidates =
-                validProducts(repository.findByCategories(weights.keys))
+                validProducts(repository.findByCategories(categoryWeights.keys))
                     .filterNot { it.id in excluded }
             val ranked =
-                RecommendationRanking.rank(
-                    candidates.map {
-                        RecommendationCandidate(
-                            productId = it.id,
-                            score = weights[it.categoryId] ?: 0,
-                            totalSales = it.totalSales,
-                            rating = it.rating,
-                        )
-                    },
-                    limit,
-                )
-            val products = repository.loadResponses(ranked).toMutableList()
-            if (products.size < limit) {
-                val seen = products.map { it.id }.toSet()
-                products += bestSellerProducts(limit).filterNot { it.id in seen }.take(limit - products.size)
+                if (candidates.isEmpty()) {
+                    emptyList()
+                } else {
+                    RecommendationRanking.rank(
+                        candidates.map { candidate ->
+                            val categoryScore = (categoryWeights[candidate.categoryId] ?: 0) * 10
+                            val brandScore = (candidate.brandId?.let { brandWeights[it] } ?: 0) * 4
+                            val priceScore =
+                                if (averageSignalPrice != null &&
+                                    candidate.price > 0.0 &&
+                                    candidate.price >= averageSignalPrice * 0.75 &&
+                                    candidate.price <= averageSignalPrice * 1.25
+                                ) {
+                                    2
+                                } else {
+                                    0
+                                }
+                            RecommendationCandidate(
+                                productId = candidate.id,
+                                score = categoryScore + brandScore + priceScore,
+                                totalSales = candidate.totalSales,
+                                rating = candidate.rating,
+                            )
+                        },
+                        capped,
+                    )
+                }
+            val products =
+                if (ranked.isEmpty()) {
+                    mutableListOf()
+                } else {
+                    repository.loadResponses(ranked).toMutableList()
+                }
+            if (products.size < capped) {
+                val seen = excluded + products.map { it.id }
+                products += bestSellerProducts(capped - products.size, excludeIds = seen)
             }
             if (products.isEmpty()) {
-                response("best-sellers", null, bestSellerProducts(limit))
+                response("best-sellers", null, emptyList())
+            } else if (ranked.isEmpty()) {
+                response("best-sellers", null, products)
             } else {
                 response("personalized", null, products)
             }
         }
+    }
 
-    suspend fun bestSellers(limit: Int): RecommendationResponse =
-        cached("recommendations:best-sellers:$limit") {
-            response("best-sellers", null, bestSellerProducts(limit))
+    suspend fun bestSellers(limit: Int): RecommendationResponse {
+        val capped = cappedLimit(limit)
+        return cached("recommendations:best-sellers:$capped") {
+            response("best-sellers", null, bestSellerProducts(capped, emptySet()))
         }
+    }
 
-    private suspend fun bestSellerProducts(limit: Int): List<ProductResponse> {
-        val products = validProducts(repository.activeProducts())
-        val ranked =
-            RecommendationRanking.rank(
-                products.map {
-                    RecommendationCandidate(
-                        productId = it.id,
-                        score = if (it.bestSeller) 1 else 0,
-                        totalSales = it.totalSales,
-                        rating = it.rating,
-                    )
-                },
-                limit,
-            )
-        return repository.loadResponses(ranked)
+    private suspend fun bestSellerProducts(
+        limit: Int,
+        excludeIds: Set<String>,
+    ): List<ProductResponse> {
+        val bounded = limit.coerceIn(1, RecommendationRanking.MAX_LIMIT)
+        val ids = repository.bestSellers(bounded, excludeIds).map { it.id }
+        return repository.loadResponses(ids)
     }
 
     private suspend fun requireProduct(productId: String): RecommendationProduct =
@@ -173,7 +222,8 @@ class RecommendationService(
         productId: String,
         strategy: String,
         limit: Int,
-    ): RecommendationResponse = response(strategy, productId, bestSellerProducts(limit))
+        exclude: Set<String>,
+    ): RecommendationResponse = response(strategy, productId, bestSellerProducts(limit, exclude))
 
     private suspend fun validProducts(products: List<RecommendationProduct>): List<RecommendationProduct> {
         val active = products.filter { it.status == ProductStatus.ACTIVE && it.deletedAt == null }
@@ -195,5 +245,11 @@ class RecommendationService(
     ): RecommendationResponse {
         cache.get<RecommendationResponse>(key)?.let { return it }
         return block().also { cache.set(key, it) }
+    }
+
+    private companion object {
+        const val PURCHASED_WEIGHT = 3
+        const val CART_WEIGHT = 2
+        const val WISHLIST_WEIGHT = 1
     }
 }

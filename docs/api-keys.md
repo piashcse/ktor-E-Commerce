@@ -25,7 +25,12 @@ Create body:
 Scopes accept the stable permission codes (`order:manage`, `inventory:manage`) or legacy
 `Permission` enum names (`ORDER_MANAGE`, `INVENTORY_MANAGE`). Codes are preferred.
 
-The plaintext `key` is returned **only once** in `ApiKeyCreatedResponse`.
+The plaintext `key` is returned **only once** in `ApiKeyCreatedResponse` together with `id`,
+`name`, `prefix`, `scopes` and `createdAt`. List responses return metadata only (`id`, `name`,
+`prefix`, `scopes`, `isActive`, `lastUsedAt`, `expiresAt`, `createdAt`) and never the secret.
+
+Keys are rejected on unmapped seller routes (fail closed), and scope checks still require the key's
+account type to satisfy the route's role gate (e.g. a SELLER key on seller routes).
 
 ## Effective permissions
 
@@ -112,11 +117,11 @@ curl -X 'POST' \
 {
   "id": "6c5078d3-f8e3-4c88-9afe-48b5423c664f",
   "name": "Example",
-  "prefix": "string",
+  "prefix": "ek_0123456789ab",
   "scopes": [
-    "string"
+    "order:manage"
   ],
-  "key": "pending-orders",
+  "key": "ek_0123456789abcdef...",
   "createdAt": "2024-05-06T12:00:00"
 }
 ```

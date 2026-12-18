@@ -40,4 +40,26 @@ class GuestCheckoutRequestTest {
     fun `guest checkout rejects non-positive quantity`() {
         assertFailsWith<ConstraintViolationException> { GuestCheckoutItem("p-1", 0) }
     }
+
+    @Test
+    fun `guest checkout accepts gift card and redemption fields`() {
+        val request =
+            valid().copy(
+                usePoints = 50,
+                walletCredit = java.math.BigDecimal("5.00"),
+                giftCardCode = "GIFT-123",
+            )
+        kotlin.test.assertEquals("GIFT-123", request.giftCardCode)
+        kotlin.test.assertEquals(50, request.usePoints)
+    }
+
+    @Test
+    fun `guest checkout rejects negative redemption values`() {
+        assertFailsWith<com.piashcse.utils.validator.FieldValidationException> {
+            valid().copy(usePoints = -1)
+        }
+        assertFailsWith<com.piashcse.utils.validator.FieldValidationException> {
+            valid().copy(walletCredit = java.math.BigDecimal("-0.01"))
+        }
+    }
 }

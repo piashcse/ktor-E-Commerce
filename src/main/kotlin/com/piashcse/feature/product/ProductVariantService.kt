@@ -1,5 +1,6 @@
 package com.piashcse.feature.product
 
+import com.piashcse.constants.Message
 import com.piashcse.constants.ProductStatus
 import com.piashcse.database.entities.InventoryDAO
 import com.piashcse.database.entities.ProductDAO
@@ -23,9 +24,11 @@ import com.piashcse.service.Cache
 import com.piashcse.service.CacheService
 import com.piashcse.service.CatalogCache
 import com.piashcse.utils.extension.entityID
+import com.piashcse.utils.extension.findSellerByUserId
 import com.piashcse.utils.extension.query
+import com.piashcse.utils.extension.sellerOwnsShop
 import com.piashcse.utils.extension.throwNotFound
-import com.piashcse.utils.extension.verifyOwnership
+import com.piashcse.utils.validator.ForbiddenException
 import com.piashcse.utils.validator.ValidationException
 import com.piashcse.utils.validator.requirePositivePrice
 import com.piashcse.utils.validator.validateDiscountPrice
@@ -57,6 +60,9 @@ data class ProductVariantUpdateRequest(
         validateDiscountPrice(price, discountPrice)
         if (sku != null && sku.isBlank()) throw ValidationException("SKU cannot be blank")
         if (name != null && name.isBlank()) throw ValidationException("Variant name cannot be blank")
+        if (sku != null && sku.length > 100) throw ValidationException("SKU must be at most 100 characters")
+        if (name != null && name.length > 150) throw ValidationException("Variant name must be at most 150 characters")
+        imageUrl?.let { CatalogValidation.validateImageUrl(it, "imageUrl") }
     }
 }
 
@@ -77,8 +83,11 @@ data class ProductVariantRequest(
     init {
         if (sku.isBlank()) throw ValidationException("SKU is required")
         if (name.isBlank()) throw ValidationException("Variant name is required")
+        if (sku.length > 100) throw ValidationException("SKU must be at most 100 characters")
+        if (name.length > 150) throw ValidationException("Variant name must be at most 150 characters")
         price.requirePositivePrice("Variant price")
         validateDiscountPrice(price, discountPrice)
+        imageUrl?.let { CatalogValidation.validateImageUrl(it, "imageUrl") }
     }
 }
 
@@ -169,7 +178,7 @@ class ProductVariantService(
                     }
                 }
             }
-            variant.toResponse()
+            variant.toResponseWithStock()
         }.also { invalidateCatalog() }
 
     suspend fun updateVariant(
@@ -206,7 +215,7 @@ class ProductVariantService(
                 request.isDefault?.let { isDefault = it }
                 request.sortOrder?.let { sortOrder = it }
             }
-            variant.toResponse()
+            variant.toResponseWithStock()
         }.also { invalidateCatalog() }
 
     suspend fun deleteVariant(
@@ -260,7 +269,7 @@ class ProductVariantService(
                     this.optionValueId = valueId
                 }
             }
-            variant.toResponse()
+            variant.toResponseWithStock()
         }.also { invalidateCatalog() }
 
     suspend fun createOption(
@@ -348,7 +357,23 @@ class ProductVariantService(
     private fun requireOwnedProduct(
         actorUserId: String,
         productId: String,
-    ): ProductDAO = requireProduct(productId).verifyOwnership(actorUserId, "product") { it.userId.value }
+    ): ProductDAO {
+        val product = requireProduct(productId)
+        // Product owners and active shop staff (resolved via findSellerByUserId)
+        // may manage listings for the shop they belong to.
+        val owned =
+            product.userId.value == actorUserId ||
+                product.shopId?.value?.let { shopId ->
+                    sellerOwnsShop(findSellerByUserId(actorUserId), shopId)
+                } == true
+        if (!owned) throw ForbiddenException(Message.Errors.notOwner("product"))
+        return product
+    }
+
+    private fun ProductVariantDAO.toResponseWithStock(): ProductVariantResponse {
+        val stock = stockByVariantIds(listOf(id.value))[id.value] ?: 0
+        return toResponse(stockQuantity = stock)
+    }
 
     private fun requireVariant(
         productId: String,

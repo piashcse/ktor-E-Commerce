@@ -2,6 +2,7 @@ package com.piashcse.plugin
 
 import com.piashcse.constants.Message
 import com.piashcse.feature.i18n.I18nService
+import com.piashcse.service.AppMetrics
 import com.piashcse.utils.common.ApiError
 import com.piashcse.utils.common.ApiErrorCode
 import com.piashcse.utils.common.FieldError
@@ -20,6 +21,7 @@ import io.ktor.server.application.*
 import io.ktor.server.plugins.*
 import io.ktor.server.plugins.statuspages.*
 import io.ktor.server.response.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
 import org.slf4j.LoggerFactory
 import org.valiktor.ConstraintViolationException
@@ -31,6 +33,25 @@ private fun Throwable.firstConstraintViolation(): ConstraintViolationException? 
 
 private fun Throwable.firstAppException(): AppException? =
     generateSequence(this) { it.cause }.filterIsInstance<AppException>().firstOrNull()
+
+private fun Throwable.firstCancellation(): CancellationException? =
+    generateSequence(this) { it.cause }.filterIsInstance<CancellationException>().firstOrNull()
+
+/** Rethrows wrapped coroutine cancellation before any 500/circuit-breaker accounting. */
+internal fun Throwable.rethrowIfCancellation() {
+    firstCancellation()?.let { throw it }
+}
+
+private fun Throwable.firstPayloadTooLarge(): PayloadTooLargeException? =
+    generateSequence(this) { it.cause }.filterIsInstance<PayloadTooLargeException>().firstOrNull()
+
+private fun recordHttpError(status: HttpStatusCode) {
+    if (status.value >= 500) {
+        AppMetrics.httpServerErrors.increment()
+    } else if (status.value >= 400) {
+        AppMetrics.httpClientErrors.increment()
+    }
+}
 
 private suspend fun ApplicationCall.respondAppException(error: AppException) {
     when (error) {
@@ -68,6 +89,7 @@ private suspend fun ApplicationCall.respondValidationError(exception: Constraint
         exception.constraintViolations
             .mapToMessage(baseName = "messages", locale = Locale.ENGLISH)
             .map { FieldError(field = it.property, message = it.message) }
+    recordHttpError(HttpStatusCode.BadRequest)
     respond(
         HttpStatusCode.BadRequest,
         ApiError.of(
@@ -86,6 +108,11 @@ private fun ApplicationCall.errorResponse(
     errorCode: String = ApiErrorCode.BAD_REQUEST,
 ): ApiError {
     val translated = i18n.translate(locale, message)
+    if (code.value >= 500) {
+        AppMetrics.httpServerErrors.increment()
+    } else if (code.value >= 400) {
+        AppMetrics.httpClientErrors.increment()
+    }
     return ApiError.of(
         message = translated,
         code = errorCode,
@@ -97,9 +124,22 @@ private fun ApplicationCall.errorResponse(
 private val statusPageLog = LoggerFactory.getLogger("com.piashcse.plugin.ConfigureStatusPage")
 private val i18n = I18nService()
 
+@Suppress("LongMethod")
 fun Application.configureStatusPage() {
     install(StatusPages) {
         exception<Throwable> { call, error ->
+            // Cancellation is control flow (client disconnect/shutdown), never a 500.
+            error.rethrowIfCancellation()
+
+            error.firstPayloadTooLarge()?.let {
+                statusPageLog.warn("Payload too large: ${it.message}")
+                call.respond(
+                    HttpStatusCode.PayloadTooLarge,
+                    call.errorResponse("Request payload is too large", HttpStatusCode.PayloadTooLarge, "PAYLOAD_TOO_LARGE"),
+                )
+                return@exception
+            }
+
             error.firstConstraintViolation()?.let {
                 call.respondValidationError(it)
                 return@exception

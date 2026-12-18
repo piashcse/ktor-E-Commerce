@@ -79,6 +79,9 @@ interface PaymentRepository {
         eventId: String,
         actorUserId: String,
     ): WebhookResult
+
+    /** Idempotent repair sweep for payment/refund state drift. */
+    suspend fun reconcilePayments(): PaymentReconciliationResponse
 }
 
 @Serializable

@@ -46,6 +46,8 @@ data class SellerDashboardExtras(
     val pendingRmas: Long = 0,
     val activeReviews: Long = 0,
     val unfulfilledOrders: Long = 0,
+    val availablePayoutBalances: Map<String, String> = emptyMap(),
+    val debtOutstandingBalances: Map<String, String> = emptyMap(),
 )
 
 @Serializable data class RevenueStatsResponse(
@@ -111,4 +113,6 @@ data class SellerReadinessResponse(
     val shopRejectionReason: String? = null,
     val shopSuspendedReason: String? = null,
     val kycRejectionReason: String? = null,
+    val availablePayoutBalances: Map<String, String> = emptyMap(),
+    val debtOutstanding: String = "0.00",
 )

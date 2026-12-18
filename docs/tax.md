@@ -4,7 +4,9 @@ Tax zones, classes, rules and exemptions resolved per order line.
 
 ## Resolution order
 
-1. Customer/business exemption (active, matching country or global, not expired) → zero tax.
+1. Verified exemption (active, matching country or global, not expired) → zero tax.
+   - User-bound exemptions require the matching authenticated `userId` (and matching stored `businessTaxId` when the certificate stores one).
+   - Business-tax-ID-only exemptions require an admin-created exemption whose stored, normalized `businessTaxId` matches the checkout value. A client-supplied `businessTaxId` by itself never grants an exemption.
 2. A matching `tax_zone` with `isNexus = false` → zero tax.
 3. The most specific active rule for the destination country:
    - zone-scoped beats country-wide
@@ -12,7 +14,7 @@ Tax zones, classes, rules and exemptions resolved per order line.
    - category-scoped beats category-agnostic
    - then highest `priority`, then oldest rule.
 4. The assigned product tax class default rate/mode.
-5. Application default (`TAX_DEFAULT_RATE`, default 5%).
+5. No matching rule or tax class → zero tax. There is no hardcoded 5% / application-wide fallback rate.
 
 A rule is only eligible when its zone/class/category (when set) matches the line.
 
@@ -21,6 +23,13 @@ A rule is only eligible when its zone/class/category (when set) matches the line
 - **Exclusive** (default): the line amount is net; tax is added to the order total.
 - **Inclusive**: the line amount is gross; tax is carved out (`net = gross / (1 + rate)`).
   The order total does not add inclusive tax again.
+
+Discounts (coupons on eligible lines and automatic promotions per shop) reduce the
+taxable base before tax is calculated, for both inclusive and exclusive modes.
+Shipping is taxed with the destination shipping quote (category/class-agnostic
+rules for the destination country/region); exclusive shipping tax is added to the
+order total and all tax (including inclusive shipping tax) is reported in
+`taxAmount` with the shipping share snapshotted in `shippingTaxAmount`.
 
 ## Admin endpoints
 
@@ -83,8 +92,11 @@ A rule is only eligible when its zone/class/category (when set) matches the line
 }
 ```
 
-At least one of `userId` or `businessTaxId` is required. A null `country` applies to every
+At least one of `userId` or `businessTaxId` is required. `businessTaxId` values are normalized
+(trimmed, uppercase) when stored and matched. A null `country` applies to every
 destination. Checkout accepts `businessTaxId` and stores it with `taxExempt` on the order.
+A client-supplied `businessTaxId` alone never grants tax exemption: it must match a stored
+active exemption (and a user-bound exemption must also match the authenticated `userId`).
 
 ## Per-line breakdown
 
@@ -94,7 +106,11 @@ destination. Checkout accepts `businessTaxId` and stores it with `taxExempt` on 
 - `taxLines[]` with `productId`, `taxClassId`, `rate`, `inclusive`, `netAmount`,
   `taxAmount`, `grossAmount`
 
-Tax is calculated on the post-discount item total and snapshotted on the order line.
+`order_item.total` is the pre-discount line gross (`quantity * price`; inclusive tax is
+inside this value, exclusive tax is not). `order_item.discountAmount` is the allocated
+coupon/promotion discount; tax is computed on `total - discountAmount` (the post-discount
+taxable base) and snapshotted on the order line. `taxLines[].grossAmount` is the taxable
+line plus exclusive tax (or the discounted gross for inclusive lines).
 ## Endpoint Details
 
 ### 1. List tax rules

@@ -40,7 +40,7 @@ class IdentityRoutesTest {
     @Test
     fun `google login returns tokens`() =
         testApplication {
-            coEvery { social.googleLogin("google-id-token", null) } returns loginResponse()
+            coEvery { social.googleLogin("google-id-token", null, any()) } returns loginResponse()
             setup()
             val res =
                 client.post("/api/v1/auth/social/google") {
@@ -55,7 +55,7 @@ class IdentityRoutesTest {
     fun `passkey login options and assertion`() =
         testApplication {
             coEvery { passkeys.loginOptions(any()) } returns PasskeyLoginOptionsResponse("challenge", "localhost")
-            coEvery { passkeys.login(any()) } returns loginResponse()
+            coEvery { passkeys.login(any(), any()) } returns loginResponse()
             setup()
             val options =
                 client.post("/api/v1/auth/passkeys/login/options") {

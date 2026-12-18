@@ -29,6 +29,8 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 class NotificationRepositoryImpl(
     private val dispatcher: NotificationDispatcher,
 ) : NotificationRepository {
+    private val preferences = NotificationPreferenceRepositoryImpl()
+
     private fun NotificationDAO.toResponse() =
         NotificationResponse(
             id = id.value,
@@ -46,15 +48,6 @@ class NotificationRepositoryImpl(
         const val DEFAULT_CHANNEL = "IN_APP"
         const val DEFAULT_SEND_TYPE = "ANNOUNCEMENT"
         private const val PREFS_TYPE = "NOTIFICATION_PREFS"
-        private val ALLOWED_CHANNELS = setOf("IN_APP", "EMAIL", "PUSH", "SMS")
-    }
-
-    private fun requireChannel(channel: String): String {
-        val normalized = channel.uppercase()
-        if (normalized !in ALLOWED_CHANNELS) {
-            throw ValidationException("Invalid channel: $channel. Allowed: ${ALLOWED_CHANNELS.joinToString(", ")}")
-        }
-        return normalized
     }
 
     override suspend fun list(
@@ -65,8 +58,8 @@ class NotificationRepositoryImpl(
     ) = readQuery {
         NotificationTable.selectAll().andWhere { NotificationTable.userId eq userId }
             .also { q ->
-                // Preference rows share this table (no extra migration); they are
-                // never user-visible notifications.
+                // Legacy preference rows share this table; they are never
+                // user-visible notifications.
                 q.andWhere { NotificationTable.type neq PREFS_TYPE }
                 if (unreadOnly) q.andWhere { NotificationTable.isRead eq false }
             }
@@ -131,17 +124,18 @@ class NotificationRepositoryImpl(
         channel: String?,
         type: String?,
     ): NotificationResponse {
+        val normalizedType = type?.takeIf { it.isNotBlank() }?.uppercase() ?: DEFAULT_SEND_TYPE
+        if (normalizedType == PREFS_TYPE) throw ValidationException("Reserved notification type")
+        val explicitChannel = NotificationChannels.normalizeOptional(channel)
+        if (title.isBlank()) throw ValidationException("Notification title cannot be blank")
+        if (body.isBlank()) throw ValidationException("Notification body cannot be blank")
+        val resolvedChannel =
+            explicitChannel
+                ?: dispatcher.resolveChannel(userId, normalizedType).takeIf { it.isNotBlank() }
+                ?: DEFAULT_CHANNEL
         val (notification, message) =
             query {
                 val recipient = UserDAO.findById(userId) ?: userId.throwNotFound("User")
-                if (title.isBlank()) throw ValidationException("Notification title cannot be blank")
-                if (body.isBlank()) throw ValidationException("Notification body cannot be blank")
-
-                val normalizedType = type?.takeIf { it.isNotBlank() }?.uppercase() ?: DEFAULT_SEND_TYPE
-                if (normalizedType == PREFS_TYPE) {
-                    throw ValidationException("Reserved notification type")
-                }
-
                 when (actorType) {
                     UserType.SELLER -> {
                         val shopId =
@@ -160,11 +154,6 @@ class NotificationRepositoryImpl(
                     else -> throw ForbiddenException("Insufficient permissions to send notifications")
                 }
 
-                // An explicit channel is allowed for operational announcements;
-                // otherwise resolve the recipient's per-event preference and
-                // fall back to the global default.
-                val resolvedChannel =
-                    channel?.let { requireChannel(it) } ?: storedChannel(userId)
                 val row =
                     NotificationDAO.new {
                         this.userId = userId.entityID(UserTable)
@@ -180,41 +169,30 @@ class NotificationRepositoryImpl(
                         eventType = normalizedType,
                         title = title,
                         body = body,
+                        channel = explicitChannel,
                     )
             }
-        // External channel delivery happens after the inbox row commits.
-        dispatcher.dispatchExternal(message)
-        return notification
+        // External channel delivery happens after the inbox row commits. The
+        // response reports DELIVERED/SKIPPED/FAILED so clients can render status.
+        val outcome = dispatcher.deliverExternal(message, defaultChannel = resolvedChannel)
+        return notification.copy(deliveryStatus = outcome.status)
     }
 
-    override suspend fun getPreferences(userId: String) =
-        readQuery {
-            NotificationPreferencesResponse(userId, storedChannel(userId))
-        }
+    override suspend fun getPreferences(userId: String): NotificationPreferencesResponse =
+        NotificationPreferencesResponse(
+            userId,
+            preferences.defaultChannel(userId) ?: DEFAULT_CHANNEL,
+        )
 
     override suspend fun updatePreferences(
         userId: String,
         channel: String,
-    ) = query {
-        UserDAO.findById(userId) ?: userId.throwNotFound("User")
-        val normalized = requireChannel(channel)
-        // Channel prefs reuse the notification table (append-only history, no new
-        // table/migration); new users default to IN_APP in code. Readers must
-        // filter PREFS_TYPE rows out of user-visible queries (see list/unreadCount).
-        NotificationDAO.new {
-            this.userId = userId.entityID(UserTable)
-            this.channel = normalized
-            this.type = PREFS_TYPE
-            this.title = "Notification channel preference"
-            this.body = normalized
-            this.isRead = true
+    ): NotificationPreferencesResponse {
+        query {
+            UserDAO.findById(userId) ?: userId.throwNotFound("User")
         }
-        NotificationPreferencesResponse(userId, normalized)
+        val normalized = NotificationChannels.normalizeChannel(channel)
+        preferences.upsert(userId, NotificationChannels.DEFAULT_PREFERENCE_EVENT, normalized)
+        return NotificationPreferencesResponse(userId, normalized)
     }
-
-    private fun storedChannel(userId: String): String =
-        NotificationDAO.find {
-            (NotificationTable.userId eq userId) and (NotificationTable.type eq PREFS_TYPE)
-        }.orderBy(NotificationTable.createdAt to SortOrder.DESC).firstOrNull()?.channel
-            ?: DEFAULT_CHANNEL
 }

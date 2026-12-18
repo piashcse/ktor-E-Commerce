@@ -3,9 +3,11 @@ package com.piashcse.feature.omnichannel
 import com.piashcse.constants.FulfillmentType
 import com.piashcse.constants.OrderStatus
 import com.piashcse.constants.PaymentMethod
+import com.piashcse.constants.PaymentProvider
 import com.piashcse.constants.PaymentStatus
 import com.piashcse.constants.PickupStatus
 import com.piashcse.constants.PosSessionStatus
+import com.piashcse.constants.ScaStatus
 import com.piashcse.constants.ShopStatus
 import com.piashcse.database.entities.OrderDAO
 import com.piashcse.database.entities.OrderStatusHistoryDAO
@@ -14,15 +16,12 @@ import com.piashcse.database.entities.PaymentDAO
 import com.piashcse.database.entities.PaymentTable
 import com.piashcse.database.entities.ShopDAO
 import com.piashcse.database.entities.ShopTable
-import com.piashcse.database.entities.UserDAO
 import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.WarehouseDAO
 import com.piashcse.database.entities.WarehouseTable
 import com.piashcse.database.entities.base.currentUtc
-import com.piashcse.event.OutboxAggregate
-import com.piashcse.event.OutboxPublisher
-import com.piashcse.event.PaymentCompletedEvent
 import com.piashcse.feature.loyalty.LoyaltyService
+import com.piashcse.feature.order.OrderCompletion
 import com.piashcse.feature.order.OrderEvents
 import com.piashcse.feature.tax.TaxService
 import com.piashcse.mapper.toOrderResponse
@@ -154,12 +153,25 @@ class OmnichannelService(
         longitude: Double?,
         radiusKm: Double?,
         limit: Int,
-    ): List<StoreResponse> =
-        query {
+    ): List<StoreResponse> {
+        if ((latitude == null) != (longitude == null)) {
+            throw ValidationException("Both latitude and longitude are required for distance search")
+        }
+        if (latitude != null && (!latitude.isFinite() || latitude !in -90.0..90.0)) {
+            throw ValidationException("Latitude must be between -90 and 90")
+        }
+        if (longitude != null && (!longitude.isFinite() || longitude !in -180.0..180.0)) {
+            throw ValidationException("Longitude must be between -180 and 180")
+        }
+        if (radiusKm != null && (!radiusKm.isFinite() || radiusKm < 0.0)) {
+            throw ValidationException("radiusKm must be a non-negative number")
+        }
+        return query {
             val approvedShops =
                 ShopDAO.find {
                     ShopTable.status eq ShopStatus.APPROVED
-                }.map { it.id }.toSet()
+                }.map { it.id }
+            if (approvedShops.isEmpty()) return@query emptyList()
             val rows =
                 WarehouseDAO.find {
                     (WarehouseTable.isActive eq true) and
@@ -167,9 +179,12 @@ class OmnichannelService(
                         (WarehouseTable.shopId inList approvedShops)
                 }.map { it.toStoreResponse(latitude, longitude) }
             rows.filter { warehouse ->
-                radiusKm == null || warehouse.distanceKm == null || warehouse.distanceKm <= radiusKm
+                // When filtering by radius, stores with unknown coordinates are
+                // excluded rather than silently included.
+                radiusKm == null || (warehouse.distanceKm != null && warehouse.distanceKm <= radiusKm)
             }.sortedWith(compareBy<StoreResponse> { it.distanceKm ?: Double.MAX_VALUE }).take(limit.coerceIn(1, 100))
         }
+    }
 
     suspend fun pickupOrders(
         sellerUserId: String,
@@ -194,7 +209,10 @@ class OmnichannelService(
     ): OrderResponse =
         query {
             val seller = requireSellerByUserId(sellerUserId)
-            val order = OrderDAO.findById(orderId) ?: orderId.throwNotFound("Order")
+            val order =
+                OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
+                    .forUpdate()
+                    .firstOrNull() ?: orderId.throwNotFound("Order")
             if (order.shopId?.value != seller.shopId?.value) throw ForbiddenException("Order belongs to another shop")
             if (order.fulfillmentType != FulfillmentType.PICKUP) throw ValidationException("Order is not a pickup order")
             if (order.paymentStatus != PaymentStatus.COMPLETED && order.paymentMethod != PaymentMethod.COD) {
@@ -215,7 +233,12 @@ class OmnichannelService(
     ): OrderResponse =
         query {
             val seller = requireSellerByUserId(sellerUserId)
-            val order = OrderDAO.findById(orderId) ?: orderId.throwNotFound("Order")
+            // Lock the order and re-check every guard under the lock so two
+            // counters cannot complete the same pickup concurrently.
+            val order =
+                OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
+                    .forUpdate()
+                    .firstOrNull() ?: orderId.throwNotFound("Order")
             if (order.shopId?.value != seller.shopId?.value) throw ForbiddenException("Order belongs to another shop")
             if (order.fulfillmentType != FulfillmentType.PICKUP) throw ValidationException("Order is not a pickup order")
             val collectCashAtPickup =
@@ -231,34 +254,32 @@ class OmnichannelService(
             val fromStatus = order.status
             order.pickupStatus = PickupStatus.PICKED_UP
             order.pickedUpAt = currentUtc()
-            order.status = OrderStatus.RECEIVED
-            order.completedDate = currentUtc()
             if (collectCashAtPickup) {
                 val payment =
                     PaymentDAO.find {
                         (PaymentTable.orderId eq order.id) and (PaymentTable.status eq PaymentStatus.PENDING)
-                    }.firstOrNull()
-                payment?.apply {
-                    status = PaymentStatus.COMPLETED
-                    providerStatus = "collected-at-pickup"
-                }
-                order.paymentStatus = PaymentStatus.COMPLETED
-                loyaltyService.earnForPaidOrderTx(order.userId.value, order.id.value, order.total)
-                digitalDelivery.grantForOrderTx(order)
-                payment?.let {
-                    OutboxPublisher.enqueueTx(
-                        OutboxAggregate.PAYMENT,
-                        it.id.value,
-                        PaymentCompletedEvent(
-                            paymentId = it.id.value,
-                            orderId = order.id.value,
-                            userId = order.userId.value,
-                            email = UserDAO.findById(order.userId.value)?.email.orEmpty(),
-                            amount = it.amount,
-                        ),
-                    )
-                }
+                    }.forUpdate().firstOrNull()
+                        ?: PaymentDAO.new {
+                            this.orderId = order.id
+                            this.userId = order.userId
+                            amount = order.total
+                            currency = order.currency
+                            status = PaymentStatus.PENDING
+                            paymentMethod = order.paymentMethod ?: PaymentMethod.COD
+                            transactionId = "pickup-${order.id.value}"
+                            provider = PaymentProvider.MANUAL
+                            providerStatus = "collect-at-pickup"
+                            scaStatus = ScaStatus.NOT_REQUIRED
+                        }
+                payment.status = PaymentStatus.COMPLETED
+                payment.providerStatus = "collected-at-pickup"
+                // Shared completion path: loyalty on USD-normalized total,
+                // digital delivery, seller payout ledger, reservation
+                // finalization and the payment-completed event.
+                OrderCompletion.completeTx(order, payment, loyaltyService, digitalDelivery)
             }
+            order.status = OrderStatus.RECEIVED
+            order.completedDate = currentUtc()
             OrderStatusHistoryDAO.new {
                 this.orderId = order.id
                 this.status = OrderStatus.RECEIVED

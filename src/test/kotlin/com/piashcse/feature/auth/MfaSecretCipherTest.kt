@@ -19,4 +19,15 @@ class MfaSecretCipherTest {
     fun `supports legacy plaintext secrets`() {
         assertEquals("JBSWY3DPEHPK3PXP", cipher.decrypt("JBSWY3DPEHPK3PXP"))
     }
+
+    @Test
+    fun `rotates keys with key id versioning`() {
+        val oldCipher = MfaSecretCipher("old-key-material", keyId = "old")
+        val encrypted = oldCipher.encrypt("JBSWY3DPEHPK3PXP")
+        assertTrue(encrypted.startsWith("enc:v1:old:"))
+        val rotated = MfaSecretCipher("new-key-material", keyId = "new", previousKeys = mapOf("old" to "old-key-material"))
+        assertEquals("JBSWY3DPEHPK3PXP", rotated.decrypt(encrypted))
+        val newEncrypted = rotated.encrypt("JBSWY3DPEHPK3PXP")
+        assertTrue(newEncrypted.startsWith("enc:v1:new:"))
+    }
 }

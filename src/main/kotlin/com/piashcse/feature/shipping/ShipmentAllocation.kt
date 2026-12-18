@@ -1,6 +1,7 @@
 package com.piashcse.feature.shipping
 
 import com.piashcse.constants.OrderStatus
+import com.piashcse.constants.PaymentMethod
 import com.piashcse.constants.ShipmentStatus
 import com.piashcse.constants.UserType
 import com.piashcse.database.entities.OrderDAO
@@ -32,6 +33,7 @@ internal object ShipmentAllocation {
         orderId: String,
         userId: String,
         requested: List<ShipmentItemRequest>,
+        allowOfflineShipment: Boolean = false,
     ): List<Allocation> {
         // Lock the order before reading shipment quantities so concurrent label
         // purchases cannot allocate the same units.
@@ -45,7 +47,11 @@ internal object ShipmentAllocation {
             throw ForbiddenException("Only sellers and admins can purchase shipping labels")
         }
         requireOrderAccess(order.userId.value, order.shopId?.value, userId, user.userType)
-        if (order.status !in listOf(OrderStatus.PAID, OrderStatus.SHIPPED)) {
+        val offlineShipment =
+            allowOfflineShipment &&
+                order.status == OrderStatus.CONFIRMED &&
+                order.paymentMethod in listOf(PaymentMethod.COD, PaymentMethod.BANK_TRANSFER)
+        if (order.status !in listOf(OrderStatus.PAID, OrderStatus.SHIPPED) && !offlineShipment) {
             throw ValidationException("Order must be paid before shipping labels can be purchased")
         }
         val items = OrderItemDAO.itemsForOrder(order.id)

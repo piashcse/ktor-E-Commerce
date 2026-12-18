@@ -121,6 +121,7 @@ nav:
       - Shipping Methods: shipping-method.md
       - Shipments & Tracking: shipping.md
       - Inventory Control: inventory.md
+      - Stock Alerts: stock-alerts.md
       - Warehouses: warehouse.md
 
   - Returns & Support:

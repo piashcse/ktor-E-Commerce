@@ -28,4 +28,5 @@ data class ShopResponse(
     val totalReviews: Int = 0,
     val createdAt: @Contextual LocalDateTime?,
     val updatedAt: @Contextual LocalDateTime?,
+    val slug: String? = null,
 )

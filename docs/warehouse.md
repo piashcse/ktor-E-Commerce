@@ -23,9 +23,22 @@ Body:
 }
 ```
 
-Warehouse `code` is unique per shop. Inventory rows are keyed by
-`(product, shop, warehouse, variant)`; order placement allocates stock oldest warehouse first.
-Deactivation keeps historical rows but prevents new allocations.
+Warehouse `code` is unique per shop (case-insensitive; duplicates return `409 Conflict`).
+Inventory rows are keyed by `(product, shop, warehouse, variant)`; order placement
+allocates stock oldest warehouse first. Deactivation keeps historical rows but
+prevents new allocations, and a shop must keep at least one active warehouse.
+
+Validation on create/update:
+
+- `name` (max 100 chars) and `code` (max 50 chars) are required and trimmed.
+- `country` is normalized to an ISO 3166-1 alpha-2 code (for example `US`,
+  `GB`, `BD`). Common names/alpha-3 values (`United States`, `USA`, `UK`) are
+  mapped; invalid codes return `400`.
+- `latitude` must be within `-90..90` and `longitude` within `-180..180`; both
+  must be provided together.
+- `phone` (max 30) and `openingHours` (max 100) are optional.
+- `GET /api/v1/seller/warehouses` lists only active warehouses; deactivated
+  locations remain referenced by historical inventory and movements.
 
 See [Inventory](inventory.md) and [Product Variants](product-variants.md).
 ## Endpoint Details

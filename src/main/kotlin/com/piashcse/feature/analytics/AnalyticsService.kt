@@ -44,6 +44,9 @@ data class AnalyticsBatchRequest(
     init {
         if (events.isEmpty()) throw ValidationException("At least one event is required")
         if (events.size > 50) throw ValidationException("At most 50 events can be ingested per request")
+        if (events.sumOf { it.metadata?.length ?: 0 } > 100_000) {
+            throw ValidationException("Batch metadata size exceeds the limit")
+        }
     }
 }
 
@@ -140,9 +143,9 @@ class AnalyticsService(
         val productSessions = sessions[AnalyticsEventType.PRODUCT_VIEW].orEmpty().intersect(pageSessions)
         val cartSessions = sessions[AnalyticsEventType.ADD_TO_CART].orEmpty().intersect(productSessions)
         val checkoutSessions = sessions[AnalyticsEventType.CHECKOUT_START].orEmpty().intersect(cartSessions)
-        val trackedSessions =
-            pageSessions + productSessions + cartSessions + checkoutSessions
-        val purchases = repository.purchaseSessions(start, end, trackedSessions)
+        // Purchase sessions are constrained to the checkout stage so the funnel
+        // is monotonic and cannot exceed the prior stage.
+        val purchases = repository.purchaseSessions(start, end, checkoutSessions)
 
         val counts =
             listOf(
@@ -225,16 +228,22 @@ class AnalyticsService(
 
         val orders = repository.completedOrders(start, end)
         val fxByOrder = orders.associate { it.id to it.fxRate }
+        val sessionByOrder = orders.associate { it.id to it.attributionSessionId }
         val items = repository.orderItems(orders.map { it.id })
+        val refundsByItem = repository.refundedByOrderItem(orders.map { it.id })
         val purchases = mutableMapOf<String, Long>()
-        val purchaseOrders = mutableMapOf<String, MutableSet<String>>()
+        val purchaseSessions = mutableMapOf<String, MutableSet<String>>()
         val revenue = mutableMapOf<String, BigDecimal>()
         items.forEach { item ->
             purchases[item.productId] = (purchases[item.productId] ?: 0L) + item.quantity
-            purchaseOrders.getOrPut(item.productId) { mutableSetOf() }.add(item.orderId)
+            val purchaseSession = sessionByOrder[item.orderId]?.takeIf { it.isNotBlank() } ?: item.orderId
+            purchaseSessions.getOrPut(item.productId) { mutableSetOf() }.add(purchaseSession)
+            val refunded = refundsByItem[item.orderItemId] ?: BigDecimal.ZERO
+            val netLine =
+                item.total.subtract(item.discountAmount).subtract(refunded).max(BigDecimal.ZERO)
             revenue[item.productId] =
                 (revenue[item.productId] ?: BigDecimal.ZERO)
-                    .add(Money.toUsd(item.total, fxByOrder[item.orderId] ?: BigDecimal.ONE))
+                    .add(Money.toUsd(netLine, fxByOrder[item.orderId] ?: BigDecimal.ONE))
         }
 
         val productIds = (views.keys + carts.keys + purchases.keys).toSet()
@@ -244,7 +253,7 @@ class AnalyticsService(
                 val viewCount = views[productId] ?: 0L
                 val cartCount = carts[productId] ?: 0L
                 val purchaseCount = purchases[productId] ?: 0L
-                val purchaseOrderCount = (purchaseOrders[productId]?.size ?: 0).toLong()
+                val purchaseSessionCount = (purchaseSessions[productId]?.size ?: 0).toLong()
                 ProductFunnelRow(
                     productId = productId,
                     name = names[productId] ?: productId,
@@ -255,7 +264,7 @@ class AnalyticsService(
                         if (viewCount == 0L) {
                             0.0
                         } else {
-                            percentage(purchaseOrderCount.coerceAtMost(viewCount), viewCount)
+                            percentage(purchaseSessionCount.coerceAtMost(viewCount), viewCount)
                         },
                     revenue = Money.str(revenue[productId] ?: BigDecimal.ZERO),
                 )

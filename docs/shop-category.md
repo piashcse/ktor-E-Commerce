@@ -194,6 +194,12 @@ curl -X 'DELETE' \
 
 ---
 
+## Shop category behavior notes
+
+- Shop category names are unique case-insensitively on create and rename.
+- Delete is blocked with `409 Conflict` while any shop still references the category.
+- Responses include a deterministic `slug`.
+
 ## Error Handling
 
 This API follows industry-standard error handling patterns (Stripe, GitHub, OpenAI):

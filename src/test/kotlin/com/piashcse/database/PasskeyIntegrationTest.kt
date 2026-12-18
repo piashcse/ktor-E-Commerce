@@ -13,10 +13,12 @@ import com.piashcse.feature.auth.PasskeyService
 import org.flywaydb.core.Flyway
 import org.jetbrains.exposed.v1.jdbc.Database
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
+import java.io.ByteArrayOutputStream
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.Signature
+import java.security.interfaces.ECPublicKey
 import java.util.Base64
 import java.util.UUID
 import kotlin.test.Test
@@ -83,6 +85,7 @@ class PasskeyIntegrationTest {
                         publicKey = Base64.getEncoder().encodeToString(keyPair.public.encoded),
                         name = "Test key",
                         password = "password123",
+                        authenticatorData = base64Url(registrationAuthenticatorData(credentialId, keyPair)),
                     ),
                 )
             }
@@ -162,6 +165,48 @@ class PasskeyIntegrationTest {
     ): String = """{"type":"$type","challenge":"$challenge","origin":"http://localhost:3000"}"""
 
     private fun generateKeyPair(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+
+    private fun registrationAuthenticatorData(
+        credentialId: String,
+        keyPair: KeyPair,
+    ): ByteArray {
+        val credentialKey = keyPair.public as ECPublicKey
+        val x = credentialKey.w.affineX.toByteArray()
+        val y = credentialKey.w.affineY.toByteArray()
+
+        fun fixed32(value: ByteArray): ByteArray {
+            val out = ByteArray(32)
+            val source = if (value.size > 32) value.copyOfRange(value.size - 32, value.size) else value
+            source.copyInto(out, 32 - source.size)
+            return out
+        }
+        val credentialIdBytes = credentialId.toByteArray()
+        val out = ByteArrayOutputStream()
+        out.write(MessageDigest.getInstance("SHA-256").digest("localhost".toByteArray()))
+        out.write(0x41) // UP + AT
+        out.write(byteArrayOf(0, 0, 0, 0))
+        out.write(ByteArray(16)) // AAGUID
+        out.write((credentialIdBytes.size ushr 8) and 0xff)
+        out.write(credentialIdBytes.size and 0xff)
+        out.write(credentialIdBytes)
+        // COSE EC2 P-256 key: {1: 2, 3: -7, -1: 1, -2: x, -3: y}
+        out.write(0xA5)
+        out.write(0x01)
+        out.write(0x02)
+        out.write(0x03)
+        out.write(0x26)
+        out.write(0x20)
+        out.write(0x01)
+        out.write(0x21)
+        out.write(0x58)
+        out.write(0x20)
+        out.write(fixed32(x))
+        out.write(0x22)
+        out.write(0x58)
+        out.write(0x20)
+        out.write(fixed32(y))
+        return out.toByteArray()
+    }
 
     private fun sign(
         keyPair: KeyPair,

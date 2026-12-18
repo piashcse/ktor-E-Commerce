@@ -632,4 +632,13 @@ Common policy types supported by the system:
 | <span class="method-badge get">GET</span> | `/api/v1/privacy/export` | Export the authenticated user's personal data |
 | <span class="method-badge post">POST</span> | `/api/v1/privacy/erase` | Erase/anonymize the account (body: `{"password":"..."}`) |
 
-Orders and payments are retained in pseudonymous form for financial/legal obligations; direct identifiers, addresses, carts, wishlists, reviews, consents and notifications are removed or anonymized.
+Orders, payments, refunds, invoices, wallet ledger/account balances and policy consent evidence
+are retained in pseudonymous form for financial/legal obligations; direct identifiers, addresses,
+carts, wishlists, reviews and notifications are removed or anonymized. Consent rows keep the
+accepted policy version/hash but lose IP/user-agent request identifiers. Support attachments,
+profile images and KYC files are deleted from disk (and support/profile/KYC database fields are
+removed), and the DSAR erasure is recorded in the audit log. Export covers account/profile,
+addresses, orders, payments, refunds, consents, reviews, notifications, wallet/ledger, gift-card
+redemptions, subscriptions/invoices, support tickets/messages/attachments, digital entitlements,
+passkeys, B2B account/quotes/POs/invoices, referrals, RMAs, seller payouts/payout requests/ledger
+and KYC history.

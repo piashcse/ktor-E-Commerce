@@ -26,6 +26,7 @@ interface ReviewRatingRepository {
         reviewId: String,
         review: String,
         rating: Int,
+        title: String? = null,
     ): ReviewRatingResponse
 
     suspend fun deleteReviewRating(

@@ -8,6 +8,8 @@ package com.piashcse.event
  */
 object OutboxAggregate {
     const val AUDIT = "AUDIT"
+    const val AUTH = "AUTH"
+    const val PAYOUT = "PAYOUT"
     const val ORDER = "ORDER"
     const val PAYMENT = "PAYMENT"
     const val PRODUCT = "PRODUCT"
@@ -16,4 +18,6 @@ object OutboxAggregate {
     const val SHOP = "SHOP"
     const val SUPPORT = "SUPPORT"
     const val B2B_INVOICE = "B2B_INVOICE"
+    const val SELLER_REVIEW = "SELLER_REVIEW"
+    const val KYC = "KYC"
 }

@@ -4,7 +4,9 @@ import com.piashcse.constants.AppConstants
 import com.piashcse.constants.GiftCardStatus
 import com.piashcse.database.entities.GiftCardDAO
 import com.piashcse.database.entities.GiftCardRedemptionDAO
+import com.piashcse.database.entities.GiftCardRedemptionTable
 import com.piashcse.database.entities.GiftCardTable
+import com.piashcse.database.entities.OrderTable
 import com.piashcse.utils.common.DateTimes
 import com.piashcse.utils.common.DateTimes.toUtcString
 import com.piashcse.utils.common.Money
@@ -16,10 +18,50 @@ import com.piashcse.utils.validator.FieldValidationException
 import com.piashcse.utils.validator.FieldViolation
 import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.greater
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.math.BigDecimal
 import java.math.RoundingMode
+
+/** Shared attempt limiter for gift-card lookup/preview/redemption endpoints. */
+internal object GiftCardGuard {
+    private const val LOOKUP_LIMIT = 20
+    private const val LOOKUP_WINDOW_SECONDS = 10 * 60L
+    private const val REDEEM_LIMIT = 10
+    private const val REDEEM_WINDOW_SECONDS = 15 * 60L
+
+    fun ensureLookupAllowed(userId: String) = check("lookup", userId, LOOKUP_LIMIT, LOOKUP_WINDOW_SECONDS)
+
+    fun ensureRedeemAllowed(userId: String) = check("redeem", userId, REDEEM_LIMIT, REDEEM_WINDOW_SECONDS)
+
+    private data class Window(val startedAtMillis: Long, val count: Int)
+
+    private val windows = java.util.concurrent.ConcurrentHashMap<String, Window>()
+
+    private fun check(
+        action: String,
+        actorId: String,
+        limit: Int,
+        windowSeconds: Long,
+    ) {
+        val key = "$action:$actorId"
+        val now = System.currentTimeMillis()
+        val windowMillis = windowSeconds * 1000
+        val updated =
+            windows.compute(key) { _, current ->
+                if (current == null || now - current.startedAtMillis >= windowMillis) {
+                    Window(now, 1)
+                } else {
+                    Window(current.startedAtMillis, current.count + 1)
+                }
+            }!!
+        if (updated.count > limit) {
+            throw ValidationException("Too many gift card attempts. Please try again later.")
+        }
+    }
+}
 
 /** Gift card issue, lookup, redemption and voiding. */
 class GiftCardService {
@@ -30,9 +72,19 @@ class GiftCardService {
         amountUsd: BigDecimal,
     ): BigDecimal {
         if (code.isBlank() || amountUsd <= BigDecimal.ZERO) return BigDecimal.ZERO
+        GiftCardGuard.ensureRedeemAllowed(userId)
+        val normalized = normalizeGiftCardCode(code)
         val card =
-            GiftCardDAO.find { GiftCardTable.code eq code.trim().uppercase() }.forUpdate().firstOrNull()
+            GiftCardDAO.find { GiftCardTable.code eq normalized }.forUpdate().firstOrNull()
                 ?: throw ValidationException("Gift card not found")
+        val orderEntity = orderId.entityID(OrderTable)
+        val alreadyRedeemed =
+            GiftCardRedemptionDAO.find {
+                (GiftCardRedemptionTable.giftCardId eq card.id) and
+                    (GiftCardRedemptionTable.orderId eq orderEntity) and
+                    (GiftCardRedemptionTable.amount greater BigDecimal.ZERO)
+            }.any()
+        if (alreadyRedeemed) return BigDecimal.ZERO
         if (!card.isUsable()) throw ValidationException("Gift card is not active or has expired")
         if (card.currency != AppConstants.DEFAULT_CURRENCY) throw ValidationException("Only USD gift cards are supported")
         val amount = amountUsd.min(card.balance).setScale(2, RoundingMode.HALF_UP)
@@ -40,19 +92,23 @@ class GiftCardService {
         if (card.balance <= BigDecimal.ZERO) card.status = GiftCardStatus.REDEEMED
         GiftCardRedemptionDAO.new {
             this.giftCardId = card.id
-            this.orderId = orderId.entityID(com.piashcse.database.entities.OrderTable)
+            this.orderId = orderEntity
             this.userId = userId.entityID(com.piashcse.database.entities.UserTable)
             this.amount = amount
         }
         return amount
     }
 
-    suspend fun giftCard(code: String): GiftCardResponse =
+    suspend fun giftCard(
+        code: String,
+        actorId: String? = null,
+    ): GiftCardResponse =
         query {
+            actorId?.takeIf { it.isNotBlank() }?.let { GiftCardGuard.ensureLookupAllowed(it) }
             val card =
-                GiftCardDAO.find { GiftCardTable.code eq code.trim().uppercase() }.firstOrNull()
+                GiftCardDAO.find { GiftCardTable.code eq normalizeGiftCardCode(code) }.firstOrNull()
                     ?: throw ValidationException("Gift card not found")
-            card.toGiftCardResponse()
+            card.toGiftCardResponse(shouldMask = true)
         }
 
     suspend fun issueGiftCard(
@@ -66,7 +122,18 @@ class GiftCardService {
             if (!request.currency.equals(AppConstants.DEFAULT_CURRENCY, ignoreCase = true)) {
                 throw ValidationException("Only USD gift cards are supported")
             }
-            val code = request.code?.trim()?.uppercase()?.takeIf { it.isNotBlank() } ?: uniqueGiftCardCode()
+            val customCode = request.code?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
+            if (customCode != null && !customCode.matches(Regex("^[A-Z0-9-]{8,32}$"))) {
+                throw FieldValidationException(
+                    listOf(
+                        FieldViolation(
+                            "code",
+                            "Gift card code must be 8-32 uppercase letters, digits or hyphens",
+                        ),
+                    ),
+                )
+            }
+            val code = customCode ?: uniqueGiftCardCode()
             if (GiftCardDAO.find { GiftCardTable.code eq code }.any()) {
                 throw ValidationException("Gift card code already exists")
             }
@@ -86,7 +153,7 @@ class GiftCardService {
                     it.id.value,
                     "${it.initialBalance.toPlainString()} ${it.currency}",
                 )
-            }.toGiftCardResponse()
+            }.toGiftCardResponse(shouldMask = false)
         }
 
     suspend fun listGiftCards(
@@ -96,7 +163,7 @@ class GiftCardService {
         query {
             GiftCardTable.selectAll()
                 .orderBy(GiftCardTable.createdAt to SortOrder.DESC)
-                .toPaginatedResponse(limit, offset) { GiftCardDAO.wrapRow(it).toGiftCardResponse() }
+                .toPaginatedResponse(limit, offset) { GiftCardDAO.wrapRow(it).toGiftCardResponse(shouldMask = true) }
         }
 
     suspend fun voidGiftCard(id: String): Boolean = voidGiftCard("system", id)
@@ -126,10 +193,18 @@ class GiftCardService {
         throw ValidationException("Could not allocate a gift card code")
     }
 
-    private fun GiftCardDAO.toGiftCardResponse() =
+    private fun normalizeGiftCardCode(code: String): String = code.trim().uppercase()
+
+    private fun maskGiftCardCode(code: String): String {
+        val normalized = normalizeGiftCardCode(code)
+        if (normalized.length <= 4) return "****"
+        return "${normalized.take(2)}****${normalized.takeLast(4)}"
+    }
+
+    private fun GiftCardDAO.toGiftCardResponse(shouldMask: Boolean) =
         GiftCardResponse(
             id = id.value,
-            code = code,
+            code = if (shouldMask) maskGiftCardCode(code) else code,
             initialBalance = Money.str(initialBalance),
             balance = Money.str(balance),
             currency = currency,

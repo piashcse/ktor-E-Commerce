@@ -44,6 +44,15 @@ fun Route.subscriptionRoutes() {
             call.respondOk(service.invoicesForUser(call.currentUserId, call.requirePathParameter("id")))
         }.describe { summary = "List invoices for my subscription" }
 
+        get("{id}/plan-change-preview") {
+            val newPlanId =
+                call.request.queryParameters["newPlanId"]?.takeIf { it.isNotBlank() }
+                    ?: throw ValidationException("newPlanId is required")
+            call.respondOk(
+                service.previewPlanChange(call.currentUserId, call.requirePathParameter("id"), newPlanId),
+            )
+        }.describe { summary = "Preview prorated subscription plan change" }
+
         writeRateLimit {
             post {
                 call.respondCreated(service.subscribe(call.currentUserId, call.receive<SubscribeRequest>()))
@@ -56,6 +65,34 @@ fun Route.subscriptionRoutes() {
             post("{id}/cancel") {
                 call.respondOk(service.cancel(call.currentUserId, call.requirePathParameter("id")))
             }.describe { summary = "Cancel at period end" }
+
+            put("{id}/payment-method") {
+                call.respondOk(
+                    service.updatePaymentMethod(
+                        call.currentUserId,
+                        call.requirePathParameter("id"),
+                        call.receive<UpdateSubscriptionPaymentMethodRequest>(),
+                    ),
+                )
+            }.describe {
+                summary = "Update stored renewal payment method"
+                requestBody { jsonBody<UpdateSubscriptionPaymentMethodRequest>() }
+                responses { ok<SubscriptionResponse>("Payment method updated") }
+            }
+
+            post("{id}/change-plan") {
+                call.respondOk(
+                    service.changePlan(
+                        call.currentUserId,
+                        call.requirePathParameter("id"),
+                        call.receive<ChangeSubscriptionPlanRequest>(),
+                    ),
+                )
+            }.describe {
+                summary = "Upgrade or downgrade a subscription with proration"
+                requestBody { jsonBody<ChangeSubscriptionPlanRequest>() }
+                responses { ok<SubscriptionResponse>("Subscription plan changed") }
+            }
         }
     }
 }

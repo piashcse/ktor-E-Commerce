@@ -8,4 +8,5 @@ data class ProductCategoryResponse(
     val name: String,
     val subCategories: List<ProductSubCategoryResponse>,
     val image: String?,
+    val slug: String? = null,
 )

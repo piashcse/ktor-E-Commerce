@@ -8,8 +8,49 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
+/**
+ * Delivery metadata supplied by the outbox poller. Subscribers that need durable
+ * idempotency can override the context-aware overload and use [eventId] as a dedup
+ * key (or implement [IdempotentSubscriber]); legacy subscribers keep working via
+ * the original [Subscriber.onEvent] method.
+ */
+data class EventContext(
+    val eventId: String? = null,
+    val attempt: Int = 1,
+) {
+    fun dedupKey(subscriberName: String): String? = eventId?.let { "$it:$subscriberName" }
+}
+
 interface Subscriber {
     suspend fun onEvent(event: DomainEvent)
+
+    /**
+     * Context-aware delivery hook. The default delegates to [onEvent] so existing
+     * subscribers stay source-compatible while the bus still enforces in-process
+     * per-(event, subscriber) deduplication for outbox deliveries.
+     */
+    suspend fun onEvent(
+        event: DomainEvent,
+        context: EventContext,
+    ) = onEvent(event)
+}
+
+/**
+ * Optional helper for subscribers that persist their own dedup record. The event
+ * bus calls this before invoking the subscriber for an event with a stable id.
+ */
+interface IdempotentSubscriber : Subscriber {
+    /** Returns true when this subscriber already durably handled [eventId]. */
+    suspend fun isAlreadyProcessed(
+        eventId: String,
+        event: DomainEvent,
+    ): Boolean = false
+
+    /** Marks [eventId] as processed for this subscriber after [onEvent] succeeds. */
+    suspend fun markProcessed(
+        eventId: String,
+        event: DomainEvent,
+    ) = Unit
 }
 
 data class DeadLetterEvent(
@@ -40,11 +81,17 @@ object EventBus {
     private data class Envelope(
         val event: DomainEvent,
         val ack: CompletableDeferred<Boolean>? = null,
+        val context: EventContext = EventContext(),
     )
 
     private val _events = MutableSharedFlow<Envelope>(extraBufferCapacity = 256)
     private val events = _events.asSharedFlow()
     private val subscribers = CopyOnWriteArrayList<Subscriber>()
+
+    /** In-process dedup for outbox deliveries keyed by (eventId, subscriber instance). */
+    private data class DeliveryKey(val eventId: String, val subscriber: Subscriber)
+
+    private val deliveredKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<DeliveryKey>()
 
     @Volatile
     private var job: Job? = null
@@ -64,6 +111,7 @@ object EventBus {
     fun poisonCount(): Int = poisonCounter.get()
 
     private const val MAX_RETRIES = 3
+    private const val MAX_DELIVERY_KEYS = 50_000
 
     fun metrics(): EventBusMetrics =
         EventBusMetrics(
@@ -104,10 +152,12 @@ object EventBus {
     suspend fun publishAndAwait(
         event: DomainEvent,
         timeoutMs: Long = 60_000L,
+        eventId: String? = null,
+        attempt: Int = 1,
     ): Boolean {
         if (!isReady()) return false
         val ack = CompletableDeferred<Boolean>()
-        if (!_events.tryEmit(Envelope(event, ack))) return false
+        if (!_events.tryEmit(Envelope(event, ack, EventContext(eventId, attempt)))) return false
         publishedCount.incrementAndGet()
         return withTimeoutOrNull(timeoutMs) { ack.await() } ?: false
     }
@@ -144,16 +194,36 @@ object EventBus {
     fun start(scope: CoroutineScope) {
         if (job != null) return
         job =
-            scope.launch {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 events.collect { envelope ->
                     var allSucceeded = true
+                    val eventId = envelope.context.eventId
                     subscribers.forEach { subscriber ->
+                        val deliveryKey = eventId?.let { DeliveryKey(it, subscriber) }
+                        if (deliveryKey != null && deliveryKey in deliveredKeys) {
+                            log.debug(
+                                "Skipping duplicate delivery of event $eventId to ${subscriber::class.simpleName}",
+                            )
+                            return@forEach
+                        }
+                        if (eventId != null && subscriber is IdempotentSubscriber) {
+                            val already =
+                                runCatching { subscriber.isAlreadyProcessed(eventId, envelope.event) }
+                                    .getOrElse { error ->
+                                        log.warn("Dedup check failed for ${subscriber::class.simpleName}: ${error.message}")
+                                        false
+                                    }
+                            if (already) {
+                                deliveredKeys.add(DeliveryKey(eventId, subscriber))
+                                return@forEach
+                            }
+                        }
                         var lastError: Throwable? = null
                         var attempts = 0
                         for (attempt in 1..MAX_RETRIES) {
                             attempts = attempt
                             try {
-                                subscriber.onEvent(envelope.event)
+                                subscriber.onEvent(envelope.event, envelope.context)
                                 lastError = null
                                 break
                             } catch (e: CancellationException) {
@@ -169,7 +239,20 @@ object EventBus {
                                 }
                             }
                         }
-                        if (lastError != null) {
+                        if (lastError == null) {
+                            deliveryKey?.let { deliveredKeys.add(it) }
+                            if (eventId != null && subscriber is IdempotentSubscriber) {
+                                runCatching { subscriber.markProcessed(eventId, envelope.event) }
+                                    .onFailure {
+                                        log.warn("Failed to record dedup marker for ${subscriber::class.simpleName}: ${it.message}")
+                                    }
+                            }
+                            if (deliveredKeys.size > MAX_DELIVERY_KEYS) {
+                                // Bounded memory: old in-process markers are safe to evict because
+                                // outbox rows are acknowledged once all subscribers succeed.
+                                deliveredKeys.clear()
+                            }
+                        } else {
                             allSucceeded = false
                             failedCount.incrementAndGet()
                             log.error(
@@ -200,5 +283,6 @@ object EventBus {
         // Application restart (dev reload / multiple testApplication instances)
         // must not retain stale subscribers from the previous bus.
         subscribers.clear()
+        deliveredKeys.clear()
     }
 }

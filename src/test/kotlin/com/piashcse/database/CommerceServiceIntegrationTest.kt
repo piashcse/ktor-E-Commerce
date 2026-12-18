@@ -85,6 +85,10 @@ class CommerceServiceIntegrationTest {
             .load()
             .migrate()
         Database.connect(jdbcUrl, user = user, password = dbPassword)
+        transaction {
+            exec("ALTER TABLE notification ADD COLUMN IF NOT EXISTS event_key VARCHAR(200)")
+            exec("CREATE UNIQUE INDEX IF NOT EXISTS notification_event_key_unique ON notification(event_key) WHERE event_key IS NOT NULL")
+        }
 
         val suffix = UUID.randomUUID().toString().take(8)
         lateinit var customerId: String
@@ -189,7 +193,13 @@ class CommerceServiceIntegrationTest {
             "Restocking must enqueue a back-in-stock event",
         )
         val dispatcher = mockk<NotificationDispatcher>(relaxed = true)
-        coEvery { dispatcher.dispatch(any(), any()) } returns Unit
+        coEvery {
+            dispatcher.dispatch(any(), any())
+        } returns
+            com.piashcse.feature.notification.NotificationDeliveryOutcome(
+                com.piashcse.feature.notification.NotificationDeliveryOutcome.DELIVERED,
+                "EMAIL",
+            )
         kotlinx.coroutines.runBlocking { NotificationSubscriber(dispatcher).onEvent(BackInStockEvent(productId)) }
         assertNotNull(
             transaction {
@@ -375,6 +385,21 @@ class CommerceServiceIntegrationTest {
         assertNotNull(kotlinx.coroutines.runBlocking { policies.getPolicyById(policy.id) })
         assertTrue(kotlinx.coroutines.runBlocking { policies.getAllPolicies(PolicyType.TERMS_CONDITIONS, 10, 0) }.data.isNotEmpty())
         assertTrue(kotlinx.coroutines.runBlocking { policies.deactivatePolicy(policy.id) })
+        val futurePolicy =
+            kotlinx.coroutines.runBlocking {
+                policies.createPolicy(
+                    CreatePolicyRequest(
+                        "Future Terms $suffix",
+                        PolicyType.TERMS_CONDITIONS,
+                        "Future body",
+                        "2.0",
+                        currentUtc().plusDays(2).toString(),
+                    ),
+                )
+            }
+        assertTrue(!futurePolicy.isActive)
+        assertTrue(kotlinx.coroutines.runBlocking { policies.activateDuePolicies(currentUtc().plusDays(3)) } >= 1)
+        assertTrue(kotlinx.coroutines.runBlocking { policies.getPolicyById(futurePolicy.id) }.isActive)
 
         // Dashboard
         val dashboard = DashboardRepositoryImpl()

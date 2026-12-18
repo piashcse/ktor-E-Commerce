@@ -1,10 +1,12 @@
 package com.piashcse.feature.policy
 
 import com.piashcse.constants.PolicyType
+import com.piashcse.database.entities.base.currentUtc
 import com.piashcse.model.request.CreatePolicyRequest
 import com.piashcse.model.request.UpdatePolicyRequest
 import com.piashcse.model.response.PolicyDocumentResponse
 import com.piashcse.utils.common.PaginatedResponse
+import java.time.LocalDateTime
 
 interface PolicyRepository {
     /**
@@ -43,4 +45,11 @@ interface PolicyRepository {
      * Deactivates a policy document (doesn't delete, just marks as inactive)
      */
     suspend fun deactivatePolicy(id: String): Boolean
+
+    /**
+     * Activates future-effective policies whose effective date has arrived and
+     * deactivates the previous active version for that policy type. Returns the
+     * number of policies activated.
+     */
+    suspend fun activateDuePolicies(now: LocalDateTime = currentUtc()): Int = 0
 }

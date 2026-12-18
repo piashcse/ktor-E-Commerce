@@ -18,25 +18,28 @@ data class NotificationPreferencesListResponse(
 class NotificationPreferencesService(
     private val repository: NotificationPreferenceRepository,
 ) {
-    private val allowedChannels = setOf("IN_APP", "EMAIL", "PUSH", "SMS")
-
     suspend fun resolve(
         userId: String,
         eventType: String,
-    ): String? = repository.override(userId, eventType) ?: repository.defaultChannel(userId)
+    ): String? =
+        repository.override(userId, NotificationChannels.normalizeEventType(eventType))
+            ?: repository.defaultChannel(userId)
 
     suspend fun get(
         userId: String,
         eventType: String,
     ): NotificationPreferenceResponse {
-        val normalized = eventType.uppercase()
-        val channel = repository.override(userId, normalized) ?: resolve(userId, normalized) ?: "IN_APP"
+        val normalized = NotificationChannels.normalizeEventType(eventType)
+        val channel =
+            repository.override(userId, normalized)
+                ?: resolve(userId, normalized)
+                ?: NotificationChannels.DEFAULT
         return NotificationPreferenceResponse(normalized, channel)
     }
 
     suspend fun list(userId: String): NotificationPreferencesListResponse =
         NotificationPreferencesListResponse(
-            defaultChannel = repository.defaultChannel(userId) ?: "IN_APP",
+            defaultChannel = repository.defaultChannel(userId) ?: NotificationChannels.DEFAULT,
             overrides = repository.listOverrides(userId),
         )
 
@@ -46,8 +49,8 @@ class NotificationPreferencesService(
         channel: String,
     ): NotificationPreferenceResponse {
         if (eventType.isBlank()) throw ValidationException("eventType is required")
-        val normalized = channel.uppercase()
-        if (normalized !in allowedChannels) throw ValidationException("Invalid channel: $channel")
-        return repository.upsert(userId, eventType.uppercase(), normalized)
+        val normalizedEvent = NotificationChannels.normalizeEventType(eventType)
+        val normalizedChannel = NotificationChannels.normalizeChannel(channel)
+        return repository.upsert(userId, normalizedEvent, normalizedChannel)
     }
 }

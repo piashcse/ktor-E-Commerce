@@ -60,10 +60,22 @@ class UserAuthenticationServiceMfaTest {
         }
 
     @Test
+    fun `login rejects a TOTP step already consumed concurrently`(): Unit =
+        runBlocking {
+            val code = mfaService.generateCode(secret, System.currentTimeMillis() / 1000 / 30)
+            coEvery { authRepo.findUserByEmailAndType(any(), any()) } returns userWithMfa()
+            coEvery { authRepo.consumeMfaStep("user-1", any()) } returns false
+            coEvery { authRepo.recordFailedAttempt(any(), any(), any()) } returns 1
+
+            assertFailsWith<InvalidMfaCodeException> { service.login(request(code)) }
+        }
+
+    @Test
     fun `login with a valid code returns tokens`(): Unit =
         runBlocking {
             val code = mfaService.generateCode(secret, System.currentTimeMillis() / 1000 / 30)
             coEvery { authRepo.findUserByEmailAndType(any(), any()) } returns userWithMfa()
+            coEvery { authRepo.consumeMfaStep("user-1", any()) } returns true
             coEvery { authRepo.generateTokenPair(any(), any(), any()) } returns
                 TokenPair("access-1", "refresh-1", "Bearer", 900)
 

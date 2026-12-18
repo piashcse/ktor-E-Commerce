@@ -64,12 +64,22 @@ fun Route.reviewRatingRoutes() {
                 val id = call.requirePathParameter("id")
                 val body = runCatching { call.receive<ReviewUpdateRequest>() }.getOrNull()
                 val review = body?.review ?: call.requireQueryParameter("review")
-                val rating = body?.rating ?: call.requireQueryParameter("rating").toInt()
-                val result = reviewRatingRepo.updateReviewRating(call.currentUserId, id, review, rating)
+                val rating =
+                    body?.rating
+                        ?: call.requireQueryParameter("rating").toIntOrNull()
+                        ?: throw com.piashcse.utils.validator.ValidationException("rating must be an integer")
+                val title = body?.title ?: call.request.queryParameters["title"]?.takeIf { it.isNotBlank() }
+                val result =
+                    if (title != null) {
+                        reviewRatingRepo.updateReviewRating(call.currentUserId, id, review, rating, title)
+                    } else {
+                        reviewRatingRepo.updateReviewRating(call.currentUserId, id, review, rating)
+                    }
                 CatalogCache.invalidate()
                 call.respondOk(result)
             }.describe {
                 summary = "Update an existing review and rating"
+                description = "Only active reviews can be edited; text max 500, title max 200, rating 1..5"
                 requestBody { jsonBody<ReviewUpdateRequest>() }
             }
 
@@ -98,11 +108,15 @@ fun Route.reviewRatingRoutes() {
 
             post("{id}/helpful") {
                 val id = call.requirePathParameter("id")
-                val helpful = call.request.queryParameters["helpful"]?.toBoolean() ?: true
+                val helpful =
+                    call.request.queryParameters["helpful"]?.let { raw ->
+                        raw.toBooleanStrictOrNull()
+                            ?: throw com.piashcse.utils.validator.ValidationException("helpful must be true or false")
+                    } ?: true
                 call.respondOk(reviewRatingRepo.markHelpful(call.currentUserId, id, helpful))
             }.describe {
                 summary = "Vote a review helpful"
-                description = "helpful=false removes the vote"
+                description = "helpful=true adds/updates a helpful vote; helpful=false removes the caller's vote"
             }
         }
     }

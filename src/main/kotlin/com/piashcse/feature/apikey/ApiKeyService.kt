@@ -5,6 +5,7 @@ import com.piashcse.database.entities.ApiKeyDAO
 import com.piashcse.database.entities.ApiKeyTable
 import com.piashcse.database.entities.UserDAO
 import com.piashcse.database.entities.base.currentUtc
+import com.piashcse.event.AdminAudit
 import com.piashcse.feature.rbac.RbacService
 import com.piashcse.model.request.JwtTokenRequest
 import com.piashcse.utils.common.DateTimes.toUtcString
@@ -94,6 +95,7 @@ class ApiKeyService {
                     this.expiresAt = expiresAt
                 }
             }
+        AdminAudit.publish(userId, "API_KEY_CREATED", "API_KEY", dao.id.value, dao.prefix)
         return ApiKeyCreatedResponse(
             id = dao.id.value,
             name = dao.name,
@@ -114,13 +116,21 @@ class ApiKeyService {
     suspend fun revoke(
         userId: String,
         keyId: String,
-    ): Boolean =
-        query {
-            val key = ApiKeyDAO.findById(keyId) ?: return@query false
-            if (key.userId.value != userId) return@query false
-            key.isActive = false
-            true
-        }
+    ): Boolean {
+        var changed = false
+        val revoked =
+            query {
+                val key = ApiKeyDAO.findById(keyId) ?: return@query false
+                if (key.userId.value != userId) return@query false
+                if (key.isActive) {
+                    key.isActive = false
+                    changed = true
+                }
+                true
+            }
+        if (revoked && changed) AdminAudit.publish(userId, "API_KEY_REVOKED", "API_KEY", keyId)
+        return revoked
+    }
 
     /** Resolves an `ek_...` token to the same principal shape used by JWT routes. */
     suspend fun authenticate(rawKey: String): JwtTokenRequest? {

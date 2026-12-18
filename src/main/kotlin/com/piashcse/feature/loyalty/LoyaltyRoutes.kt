@@ -39,7 +39,7 @@ fun Route.walletRoutes() {
         }.describe { summary = "List my wallet ledger" }
 
         get("gift-cards/{code}") {
-            call.respondOk(loyalty.giftCard(call.requirePathParameter("code")))
+            call.respondOk(loyalty.giftCard(call.requirePathParameter("code"), call.currentUserId))
         }.describe { summary = "Check a gift-card balance" }
     }
 }
@@ -98,7 +98,7 @@ fun Route.walletAdminRoutes() {
     adminWriteRateLimit {
         post("{userId}/credit") {
             val userId = call.requirePathParameter("userId")
-            call.respondOk(loyalty.adminCredit(userId, call.receive<AdminCreditRequest>()))
+            call.respondOk(loyalty.adminCredit(call.currentUserId, userId, call.receive<AdminCreditRequest>()))
         }.describe {
             summary = "Credit a customer's store balance"
             requestBody { jsonBody<AdminCreditRequest>() }

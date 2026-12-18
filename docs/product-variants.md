@@ -480,3 +480,11 @@ curl -X 'DELETE' \
 ```
 
 ---
+
+## Variant behavior notes
+
+- `GET /api/v1/products/{id}/variants` and `GET /api/v1/products/{id}` both return only `ACTIVE` variants.
+- Every variant write response (`create`, `update`, `set options`) returns the variant's real aggregated `stockQuantity`/`inStock` from active warehouse inventory rows.
+- Variant `imageUrl` accepts http(s) URLs, site-relative paths or safe filenames (max 500 chars); SKU max 100 chars, name max 150 chars.
+- Product-level stock never double-counts base and variant inventory rows (see `docs/product.md`).
+- Active shop staff may manage variants for listings belonging to their shop.

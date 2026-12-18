@@ -88,6 +88,22 @@ class DisputeMessageDAO(id: EntityID<String>) : BaseEntity(id, DisputeMessageTab
     var isInternal by DisputeMessageTable.isInternal
 }
 
+/** Evidence attachments linked to a dispute message (append-only). */
+object DisputeMessageAttachmentTable : BaseIdTable("dispute_message_attachment") {
+    val messageId = reference("message_id", DisputeMessageTable.id).index()
+    val url = varchar("url", 1000)
+    val sortOrder = integer("sort_order").default(0)
+}
+
+class DisputeMessageAttachmentDAO(id: EntityID<String>) : BaseEntity(id, DisputeMessageAttachmentTable) {
+    companion object :
+        BaseEntityClass<DisputeMessageAttachmentDAO>(DisputeMessageAttachmentTable, DisputeMessageAttachmentDAO::class.java)
+
+    var messageId by DisputeMessageAttachmentTable.messageId
+    var url by DisputeMessageAttachmentTable.url
+    var sortOrder by DisputeMessageAttachmentTable.sortOrder
+}
+
 /** Specificity: seller > shop > category; highest priority wins within a scope. */
 object CommissionRuleTable : BaseIdTable("commission_rule") {
     val name = varchar("name", 150)
@@ -109,4 +125,18 @@ class CommissionRuleDAO(id: EntityID<String>) : BaseEntity(id, CommissionRuleTab
     var rate by CommissionRuleTable.rate
     var priority by CommissionRuleTable.priority
     var isActive by CommissionRuleTable.isActive
+}
+
+/** Monotonic commission-rule version, bumped on every update. */
+object CommissionRuleVersionTable : BaseIdTable("commission_rule_version") {
+    val ruleId = reference("rule_id", CommissionRuleTable.id).uniqueIndex()
+    val version = integer("version").default(1)
+}
+
+class CommissionRuleVersionDAO(id: EntityID<String>) : BaseEntity(id, CommissionRuleVersionTable) {
+    companion object :
+        BaseEntityClass<CommissionRuleVersionDAO>(CommissionRuleVersionTable, CommissionRuleVersionDAO::class.java)
+
+    var ruleId by CommissionRuleVersionTable.ruleId
+    var version by CommissionRuleVersionTable.version
 }

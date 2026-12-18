@@ -91,12 +91,29 @@ Values: AVS `MATCH`, `PARTIAL`, `MISMATCH`, `UNKNOWN`; CVV `MATCH`, `MISMATCH`, 
   "providerDisputeId": "dp_123",
   "amount": 25.00,
   "reason": "Fraudulent card use",
-  "evidenceDueAt": "2026-06-01T00:00:00"
+  "evidenceDueAt": "2026-06-01T00:00:00",
+  "evidenceUrl": "https://example.com/evidence.pdf"
 }
 ```
 
 Statuses: `OPEN` → `UNDER_REVIEW` → `WON` / `LOST` / `CLOSED`. Terminal states cannot be changed;
-`resolvedAt` is set automatically.
+`resolvedAt` is set automatically. Opening a chargeback on a `REFUNDED` payment is rejected.
+
+- **Locking/idempotency**: create locks the payment row; updates lock the chargeback, payment and
+  order rows. Repeating the same status/provider transition is idempotent and never applies loss
+  effects twice. Duplicate `providerDisputeId` ingestion returns the existing dispute.
+- **Evidence workflow**: evidence can be attached (or supplied on create/update) with an http(s)
+  URL or uploaded file path while the dispute is unresolved; resolved disputes reject evidence
+  changes. `evidenceDueAt` is surfaced for review queues and exports.
+- **Partial losses**: a `LOST` chargeback reverses the seller payout/paid-payout debt pro-rata to
+  `chargeback.amount / payment.amount` (using the stored payout snapshot) plus a balanced refund
+  ledger entry. A full-amount loss also applies the full refund effects (stock restoration,
+  coupon/promotion/loyalty/digital reversal, order/payment `REFUNDED`); a partial loss marks the
+  payment `REFUNDED` with `provider_status=chargeback-lost:partial` while leaving the order's
+  remaining paid state intact.
+- **Provider disputes**: signed Stripe `charge.dispute.*` webhooks are ingested idempotently by
+  `provider_dispute_id` and mapped to `UNDER_REVIEW`/`WON`/`LOST`/`CLOSED`. Unknown payments keep
+  the webhook retryable.
 
 ```json
 { "status": "WON", "outcome": "Evidence accepted" }
@@ -384,8 +401,8 @@ curl -X 'GET' \
       "createdAt": "2024-05-06T12:00:00",
       "provider": "MANUAL",
       "providerReference": "pi_123456789",
-      "clientSecret": "pi_123_secret_456",
-      "nextActionUrl": "https://example.com/next",
+      "clientSecret": null,
+      "nextActionUrl": null,
       "scaStatus": "NOT_REQUIRED",
       "providerStatus": "succeeded",
       "riskScore": 1,
@@ -448,7 +465,7 @@ curl -X 'POST' \
 
 ```bash
 curl -X 'GET' \
-  'http://localhost:8080/api/v1/admin/chargebacks?page=1&perPage=20&status=PENDING' \
+  'http://localhost:8080/api/v1/admin/chargebacks?page=1&perPage=20&status=OPEN' \
   -H 'accept: application/json' \
   -H 'Authorization: Bearer <admin_token>'
 ```

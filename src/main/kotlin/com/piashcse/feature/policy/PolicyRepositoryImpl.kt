@@ -22,6 +22,7 @@ import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import java.time.LocalDateTime
 
 class PolicyRepositoryImpl : PolicyRepository {
     override suspend fun createPolicy(createPolicyRequest: CreatePolicyRequest): PolicyDocumentResponse =
@@ -93,6 +94,7 @@ class PolicyRepositoryImpl : PolicyRepository {
 
     override suspend fun getPolicyByType(type: PolicyType): PolicyDocumentResponse =
         query {
+            activateDueForTypeTx(type, currentUtc())
             val policyDocument =
                 PolicyDocumentDAO.find {
                     (PolicyDocumentTable.type eq type) and
@@ -128,4 +130,53 @@ class PolicyRepositoryImpl : PolicyRepository {
             policyDocument.isActive = false
             true
         }
+
+    override suspend fun activateDuePolicies(now: LocalDateTime): Int =
+        query {
+            var activated = 0
+            PolicyType.entries.forEach { type ->
+                if (activateDueForTypeTx(type, now)) activated += 1
+            }
+            activated
+        }
+
+    /**
+     * Activates the newest scheduled policy for [type] whose effective date is
+     * due. Policies explicitly deactivated by an admin (updated after their
+     * effective date) are left inactive.
+     */
+    private fun activateDueForTypeTx(
+        type: PolicyType,
+        now: LocalDateTime,
+    ): Boolean {
+        val currentActive =
+            PolicyDocumentDAO.find {
+                (PolicyDocumentTable.type eq type) and
+                    (PolicyDocumentTable.isActive eq true)
+            }.orderBy(PolicyDocumentTable.effectiveDate to SortOrder.DESC)
+                .firstOrNull()
+        val candidate =
+            PolicyDocumentDAO.find {
+                (PolicyDocumentTable.type eq type) and
+                    (PolicyDocumentTable.isActive eq false) and
+                    (PolicyDocumentTable.effectiveDate lessEq now)
+            }.orderBy(PolicyDocumentTable.effectiveDate to SortOrder.DESC)
+                .toList()
+                .firstOrNull { policy ->
+                    isScheduledForActivation(policy) &&
+                        (currentActive == null || policy.effectiveDate.isAfter(currentActive.effectiveDate))
+                } ?: return false
+        PolicyDocumentDAO.find {
+            (PolicyDocumentTable.type eq type) and
+                (PolicyDocumentTable.isActive eq true) and
+                (PolicyDocumentTable.id neq candidate.id)
+        }.forEach { it.isActive = false }
+        candidate.isActive = true
+        return true
+    }
+
+    private fun isScheduledForActivation(policy: PolicyDocumentDAO): Boolean {
+        val updatedAt = policy.updatedAt ?: return true
+        return updatedAt.isBefore(policy.effectiveDate)
+    }
 }

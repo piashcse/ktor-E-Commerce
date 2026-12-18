@@ -5,7 +5,9 @@ import com.piashcse.database.entities.base.BaseEntity
 import com.piashcse.database.entities.base.BaseEntityClass
 import com.piashcse.database.entities.base.BaseIdTable
 import com.piashcse.utils.common.AppClock
+import org.jetbrains.exposed.v1.core.coalesce
 import org.jetbrains.exposed.v1.core.dao.id.EntityID
+import org.jetbrains.exposed.v1.core.stringLiteral
 import org.jetbrains.exposed.v1.javatime.timestamp
 
 object LoginAttemptTable : BaseIdTable("login_attempt") {
@@ -15,9 +17,14 @@ object LoginAttemptTable : BaseIdTable("login_attempt") {
     val attemptCount = integer("attempt_count").default(0)
     val lockedUntil = timestamp("locked_until").nullable()
 
-    // Unique constraint on email + userType
+    // Must mirror V73: unique on (email, user_type, COALESCE(ip_address, '')).
     init {
-        uniqueIndex(email, userType)
+        uniqueIndex(
+            "login_attempt_email_type_ip_idx",
+            email,
+            userType,
+            functions = listOf(coalesce<String?, String?>(ipAddress, stringLiteral(""))),
+        )
     }
 }
 

@@ -18,23 +18,44 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 class TaxService {
+    /**
+     * Exemptions are verified against admin-created rows, never against the
+     * client-supplied ID alone:
+     * - user-bound rows require the matching [userId] (and matching businessTaxId
+     *   when the certificate stores one);
+     * - business-tax-only rows require the exact normalized [businessTaxId] that
+     *   the merchant stored on the exemption.
+     */
     fun isExempt(
         userId: String?,
         businessTaxId: String?,
         country: String?,
     ): Boolean {
-        // Exemptions are account-bound. A client-supplied business tax ID must
-        // never grant exemption on its own: otherwise anyone who knows a
-        // reseller's ID can check out tax-free.
-        if (userId == null) return false
-        val normalized = country?.uppercase()
+        val normalizedCountry = country?.trim()?.uppercase()
+        val normalizedTaxId = businessTaxId?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+        val normalizedUser = userId?.takeIf { it.isNotBlank() }
         return TaxExemptionDAO.find { TaxExemptionTable.isActive eq true }
             .firstOrNull { exemption ->
                 exemption.isLive() &&
-                    (exemption.country == null || exemption.country == normalized) &&
-                    exemption.userId?.value == userId &&
-                    (businessTaxId == null || exemption.businessTaxId == null || exemption.businessTaxId == businessTaxId)
+                    (exemption.country == null || exemption.country?.uppercase() == normalizedCountry) &&
+                    matchesExemptionIdentity(exemption, normalizedUser, normalizedTaxId)
             } != null
+    }
+
+    private fun matchesExemptionIdentity(
+        exemption: TaxExemptionDAO,
+        userId: String?,
+        businessTaxId: String?,
+    ): Boolean {
+        val exemptionUserId = exemption.userId?.value
+        val exemptionTaxId = exemption.businessTaxId?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+        if (exemptionUserId != null) {
+            if (userId == null || exemptionUserId != userId) return false
+            return exemptionTaxId == null || exemptionTaxId == businessTaxId
+        }
+        // Business-tax-ID-only exemption: requires the stored certificate ID to
+        // match exactly; a caller cannot self-assert an arbitrary ID.
+        return exemptionTaxId != null && businessTaxId != null && exemptionTaxId == businessTaxId
     }
 
     fun resolve(

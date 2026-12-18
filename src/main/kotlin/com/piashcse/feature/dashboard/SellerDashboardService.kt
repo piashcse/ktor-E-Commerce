@@ -1,10 +1,7 @@
 package com.piashcse.feature.dashboard
 
-import com.piashcse.constants.AppConstants
 import com.piashcse.constants.InventoryStatus
 import com.piashcse.constants.OrderStatus
-import com.piashcse.constants.PaymentStatus
-import com.piashcse.constants.PayoutStatus
 import com.piashcse.constants.ProductStatus
 import com.piashcse.constants.RefundStatus
 import com.piashcse.constants.ReviewStatus
@@ -21,8 +18,6 @@ import com.piashcse.database.entities.RefundRequestTable
 import com.piashcse.database.entities.RmaDAO
 import com.piashcse.database.entities.RmaTable
 import com.piashcse.database.entities.SellerDAO
-import com.piashcse.database.entities.SellerPayoutDAO
-import com.piashcse.database.entities.SellerPayoutTable
 import com.piashcse.database.entities.SellerReviewDAO
 import com.piashcse.database.entities.SellerReviewTable
 import com.piashcse.database.entities.SellerTable
@@ -30,6 +25,8 @@ import com.piashcse.database.entities.ShopDAO
 import com.piashcse.database.entities.ShopTable
 import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.base.currentUtc
+import com.piashcse.feature.payout.PayoutSupport
+import com.piashcse.feature.seller.SellerScope
 import com.piashcse.model.response.DashboardOrderStats
 import com.piashcse.model.response.DashboardProductStats
 import com.piashcse.model.response.DashboardRevenueStats
@@ -48,7 +45,6 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.isNull
-import org.jetbrains.exposed.v1.core.neq
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.math.BigDecimal
@@ -58,10 +54,7 @@ import java.time.LocalDateTime
 class SellerDashboardService {
     suspend fun getSellerStats(sellerUserId: String) =
         readQuery {
-            val shopIds =
-                SellerDAO.find { SellerTable.userId eq sellerUserId }
-                    .mapNotNull { it.shopId?.value }
-                    .distinct()
+            val shopIds = SellerScope.shopIdsForUserId(sellerUserId)
             if (shopIds.isEmpty()) return@readQuery emptySellerStats()
 
             val today = currentUtc().toLocalDate().atStartOfDay()
@@ -128,6 +121,8 @@ class SellerDashboardService {
                         pendingRmas = support.pendingRmas,
                         activeReviews = support.activeReviews,
                         unfulfilledOrders = orders.unfulfilled,
+                        availablePayoutBalances = PayoutSupport.stringBalances(support.availableBalances),
+                        debtOutstandingBalances = PayoutSupport.stringBalances(support.debtBalances),
                     ),
             )
         }
@@ -145,21 +140,12 @@ class SellerDashboardService {
         sellerShopIds: List<EntityID<String>>,
         today: LocalDateTime,
     ): Pair<BigDecimal, BigDecimal> {
-        val paidOrders =
-            OrderTable.selectAll().where {
-                (OrderTable.shopId inList sellerShopIds) and
-                    (OrderTable.status neq OrderStatus.CANCELED) and
-                    (OrderTable.paymentStatus eq PaymentStatus.COMPLETED)
-            }.toList()
-        val total =
-            paidOrders.fold(BigDecimal.ZERO) { acc, row ->
-                acc.add(Money.toUsd(row[OrderTable.total], row[OrderTable.fxRate]))
-            }
+        // Same canonical net revenue basis as the admin dashboard and revenue endpoint.
+        val lines = DashboardRevenue.orderRevenueLinesTx(shopIds = sellerShopIds)
+        val total = lines.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.netUsd) }
         val todayTotal =
-            paidOrders.filter { it[OrderTable.createdAt] >= today }
-                .fold(BigDecimal.ZERO) { acc, row ->
-                    acc.add(Money.toUsd(row[OrderTable.total], row[OrderTable.fxRate]))
-                }
+            lines.filter { it.createdAt >= today }
+                .fold(BigDecimal.ZERO) { acc, line -> acc.add(line.netUsd) }
         return total to todayTotal
     }
 
@@ -273,22 +259,17 @@ class SellerDashboardService {
             SellerReviewDAO.find {
                 (SellerReviewTable.shopId inList sellerShopIds) and (SellerReviewTable.status eq ReviewStatus.ACTIVE)
             }.count()
-        val payoutRows =
-            if (sellerIdList.isEmpty()) {
-                emptyList()
-            } else {
-                SellerPayoutDAO.find {
-                    (SellerPayoutTable.sellerId inList sellerIdList) and
-                        (SellerPayoutTable.status eq PayoutStatus.PENDING.name) and
-                        SellerPayoutTable.requestedAt.isNull()
-                }.toList()
-            }
+        val balances = PayoutSupport.balancesForSellersTx(sellerIdList)
+        val availableByCurrency = balances.availableByCurrency
+        val primaryCurrency = PayoutSupport.primaryCurrency(availableByCurrency)
         return SellerSupportCounts(
             pendingRefunds = pendingRefunds,
             pendingRmas = pendingRmas,
             activeReviews = activeReviews,
-            availablePayout = payoutRows.fold(BigDecimal.ZERO) { acc, row -> acc.add(row.payoutAmount) },
-            payoutCurrency = payoutRows.firstOrNull()?.currency ?: AppConstants.DEFAULT_CURRENCY,
+            availablePayout = availableByCurrency[primaryCurrency] ?: BigDecimal.ZERO,
+            payoutCurrency = primaryCurrency,
+            availableBalances = availableByCurrency,
+            debtBalances = balances.debtByCurrency,
         )
     }
 
@@ -312,5 +293,7 @@ class SellerDashboardService {
         val activeReviews: Long,
         val availablePayout: BigDecimal,
         val payoutCurrency: String,
+        val availableBalances: Map<String, BigDecimal>,
+        val debtBalances: Map<String, BigDecimal>,
     )
 }

@@ -45,12 +45,29 @@ Status update body:
 }
 ```
 
-- `REFUND` creates/links a normal refund request for the returned quantity.
-- `REPLACEMENT` requires `replacementOrderId` belonging to the same customer and shop; returned stock is restored.
+- Partial/cumulative RMAs are supported: the sum of quantities across non-rejected/non-cancelled RMAs
+  (plus standalone refunds not linked to an RMA) cannot exceed the ordered item quantity.
+- `REFUND` is a two-phase completion:
+  1. The first `COMPLETED` request creates and links a normal `PENDING` refund request for the RMA
+     quantity, stores `refundRequestId`, and leaves the RMA at `RECEIVED`.
+  2. Once that linked refund settles to `REFUNDED`, a second `COMPLETED` request marks the RMA
+     `COMPLETED`. Another live refund for the same item is rejected; only the RMA's own linked refund
+     is reused.
+- `REPLACEMENT` requires `replacementOrderId` that is a different order belonging to the same customer
+  and shop, is not cancelled, is not already linked to another RMA, and contains at least the RMA
+  quantity of the same product/variant. Returned stock is restored to the exact original warehouse
+  allocations recorded on the order's stock reservations (including inactive warehouses), tracking
+  `restoredQuantity` so partial refunds/replacements cannot restore the same units twice. The
+  seller's sales total, commission and payout ledger are reversed for the returned units (paid
+  payouts create a recoverable balance adjustment).
+- `ship` and `cancel` lock the RMA row and re-check status under the lock; concurrent transitions
+  fail with a validation/conflict error instead of double-applying.
 
 ## Lifecycle
 
-`REQUESTED → APPROVED → IN_TRANSIT → RECEIVED → COMPLETED`, or `REQUESTED/APPROVED → CANCELLED`, or `REQUESTED → REJECTED`.
+`REQUESTED → APPROVED → IN_TRANSIT → RECEIVED → COMPLETED` (REFUND completion may require a second
+`COMPLETED` call after the linked refund is settled), or `REQUESTED/APPROVED → CANCELLED`, or
+`REQUESTED → REJECTED`.
 ## Endpoint Details
 
 ### 1. Create return/exchange request

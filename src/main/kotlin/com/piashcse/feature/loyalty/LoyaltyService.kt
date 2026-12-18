@@ -159,7 +159,10 @@ class LoyaltyService {
         amountUsd: BigDecimal,
     ): BigDecimal = giftCards.redeemGiftCardTx(code, userId, orderId, amountUsd)
 
-    suspend fun giftCard(code: String): GiftCardResponse = giftCards.giftCard(code)
+    suspend fun giftCard(
+        code: String,
+        actorId: String? = null,
+    ): GiftCardResponse = giftCards.giftCard(code, actorId)
 
     suspend fun issueGiftCard(
         issuedBy: String,

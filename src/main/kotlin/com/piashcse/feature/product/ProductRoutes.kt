@@ -80,6 +80,8 @@ fun Route.productRoutes() {
          */
         get("{id}") {
             val productId = call.requirePathParameter("id")
+            // Validate existence/approval before recording a view.
+            val product = translations.localize(productCatalogService.getProductDetail(productId), call.locale)
             // Count at most one view per IP/product per five minutes. The detail
             // response itself is cached, so a write on every GET would defeat it.
             // Keep dedup keys outside the `products:` namespace invalidated by
@@ -89,7 +91,7 @@ fun Route.productRoutes() {
                 productRepo.incrementViewCount(productId)
                 cache.set(viewKey, true, 300)
             }
-            call.respondOk(translations.localize(productCatalogService.getProductDetail(productId), call.locale))
+            call.respondOk(product)
         }.describe {
             summary = "Get product detail"
             description = "Includes images and purchasable variants"
@@ -170,27 +172,36 @@ fun Route.productRoutes() {
          * Search for products by name with fuzzy matching, faceted aggregation, and ranking
          */
         get("search") {
-            val (limit, offset) = call.pageRequest(defaultPerPage = 10)
+            val (limit, offset) = call.pageRequest(defaultPerPage = 20)
             val queryParams =
                 ProductSearchRequest(
                     limit = limit,
                     offset = offset,
                     name = call.requireQueryParameter("name"),
-                    maxPrice = call.request.queryParameters["maxPrice"]?.toDoubleOrNull(),
-                    minPrice = call.request.queryParameters["minPrice"]?.toDoubleOrNull(),
+                    maxPrice = call.queryDoubleOrNull("maxPrice"),
+                    minPrice = call.queryDoubleOrNull("minPrice"),
                     categoryId = call.request.queryParameters["categoryId"],
+                    subCategoryId = call.request.queryParameters["subCategoryId"],
                     brandId = call.request.queryParameters["brandId"],
                     sortBy = call.request.queryParameters["sortBy"] ?: "relevance",
                     sortOrder = call.request.queryParameters["sortOrder"] ?: "desc",
                     useFuzzy = call.queryBooleanOrNull("useFuzzy") ?: true,
                     inStockOnly = call.queryBooleanOrNull("inStockOnly"),
-                    minRating = call.request.queryParameters["minRating"]?.toDoubleOrNull(),
+                    minRating = call.queryDoubleOrNull("minRating"),
                 )
             val result = productCatalogService.searchProduct(queryParams)
             call.respondOk(result.copy(products = translations.localizeAll(result.products, call.locale)))
         }.describe { summary = "Search for products by name with fuzzy matching, faceted aggregation, and ranking" }
     }
 }
+
+private fun io.ktor.server.application.ApplicationCall.queryDoubleOrNull(name: String): Double? =
+    request.queryParameters[name]?.takeIf { it.isNotBlank() }?.let { raw ->
+        raw.toDoubleOrNull()
+            ?: throw com.piashcse.utils.validator.ValidationException(
+                com.piashcse.constants.Message.Errors.invalidParameter(name, raw),
+            )
+    }
 
 /**
  * Seller product management routes.
@@ -284,6 +295,23 @@ fun Route.productAdminRoutes() {
             productCrudService.deleteProductAsAdmin(id)
             call.respondDeleted("Product deleted successfully")
         }.describe { summary = "Admin - Permanently delete any product" }
+
+        /**
+         * Admin - Merchandising and moderation curation
+         */
+        put("{id}/curation") {
+            val id = call.requirePathParameter("id")
+            val body = call.receive<ProductCurationRequest>()
+            call.respondOk(productCrudService.curateProduct(id, body))
+        }.describe {
+            summary = "Admin - Curate product merchandising and status"
+            description = "Update hotDeal, featured, bestSeller and/or moderation status"
+            requestBody { jsonBody<ProductCurationRequest>() }
+            responses {
+                ok<ProductResponse>("Product updated")
+                standardErrors()
+            }
+        }
     }
 }
 

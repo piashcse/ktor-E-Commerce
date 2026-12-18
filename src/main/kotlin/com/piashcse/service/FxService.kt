@@ -3,6 +3,7 @@ package com.piashcse.service
 import com.piashcse.config.DotEnv
 import com.piashcse.constants.AppConstants
 import com.piashcse.database.entities.FxRateDAO
+import com.piashcse.database.entities.FxRateHistoryDAO
 import com.piashcse.database.entities.FxRateTable
 import com.piashcse.database.entities.SupportedCurrencies
 import com.piashcse.database.entities.base.currentUtc
@@ -53,6 +54,16 @@ class FxService {
             }
         }
 
+    /** Append-only history of published rates (newest first), optionally filtered by currency. */
+    suspend fun history(targetCurrency: String? = null): List<FxRateResponse> =
+        query {
+            val filter = targetCurrency?.trim()?.takeIf { it.isNotBlank() }?.uppercase()
+            FxRateHistoryDAO.all()
+                .filter { filter == null || it.targetCurrency == filter }
+                .sortedByDescending { it.effectiveAt }
+                .map { FxRateResponse(it.targetCurrency, it.rate.toPlainString(), it.effectiveAt.toString()) }
+        }
+
     suspend fun upsertRate(
         targetCurrency: String,
         rate: BigDecimal,
@@ -68,16 +79,24 @@ class FxService {
                 FxRateDAO.find {
                     (FxRateTable.baseCurrency eq AppConstants.DEFAULT_CURRENCY) and (FxRateTable.targetCurrency eq target)
                 }.firstOrNull()
+            val effectiveAt = currentUtc()
             val dao =
                 existing?.apply {
                     this.rate = rate
-                    effectiveAt = currentUtc()
+                    this.effectiveAt = effectiveAt
                 } ?: FxRateDAO.new {
                     baseCurrency = AppConstants.DEFAULT_CURRENCY
                     this.targetCurrency = target
                     this.rate = rate
-                    effectiveAt = currentUtc()
+                    this.effectiveAt = effectiveAt
                 }
+            // Keep every published rate so historical orders remain auditable.
+            FxRateHistoryDAO.new {
+                baseCurrency = AppConstants.DEFAULT_CURRENCY
+                this.targetCurrency = target
+                this.rate = rate
+                this.effectiveAt = effectiveAt
+            }
             FxRateResponse(dao.targetCurrency, dao.rate.toPlainString(), dao.effectiveAt.toString())
         }
 }

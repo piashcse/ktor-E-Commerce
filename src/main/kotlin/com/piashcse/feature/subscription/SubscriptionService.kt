@@ -69,4 +69,22 @@ class SubscriptionService(
     ): List<SubscriptionInvoiceResponse> = lifecycle.invoicesForUser(userId, subscriptionId)
 
     suspend fun invoices(subscriptionId: String): List<SubscriptionInvoiceResponse> = lifecycle.invoices(subscriptionId)
+
+    suspend fun updatePaymentMethod(
+        userId: String,
+        subscriptionId: String,
+        request: UpdateSubscriptionPaymentMethodRequest,
+    ): SubscriptionResponse = lifecycle.updatePaymentMethod(userId, subscriptionId, request)
+
+    suspend fun previewPlanChange(
+        userId: String,
+        subscriptionId: String,
+        newPlanId: String,
+    ): SubscriptionPlanChangePreviewResponse = lifecycle.previewPlanChange(userId, subscriptionId, newPlanId)
+
+    suspend fun changePlan(
+        userId: String,
+        subscriptionId: String,
+        request: ChangeSubscriptionPlanRequest,
+    ): SubscriptionResponse = lifecycle.changePlan(userId, subscriptionId, request)
 }

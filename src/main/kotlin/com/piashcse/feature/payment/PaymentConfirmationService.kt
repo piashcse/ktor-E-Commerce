@@ -6,7 +6,7 @@ import com.piashcse.constants.PaymentProvider
 import com.piashcse.constants.PaymentStatus
 import com.piashcse.constants.RiskDecision
 import com.piashcse.database.entities.*
-import com.piashcse.event.EventBus
+import com.piashcse.event.AdminAudit
 import com.piashcse.feature.loyalty.LoyaltyService
 import com.piashcse.mapper.toPaymentResponse
 import com.piashcse.model.response.PaymentResponse
@@ -14,6 +14,7 @@ import com.piashcse.service.AppMetrics
 import com.piashcse.service.DigitalDeliveryService
 import com.piashcse.utils.extension.*
 import com.piashcse.utils.validator.ValidationException
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 
 /** Admin review release and manual payment confirmation. */
@@ -43,9 +44,9 @@ class PaymentConfirmationService(
                         ?: payment.orderId.value.throwNotFound("Order")
                 PaymentCompletion.completeIfFullyPaid(order, payment, loyaltyService, digitalDelivery)
             }
-            val actor = runCatching { UserDAO.findById(actorUserId) }.getOrNull()
-            EventBus.publishAdminAction(
-                Triple(actorUserId, actor?.email.orEmpty(), actor?.userType?.name ?: "ADMIN"),
+            // Durable admin audit: written through the transactional outbox.
+            AdminAudit.publish(
+                actorUserId,
                 "PAYMENT_REVIEW_RELEASED",
                 "PAYMENT",
                 paymentId,
@@ -87,15 +88,25 @@ class PaymentConfirmationService(
             if (order.paymentStatus == PaymentStatus.REFUNDED) {
                 throw ValidationException("Refunded orders cannot be paid again")
             }
+            // Single COMPLETED payment model: never mark a second payment completed
+            // once another payment has already settled the order.
+            val otherCompleted =
+                PaymentDAO.find {
+                    (PaymentTable.orderId eq order.id) and
+                        (PaymentTable.status eq PaymentStatus.COMPLETED)
+                }.any { it.id.value != payment.id.value }
+            if (order.paymentStatus == PaymentStatus.COMPLETED || otherCompleted) {
+                throw ValidationException("Order is already settled by another completed payment")
+            }
 
             payment.status = PaymentStatus.COMPLETED
             AppMetrics.paymentsConfirmed.increment()
             PaymentCompletion.completeIfFullyPaid(order, payment, loyaltyService, digitalDelivery)
 
             if (actorUserId != null) {
-                val actor = runCatching { UserDAO.findById(actorUserId) }.getOrNull()
-                EventBus.publishAdminAction(
-                    Triple(actorUserId, actor?.email.orEmpty(), actor?.userType?.name ?: "ADMIN"),
+                // Durable admin audit: written through the transactional outbox.
+                AdminAudit.publish(
+                    actorUserId,
                     "PAYMENT_CONFIRMED",
                     "PAYMENT",
                     paymentId,

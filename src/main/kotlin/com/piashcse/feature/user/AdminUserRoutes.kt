@@ -69,14 +69,24 @@ private fun Route.adminUserDetailRoutes() {
 
     get("{id}/login-attempts") {
         val id = call.requirePathParameter("id")
-        call.respondOk(adminUserService.loginAttempts(id))
-    }.describe { summary = "Admin: inspect login/OTP lockouts" }
+        val (limit, offset) = call.pageRequest()
+        call.respondOk(adminUserService.loginAttempts(id, limit, offset))
+    }.describe {
+        summary = "Admin: inspect login/OTP lockouts"
+        description = "Paginated login attempts scoped to the user's email and userType"
+    }
 
     post("{id}/unlock") {
         val id = call.requirePathParameter("id")
         adminUserService.clearLockouts(id)
         call.respondMessage("Account lockouts cleared")
     }.describe { summary = "Admin: clear login and OTP lockouts" }
+
+    post("{id}/mfa/reset") {
+        val id = call.requirePathParameter("id")
+        adminUserService.resetMfa(call.currentUserId, id)
+        call.respondMessage("MFA reset and sessions revoked")
+    }.describe { summary = "Admin: reset a user's MFA and revoke sessions" }
 
     put("{id}/type") {
         val id = call.requirePathParameter("id")

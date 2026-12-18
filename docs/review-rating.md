@@ -4,7 +4,7 @@ Product reviews, ratings, helpful votes, images and moderation.
 
 ## Authentication
 
-All Review Rating endpoints require Bearer token authentication. Include the access token in the Authorization header:
+Public review listing and rating summary endpoints (`GET /api/v1/reviews`, `GET /api/v1/reviews/summary`) require no authentication. Customer write endpoints require a customer Bearer token; admin routes require an admin token. Include the access token in the Authorization header:
 
 ```
 Authorization: Bearer <your_access_token>
@@ -45,17 +45,14 @@ Authorization: Bearer <your_access_token>
 
 #### Headers
 
-| Header | Value | Required |
-|--------|-------|----------|
-| `Authorization` | `Bearer <access_token>` | Yes |
+None. This endpoint is public.
 
 #### Request
 
 ```bash
 curl -X 'GET' \
   'http://localhost:8080/api/v1/reviews?productId=cbd630f6-bf9f-48ad-ac51-f806807d99fd&limit=10' \
-  -H 'accept: application/json' \
-  -H 'Authorization: Bearer eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9...'
+  -H 'accept: application/json'
 ```
 
 #### Response
@@ -91,8 +88,10 @@ curl -X 'GET' \
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `productId` | string | Yes | UUID of the product being reviewed |
-| `rating` | number | Yes | Numerical rating for the product |
-| `reviewText` | string | Yes | Text content of the review |
+| `rating` | number | Yes | Integer 1..5 |
+| `reviewText` | string | Yes | Non-blank text, max 500 chars |
+| `title` | string | No | Optional review title, max 200 chars |
+| `images` | string[] | No | At most 8 valid image URLs/paths (http(s), `/uploads/...` or safe filename) |
 
 #### Headers
 
@@ -142,12 +141,17 @@ curl -X 'POST' \
 |-----------|------|----------|-------------|
 | `id` | string | Yes | Unique identifier of the review to update |
 
-#### Query Parameters
+#### Body or Query Parameters
 
-| Parameter | Type | Required | Description |
-|-----------|------|----------|-------------|
-| `review` | string | No | Updated review text content |
-| `rating` | number | No | Updated numerical rating |
+`PUT /api/v1/reviews/{id}` accepts a JSON body `{ "review": "...", "rating": 4, "title": "..." }` or legacy query params `review`, `rating`, optional `title`.
+
+#### Validation
+
+- Review text must be non-blank and at most 500 characters; title at most 200 characters; rating 1..5.
+- Only reviews with status `ACTIVE` can be edited or have images replaced; hidden/flagged (moderated) reviews reject edits with `400`.
+- Adding a review requires an active, non-deleted product from an approved shop.
+- Review images are validated (max 8, safe URLs/paths).
+
 
 #### Headers
 
@@ -228,7 +232,9 @@ curl -X 'POST' \
   -H 'Authorization: Bearer <access_token>'
 ```
 
-Returns the updated review with its `helpfulCount`.
+Returns the updated review with its counters. `helpful=true` creates or updates the caller's
+helpful vote; `helpful=false` **removes** the caller's vote. Counter updates are serialized on the
+review row so concurrent votes cannot lose increments.
 
 ### 6. Replace Review Images
 
@@ -259,7 +265,10 @@ Only the review owner can replace images.
 { "status": "HIDDEN" }
 ```
 
-Hiding a review removes it from public product review lists and recalculates the product rating.
+Setting a review to `HIDDEN` or `FLAGGED` removes it from public product review lists and recalculates
+the product rating with a single SQL aggregate. Setting it back to `ACTIVE` clears `moderationReason`.
+Moderation reason max length is 500 chars. Seller replies require non-blank text (max 2000 chars) and
+are limited to the product's shop owner or active shop staff.
 
 ---
 
@@ -274,7 +283,7 @@ Hiding a review removes it from public product review lists and recalculates the
 
 ```bash
 curl -X 'POST' \
-  'http://localhost:8080/api/v1/admin/reviews/bulk/status?status=PENDING' \
+  'http://localhost:8080/api/v1/admin/reviews/bulk/status?status=HIDDEN' \
   -H 'accept: application/json' \
   -H 'Authorization: Bearer <admin_token>' \
   -H 'Content-Type: application/json' \
@@ -307,7 +316,7 @@ curl -X 'POST' \
 
 ```bash
 curl -X 'GET' \
-  'http://localhost:8080/api/v1/admin/reviews/export?status=PENDING' \
+  'http://localhost:8080/api/v1/admin/reviews/export?status=FLAGGED' \
   -H 'accept: text/csv' \
   -H 'Authorization: Bearer <admin_token>'
 ```
@@ -315,8 +324,8 @@ curl -X 'GET' \
 #### Response
 
 ```csv
-id,status,amount,currency,createdAt
-example-id,PAID,250.00,USD,2024-05-06T12:00:00
+id,user_id,product_id,rating,status,title,created_at
+example-id,user-id,product-id,5,ACTIVE,Great product,2024-05-06T12:00:00
 ```
 
 ---

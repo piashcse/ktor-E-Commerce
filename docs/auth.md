@@ -17,6 +17,7 @@ Registration, login, OTP, password reset, refresh tokens, MFA and passkeys.
 | <span class="method-badge post">POST</span> | `/api/v1/auth/mfa/setup` | Start TOTP MFA setup and get the secret | Yes |
 | <span class="method-badge post">POST</span> | `/api/v1/auth/mfa/enable` | Enable TOTP MFA after verifying a code | Yes |
 | <span class="method-badge post">POST</span> | `/api/v1/auth/mfa/disable` | Disable TOTP MFA after verifying a code | Yes |
+| <span class="method-badge post">POST</span> | `/api/v1/auth/mfa/recovery-codes` | Regenerate MFA recovery codes (password step-up) | Yes |
 | <span class="method-badge post">POST</span> | `/api/v1/auth/social/google` | Google social login with an ID token | No |
 | <span class="method-badge post">POST</span> | `/api/v1/auth/passkeys/login/options` | Start passkey login | No |
 | <span class="method-badge post">POST</span> | `/api/v1/auth/passkeys/login` | Finish passkey login | No |
@@ -34,6 +35,7 @@ Registration, login, OTP, password reset, refresh tokens, MFA and passkeys.
 | <span class="method-badge get">GET</span> | `/api/v1/admin/users/{id}/login-attempts` | Admin: inspect login/OTP lockouts | Yes |
 | <span class="method-badge put">PUT</span> | `/api/v1/admin/users/{id}/type` | Admin: change a user's role | Yes |
 | <span class="method-badge post">POST</span> | `/api/v1/admin/users/{id}/unlock` | Admin: clear login and OTP lockouts | Yes |
+| <span class="method-badge post">POST</span> | `/api/v1/admin/users/{id}/mfa/reset` | Admin: reset a user's MFA and revoke sessions | Yes |
 
 ---
 
@@ -100,7 +102,7 @@ curl -X 'POST' \
   },
   "accessToken": "eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9...",
   "refreshToken": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "expiresIn": 86400
+  "expiresIn": 900
 }
 ```
 
@@ -258,7 +260,7 @@ curl -X 'POST' \
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `email` | string | Yes | User's email address |
-| `otp` | string | Yes | Verification code from email |
+| `verificationCode` | string | Yes | Verification code from email |
 | `newPassword` | string | Yes | New password (min 8 chars, uppercase, lowercase, digit, special char) |
 | `userType` | string | Yes | Specify user type if multiple accounts exist |
 
@@ -271,7 +273,7 @@ curl -X 'POST' \
   -H 'Content-Type: application/json' \
   -d '{
     "email": "piash@gmail.com",
-    "otp": "9889",
+    "verificationCode": "9889",
     "newPassword": "Str0ng!NewPass",
     "userType": "customer"
   }'
@@ -320,13 +322,13 @@ curl -X 'POST' \
 {
   "accessToken": "eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9...",
   "refreshToken": "b2c3d4e5-f6g7-8901-bcde-fg2345678901",
-  "expiresIn": 86400
+  "expiresIn": 900
 }
 ```
 
 #### Error Responses
 
-**Invalid/Expired Token (404):**
+**Invalid/Expired/Revoked Token (401):**
 ```json
 {
   "message": "Invalid or expired refresh token"
@@ -351,7 +353,7 @@ curl -X 'POST' \
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `refreshToken` | string | No | Specific refresh token to revoke (if empty, all user tokens revoked) |
+| `refreshToken` | string | No | Specific refresh token to revoke. If omitted/empty, logout-all revokes every refresh token and bumps `tokenVersion` (all access tokens become invalid). |
 
 #### Request
 
@@ -545,12 +547,16 @@ curl -X 'PUT' \
 |--------|-------|----------|
 | `Authorization` | `Bearer <access_token>` | Yes |
 
+Password re-authentication is required.
+
 #### Request
 
 ```bash
 curl -X 'POST' \
   'http://localhost:8080/api/v1/auth/mfa/setup' \
-  -H 'Authorization: Bearer eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9...'
+  -H 'Authorization: Bearer eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9...' \
+  -H 'Content-Type: application/json' \
+  -d '{ "password": "current-password" }'
 ```
 
 #### Response
@@ -576,6 +582,7 @@ curl -X 'POST' \
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `code` | string | Yes | 6-digit TOTP code from the authenticator app |
+| `password` | string | Yes | Current account password (step-up) |
 
 #### Request
 
@@ -584,7 +591,7 @@ curl -X 'POST' \
   'http://localhost:8080/api/v1/auth/mfa/enable' \
   -H 'Authorization: Bearer eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9...' \
   -H 'Content-Type: application/json' \
-  -d '{ "code": "123456" }'
+  -d '{ "code": "123456", "password": "current-password" }'
 ```
 
 #### Response
@@ -592,7 +599,7 @@ curl -X 'POST' \
 **Status: 200 OK**
 
 ```json
-{ "message": "MFA enabled" }
+{ "message": "MFA enabled", "recoveryCodes": ["ABCD-EFGH", "..."] }
 ```
 
 ---
@@ -607,6 +614,7 @@ curl -X 'POST' \
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `code` | string | Yes | 6-digit TOTP code from the authenticator app |
+| `password` | string | Yes | Current account password (step-up) |
 
 #### Request
 
@@ -615,7 +623,7 @@ curl -X 'POST' \
   'http://localhost:8080/api/v1/auth/mfa/disable' \
   -H 'Authorization: Bearer eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9...' \
   -H 'Content-Type: application/json' \
-  -d '{ "code": "123456" }'
+  -d '{ "code": "123456", "password": "current-password" }'
 ```
 
 #### Response
@@ -641,9 +649,12 @@ curl -X 'POST' \
 
 `mfaCode` is required when the linked account has TOTP MFA enabled.
 
-The server verifies the token through Google's `tokeninfo` endpoint and checks:
+The server verifies the token signature against Google's JWKS (cached) or, for opaque/test tokens,
+through Google's `tokeninfo` endpoint, and checks:
 
+- `iss` is `accounts.google.com` or `https://accounts.google.com`
 - `aud` matches `GOOGLE_CLIENT_ID`
+- `azp` (when present) matches `GOOGLE_CLIENT_ID`
 - `email_verified = true`
 - `exp` is in the future
 
@@ -671,7 +682,9 @@ curl -X POST 'http://localhost:8080/api/v1/auth/passkeys/register/options' \
   "publicKey": "base64-spki-public-key",
   "name": "Laptop",
   "transports": ["internal"],
-  "password": "current-password"
+  "password": "current-password",
+  "authenticatorData": "base64url-authenticator-data",
+  "attestationObject": "base64url-attestation-object"
 }
 ```
 
@@ -700,9 +713,13 @@ or the current TOTP `mfaCode` when MFA is enabled. Accounts with MFA must supply
 
 Validation:
 
+- registration requires authenticator proof (`attestationObject`, or `authenticatorData` when
+  attestation is not supplied); `rpIdHash`, UP/UV flags and attested credential ID/COSE P-256
+  public key are parsed and matched against the request, and supported attestation statements
+  (`none`, `packed`) are verified
 - challenge is single-use and expires after 5 minutes
 - ceremony type (`webauthn.create` / `webauthn.get`) and origin must match
-- ES256 signatures are verified against the stored SPKI public key
+- ES256 signatures are verified against the stored P-256 SPKI public key before MFA step consumption
 - credentials are scoped to the owning user
 - when `WEBAUTHN_REQUIRE_UV=true`, the authenticator must assert user verification (UV)
 - passkey changes require recent password/MFA re-authentication
@@ -727,10 +744,11 @@ curl -X DELETE 'http://localhost:8080/api/v1/auth/passkeys/<id>' \
 ```
 
 Passkey login returns the same access/refresh token pair as password login. When the account has
-TOTP MFA enabled, `mfaCode` is required. The authenticator RP-ID hash, user-presence flag and
-signature counter are validated; a counter regression is rejected. Attestation statement
-verification is intentionally left to the relying-party deployment; this API stores the registered
-SPKI key and verifies assertions.
+TOTP MFA enabled, `mfaCode` (or a recovery code) is required and shares the same failure lockout as
+password login. The authenticator RP-ID hash, user-presence/user-verification flags and signature
+counter are validated, and the assertion is verified before the MFA step is consumed; a counter
+regression is rejected. Unknown emails receive a synthetic challenge with an empty
+`allowCredentials` list to avoid account enumeration (login remains email-first).
 
 ---
 
@@ -1336,10 +1354,16 @@ All error messages are centralized and consistent across all endpoints.
 ## Security Features
 
 ### Rate Limiting
-Auth endpoints (`login`, `register`, `forgot-password`, `reset-password`) are rate-limited to **5 requests per 10 minutes** per IP address. Exceeding this limit returns a `429 Too Many Requests` response.
+Auth/security endpoints are rate-limited per zone (defaults, configurable via `RATE_LIMIT_*`):
+auth endpoints (`5/10m`), OTP verification/registration (`10/10m`), refresh-token (`10/10m`),
+ordinary writes (`30/1m`), search (`60/1m`), and admin writes (`100/1m`). Exceeding a limit returns
+`429 Too Many Requests`.
 
 ### Account Lockout
-After **5 consecutive failed login attempts**, the account is automatically locked for **30 minutes**. The login response includes remaining attempts count until the lockout is triggered.
+After **5 consecutive failed login attempts per account** (and per IP), the account is locked for
+**30 minutes**. Failed MFA/recovery-code attempts count toward the same lockout across password,
+Google social login and passkey login. Login responses include the remaining attempts count until
+the lockout is triggered. Timed-out locks decay and reset rather than staying saturated.
 
 ### Password Strength
 All passwords must meet the following criteria:
@@ -1352,24 +1376,36 @@ All passwords must meet the following criteria:
 ### Multi-Factor Authentication (TOTP)
 - RFC 6238 TOTP with SHA-1, 6 digits and a 30-second period
 - One time step of clock drift is accepted in either direction
-- The secret is generated server-side and stored AES-GCM encrypted (`MFA_ENCRYPTION_KEY`, falling
-  back to `JWT_SECRET` in development); enable/disable requires a valid code
-- A TOTP time step can only be used once, preventing code replay within the 30-second window
-- When MFA is enabled, login must include `mfaCode`
+- The secret is stored AES-GCM encrypted with key-id versioning (`MFA_ENCRYPTION_KEY`, optional
+  `MFA_ENCRYPTION_KEY_ID` and `MFA_ENCRYPTION_PREVIOUS_KEYS` for rotation); when no dedicated key is
+  configured a warning is logged and a fallback is derived from `JWT_SECRET`
+- `mfa/setup`, `mfa/enable` and `mfa/disable` require the current password for step-up
+- A TOTP time step can only be used once, enforced atomically at login/social/passkey/re-auth
+- When MFA is enabled, login must include `mfaCode` (6-digit TOTP or a single-use recovery code)
 - Missing code returns `401 MFA_REQUIRED`; an incorrect code returns `401 INVALID_MFA_CODE`
 - Failed MFA attempts count toward the same 5-attempt lockout as bad passwords
+- Enabling MFA returns one-time recovery codes; `POST /api/v1/auth/mfa/recovery-codes` regenerates
+  them after password step-up. Administrators can reset a user's MFA via
+  `POST /api/v1/admin/users/{id}/mfa/reset`, which revokes that user's sessions and API keys.
 
 ### Refresh Token Security
 - Refresh tokens are hashed before storage (SHA-256)
 - Tokens expire after 7 days
-- Each token refresh automatically revokes the old token and issues a new pair
-- Logout revokes all user refresh tokens
+- Each refresh rotates the token within a session family; reusing an already-rotated token revokes
+  only that family. Explicitly revoked tokens (logout) are rejected without killing sibling
+  sessions.
+- Refresh reuse detection commits its revocation before returning `401`
+- Logout with a `refreshToken` revokes that user's matching refresh token only (and the current
+  access token is blacklisted); logout without a body is logout-all: every refresh token is revoked
+  and `tokenVersion` is bumped so all access tokens are rejected. Machine API keys are not
+  deactivated by logout-all.
+- Access-token blacklist rows are purged after expiry and inserted conflict-safely.
 
-### Administrative User Management Guidelines
+## Administrative User Management Guidelines
 
 ### Role Management
 - Admin endpoints require both an `ADMIN` account and the relevant permission.
-- User type changes update the linked platform role assignment.
+- User type changes update the linked platform role assignment in the same transaction and revoke existing sessions/API keys.
 - Deactivated users cannot log in but their data remains intact.
 - Activation restores account access; roles remain assigned.
 - Role and permission management lives under `/api/v1/admin/rbac/*`; see [RBAC](rbac.md).

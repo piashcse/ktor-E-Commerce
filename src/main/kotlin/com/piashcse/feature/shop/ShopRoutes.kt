@@ -61,10 +61,20 @@ fun Route.shopRoutes() {
      */
     get("/public") {
         val (limit, offset) = call.pageRequest()
+        val params = call.request.queryParameters
         call.respondOk(
-            shopRepo.getShops(call.request.queryParameters["status"], call.request.queryParameters["category"], limit, offset),
+            shopRepo.getShops(
+                status = params["status"],
+                category = params["categoryId"] ?: params["category"],
+                limit = limit,
+                offset = offset,
+                search = params["search"] ?: params["q"],
+            ),
         )
-    }.describe { summary = "Retrieve public shops with filters (public)" }
+    }.describe {
+        summary = "Retrieve public shops with filters (public)"
+        description = "Approved shops only; supports search, categoryId (alias category) and pagination"
+    }
 
     /**
      * Retrieve shops by category (public)

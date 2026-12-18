@@ -75,7 +75,7 @@ fun Route.inventorySellerRoutes() {
                     schema = jsonSchema<Int>()
                 }
                 query("operation") { description = "add | subtract | set (default: set)" }
-                query("warehouseId") { description = "Optional warehouse; defaults to the first" }
+                query("warehouseId") { description = "Optional active warehouse; defaults to the oldest active warehouse" }
                 query("variantId") { description = "Optional product variant" }
             }
             responses { ok<InventoryResponse>("Updated inventory") }

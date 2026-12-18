@@ -126,6 +126,49 @@ class ShipmentRoutesTest {
         }
 
     @Test
+    fun `manual shipment returns 201`() =
+        testApplication {
+            coEvery { service.createManualShipment("order-1", "user-1", any()) } returns
+                sampleShipment().copy(carrier = "MANUAL", status = ShipmentStatus.IN_TRANSIT)
+            setup()
+            val res =
+                client.post("/api/v1/orders/order-1/shipments/manual") {
+                    header(HttpHeaders.Authorization, authHeader(userType = "SELLER"))
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"trackingNumber":"MANUAL-1","items":[{"orderItemId":"item-1","quantity":1}]}""")
+                }
+            assertEquals(HttpStatusCode.Created, res.status)
+            assertContains(res.bodyAsText(), "MANUAL")
+        }
+
+    @Test
+    fun `cancel shipment returns 200`() =
+        testApplication {
+            coEvery { service.cancelShipment("ship-1", "user-1") } returns
+                sampleShipment().copy(status = ShipmentStatus.CANCELED)
+            setup()
+            val res =
+                client.post("/api/v1/shipments/ship-1/cancel") {
+                    header(HttpHeaders.Authorization, authHeader(userType = "SELLER"))
+                }
+            assertEquals(HttpStatusCode.OK, res.status)
+            assertContains(res.bodyAsText(), "CANCELED")
+        }
+
+    @Test
+    fun `customer can list own order shipments`() =
+        testApplication {
+            coEvery { service.list("order-1", "user-1") } returns listOf(sampleShipment())
+            setup()
+            val res =
+                client.get("/api/v1/orders/order-1/shipments") {
+                    header(HttpHeaders.Authorization, authHeader(userType = "CUSTOMER"))
+                }
+            assertEquals(HttpStatusCode.OK, res.status)
+            assertContains(res.bodyAsText(), "ship-1")
+        }
+
+    @Test
     fun `anonymous users cannot read shipments`() =
         testApplication {
             setup()

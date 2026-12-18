@@ -997,6 +997,13 @@ curl -X 'DELETE' \
 
 ---
 
+## Shop behavior notes
+
+- Seller shop endpoints honor active shop staff membership: accepted members can retrieve/update the inviting shop and manage its products/variants; non-members remain forbidden.
+- Creating a new shop is rejected when the user already owns a shop or has an active shop membership.
+- Shop logo/cover image URLs are validated; responses include a deterministic `slug`.
+- Public discovery only exposes `APPROVED` shops. `GET /api/v1/shops/public` supports `search`, `categoryId` (alias `category`), `status` (only `APPROVED` is accepted for the public list) and pagination.
+
 ## Error Handling
 
 ### Success Responses

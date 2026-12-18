@@ -82,10 +82,16 @@ Admin issue:
 }
 ```
 
-`code` is optional; a unique 16-character code is generated when omitted. Codes are
-case-insensitive on redemption. Partial redemptions reduce the balance; a zero balance marks the
-card `REDEEMED`. Voided, expired and non-USD cards cannot be redeemed. Unused balance stays on the
-card.
+`code` is optional; a unique 16-character code is generated when omitted. Custom codes must be
+8-32 uppercase letters, digits or hyphens (at least 8 chars for entropy). Codes are case-insensitive
+on redemption. The issue response returns the full code once; list and balance-lookup responses mask
+the code (`GI****1234`). Lookup/preview and redemption attempts are rate-limited per user via the
+shared cache. Partial redemptions reduce the balance; a zero balance marks the card `REDEEMED`.
+Voided, expired and non-USD cards cannot be redeemed. Redemption is idempotent per gift card and
+order (a replay returns zero instead of debiting twice). Unused balance stays on the card.
+Gift-card codes remain stored in their lookup column because checkout/order repositories query it
+directly; hashing the column requires a cross-module change plus migration and is tracked in the
+remediation report.
 
 ## Store credit
 

@@ -29,7 +29,10 @@ class GoogleTokenVerifierTest {
         aud: String = "client-123",
         verified: String = "true",
         exp: String = "1700003600",
-    ) = """{"aud":"$aud","email":"User@Example.com","email_verified":"$verified","exp":"$exp","sub":"google-1","name":"User"}"""
+        iss: String = "https://accounts.google.com",
+        azp: String? = "client-123",
+    ) = """{"aud":"$aud","azp":"${azp.orEmpty()}","iss":"$iss","email":"User@Example.com",""" +
+        """"email_verified":"$verified","exp":"$exp","sub":"google-1","name":"User"}"""
 
     @Test
     fun `verifies a valid Google token`() =
@@ -55,6 +58,17 @@ class GoogleTokenVerifierTest {
             }
             assertFailsWith<ValidationException> {
                 verifier(body = validBody(exp = "1")).verify("id-token")
+            }
+        }
+
+    @Test
+    fun `rejects issuer and azp mismatch`(): Unit =
+        runBlocking {
+            assertFailsWith<ValidationException> {
+                verifier(body = validBody(iss = "https://evil.example.com")).verify("id-token")
+            }
+            assertFailsWith<ValidationException> {
+                verifier(body = validBody(azp = "another-client")).verify("id-token")
             }
         }
 

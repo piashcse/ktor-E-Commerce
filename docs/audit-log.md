@@ -2,6 +2,21 @@
 
 Immutable audit trail for administrative actions, actors and outcomes.
 
+## Integrity and attribution
+
+- Each audit record stores a tamper-evidence chain (`prevHash`/`entryHash`, SHA-256 over the previous
+  hash plus the canonical row fields) and optional `requestId` correlation when the additive
+  integrity table is migrated.
+- Admin mutations record outcome (`SUCCESS`/`FAILURE`), client IP (proxy-aware via `clientIp`) and
+  user-agent; resource ids are extracted from route parameters and action/resource fields are
+  length-clamped to the schema.
+- KYC verify/reject/revoke/reverify and payout approve/reject/pay/mark-paid emit explicit audit
+  events attributed to the acting admin; seller KYC submissions, payout requests, review replies and
+  dispute messages/resolutions are attributed to the acting seller/customer/admin.
+- Retried events are deduplicated by actor + action + resource + outcome + event timestamp, so a
+  SUCCESS retry cannot be merged with a FAILURE. Audit enqueue failures are logged and propagated
+  (never silently swallowed).
+
 ## Authentication
 
 All Audit Log endpoints require `ADMIN` role.

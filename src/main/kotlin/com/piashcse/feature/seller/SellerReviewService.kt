@@ -11,7 +11,9 @@ import com.piashcse.database.entities.ShopDAO
 import com.piashcse.database.entities.ShopTable
 import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.base.currentUtc
-import com.piashcse.event.EventBus
+import com.piashcse.event.AdminAudit
+import com.piashcse.event.OutboxAggregate
+import com.piashcse.event.OutboxPublisher
 import com.piashcse.event.ReviewReplyEvent
 import com.piashcse.event.SellerReviewCreatedEvent
 import com.piashcse.utils.common.DateTimes.toUtcString
@@ -26,6 +28,7 @@ import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.math.RoundingMode
@@ -67,7 +70,9 @@ internal class SellerReviewService {
                 refreshShopRating(seller.shopId?.value)
                 review.toResponse()
             }
-        EventBus.publish(
+        OutboxPublisher.enqueue(
+            OutboxAggregate.SELLER_REVIEW,
+            response.id,
             SellerReviewCreatedEvent(response.id, response.sellerId, userId, response.rating, response.comment),
         )
         return response
@@ -91,8 +96,16 @@ internal class SellerReviewService {
         query {
             // DAO lookups require an active Exposed transaction; resolving the seller
             // before opening one resulted in "No transaction in context" (500s).
-            val seller = requireSellerByUserId(sellerUserId)
-            reviewsForSellerTx(seller.id.value, limit, offset)
+            requireSellerByUserId(sellerUserId)
+            val sellerIds = SellerScope.sellerIdsForUserId(sellerUserId)
+            SellerReviewTable.selectAll()
+                .where {
+                    (SellerReviewTable.sellerId inList sellerIds) and
+                        (SellerReviewTable.status eq ReviewStatus.ACTIVE)
+                }.orderBy(SellerReviewTable.createdAt to SortOrder.DESC)
+                .toPaginatedResponse(limit, offset) {
+                    SellerReviewDAO.wrapRow(it).toResponse()
+                }
         }
 
     private fun reviewsForSellerTx(
@@ -174,16 +187,35 @@ internal class SellerReviewService {
         reviewId: String,
         reply: String,
     ): SellerReviewResponse {
+        val trimmed = reply.trim()
+        if (trimmed.isEmpty()) throw ValidationException("Reply is required")
+        if (trimmed.length > 2000) throw ValidationException("Reply must be at most 2000 characters")
         val response =
             query {
-                val seller = requireSellerByUserId(sellerUserId)
+                requireSellerByUserId(sellerUserId)
+                val sellerIds = SellerScope.sellerIdsForUserId(sellerUserId)
                 val review = SellerReviewDAO.findById(reviewId) ?: reviewId.throwNotFound("Seller review")
-                if (review.sellerId.value != seller.id.value) throw ForbiddenException("Review belongs to another seller")
-                review.sellerReply = reply.trim()
+                if (sellerIds.none { it.value == review.sellerId.value }) {
+                    throw ForbiddenException("Review belongs to another seller")
+                }
+                review.sellerReply = trimmed
                 review.sellerRepliedAt = currentUtc()
+                AdminAudit.publish(
+                    actorUserId = sellerUserId,
+                    action = "SELLER_REVIEW_REPLIED",
+                    resourceType = "SELLER_REVIEW",
+                    resourceId = review.id.value,
+                    details = trimmed.take(200),
+                )
                 review.toResponse()
             }
-        response.userId?.let { EventBus.publish(ReviewReplyEvent(response.id, it, response.sellerReply.orEmpty())) }
+        response.userId?.let {
+            OutboxPublisher.enqueue(
+                OutboxAggregate.SELLER_REVIEW,
+                response.id,
+                ReviewReplyEvent(response.id, it, response.sellerReply.orEmpty()),
+            )
+        }
         return response
     }
 

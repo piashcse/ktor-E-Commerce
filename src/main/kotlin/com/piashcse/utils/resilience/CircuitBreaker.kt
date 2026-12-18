@@ -2,6 +2,7 @@ package com.piashcse.utils.resilience
 
 import com.piashcse.utils.validator.AppException
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlin.random.Random
 
@@ -58,6 +59,13 @@ class CircuitBreaker(
                 halfOpenProbeInFlight = false
             }
             result
+        } catch (e: CancellationException) {
+            // Cancellation is not a provider failure; release a half-open probe slot
+            // so the next caller can probe, but do not count it toward opening the circuit.
+            synchronized(lock) {
+                halfOpenProbeInFlight = false
+            }
+            throw e
         } catch (e: Throwable) {
             synchronized(lock) {
                 halfOpenProbeInFlight = false

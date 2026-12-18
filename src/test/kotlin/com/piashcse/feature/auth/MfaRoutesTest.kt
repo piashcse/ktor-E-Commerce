@@ -21,6 +21,7 @@ class MfaRoutesTest {
 
     private fun ApplicationTestBuilder.setup() {
         coEvery { authRepo.verifyUserPassword("user-1", any()) } returns true
+        coEvery { mfaService.issueRecoveryCodes("user-1") } returns listOf("ABCD-EFGH")
         application {
             installTestInfra(
                 module {
@@ -61,7 +62,8 @@ class MfaRoutesTest {
                     setBody("""{"code":"123456","password":"Password1!"}""")
                 }
             assertEquals(HttpStatusCode.OK, res.status)
-            assertContains(res.bodyAsText(), "MFA enabled")
+            assertContains(res.bodyAsText(), "recoveryCodes")
+            assertContains(res.bodyAsText(), "ABCD-EFGH")
         }
 
     @Test

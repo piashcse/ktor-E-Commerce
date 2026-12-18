@@ -1,5 +1,6 @@
 package com.piashcse.feature.kyc
 
+import com.piashcse.config.DotEnvConfig
 import com.piashcse.constants.KycStatus
 import com.piashcse.database.entities.KycStatusHistoryDAO
 import com.piashcse.database.entities.KycStatusHistoryTable
@@ -8,8 +9,10 @@ import com.piashcse.database.entities.SellerTable
 import com.piashcse.database.entities.UserDAO
 import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.base.currentUtc
-import com.piashcse.event.EventBus
+import com.piashcse.event.AdminAudit
 import com.piashcse.event.KycStatusChangedEvent
+import com.piashcse.event.OutboxAggregate
+import com.piashcse.event.OutboxPublisher
 import com.piashcse.model.request.BulkResultResponse
 import com.piashcse.utils.common.DateTimes.toUtcString
 import com.piashcse.utils.common.PaginatedResponse
@@ -20,12 +23,18 @@ import com.piashcse.utils.extension.requireSellerByUserId
 import com.piashcse.utils.extension.throwNotFound
 import com.piashcse.utils.validator.ConflictException
 import com.piashcse.utils.validator.ValidationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import org.slf4j.LoggerFactory
+import java.io.File
+import java.net.URI
+import java.util.UUID
 
 @Serializable
 data class SellerKycSubmitRequest(
@@ -64,7 +73,109 @@ data class KycHistoryResponse(
     val createdAt: String,
 )
 
+@Serializable
+data class KycDocumentUploadResponse(val url: String)
+
+internal object KycDocumentStorage {
+    private const val MAX_BYTES = 5L * 1024 * 1024
+    private val allowedTypes =
+        mapOf(
+            "application/pdf" to "pdf",
+            "image/jpeg" to "jpg",
+            "image/jpg" to "jpg",
+            "image/png" to "png",
+            "image/webp" to "webp",
+        )
+    private val allowedExtensions = setOf("pdf", "jpg", "jpeg", "png", "webp")
+
+    fun isValidDocumentUrl(value: String): Boolean {
+        val url = value.trim()
+        if (url.isEmpty() || url.length > 500) return false
+        if (url.contains("..") || url.contains('\\') || url.any { it.isISOControl() }) return false
+        if (url.startsWith("/")) {
+            if (!url.startsWith("/uploads/kyc/") && !url.startsWith("/uploads/kyc-documents/")) return false
+            return extension(url) in allowedExtensions
+        }
+        if (!url.startsWith("https://")) return false
+        val uri = runCatching { URI(url) }.getOrNull() ?: return false
+        if (uri.userInfo != null || uri.host.isNullOrBlank()) return false
+        return extension(uri.path.orEmpty()) in allowedExtensions
+    }
+
+    fun validateDocumentUrl(value: String): String {
+        val trimmed = value.trim()
+        if (!isValidDocumentUrl(trimmed)) {
+            throw ValidationException(
+                "KYC document URL must be an uploaded /uploads/kyc/... document or HTTPS PDF/image URL",
+            )
+        }
+        return trimmed
+    }
+
+    private fun extension(path: String): String = path.substringAfterLast('.', "").substringBefore('?').lowercase()
+
+    fun store(
+        fileName: String?,
+        contentType: String?,
+        bytes: ByteArray,
+    ): String {
+        if (bytes.isEmpty()) throw ValidationException("KYC document is empty")
+        if (bytes.size > MAX_BYTES) throw ValidationException("KYC document exceeds the 5 MB limit")
+        val extension =
+            fileName?.substringAfterLast('.', "")?.lowercase()?.takeIf { it in allowedExtensions }
+                ?: contentType?.lowercase()?.let { allowedTypes[it] }
+                ?: throw ValidationException("Unsupported KYC document type")
+        val normalizedContentType = contentType?.substringBefore(';')?.trim()?.lowercase()
+        if (normalizedContentType != null && normalizedContentType.isNotBlank()) {
+            val mimeExtension =
+                allowedTypes[normalizedContentType]
+                    ?: throw ValidationException("Unsupported KYC document MIME type")
+            if (mimeExtension != extension && !(mimeExtension == "jpg" && extension == "jpeg")) {
+                throw ValidationException("KYC document extension does not match its content type")
+            }
+        }
+        if (!hasValidMagic(bytes, extension)) {
+            throw ValidationException("KYC document content does not match its file type")
+        }
+        val directory = File(DotEnvConfig.uploadDir, "kyc-documents").canonicalFile
+        if (!directory.exists()) directory.mkdirs()
+        val safeName = "${UUID.randomUUID()}.$extension"
+        val target = File(directory, safeName).canonicalFile
+        if (!target.toPath().startsWith(directory.toPath())) {
+            throw ValidationException("Invalid KYC document path")
+        }
+        target.writeBytes(bytes)
+        return "/uploads/kyc-documents/$safeName"
+    }
+
+    private fun hasValidMagic(
+        bytes: ByteArray,
+        extension: String,
+    ): Boolean =
+        when (extension) {
+            "pdf" -> bytes.size >= 4 && bytes.decodeToString(0, 4) == "%PDF"
+            "jpg", "jpeg" ->
+                bytes.size >= 3 &&
+                    bytes[0] == 0xFF.toByte() &&
+                    bytes[1] == 0xD8.toByte() &&
+                    bytes[2] == 0xFF.toByte()
+            "png" ->
+                bytes.size >= 4 &&
+                    bytes[0] == 0x89.toByte() &&
+                    bytes[1] == 0x50.toByte() &&
+                    bytes[2] == 0x4E.toByte() &&
+                    bytes[3] == 0x47.toByte()
+            "webp" ->
+                bytes.size >= 12 &&
+                    bytes.decodeToString(0, 4) == "RIFF" &&
+                    bytes.decodeToString(8, 12) == "WEBP"
+            else -> false
+        }
+}
+
 class KycService {
+    private val log = LoggerFactory.getLogger(KycService::class.java)
+
     suspend fun get(sellerUserId: String): SellerKycResponse =
         query {
             requireSellerByUserId(sellerUserId).toResponse()
@@ -76,35 +187,76 @@ class KycService {
     ): SellerKycResponse {
         val response =
             query {
-                val seller = requireSellerByUserId(sellerUserId)
-                if (seller.kycStatus == KycStatus.VERIFIED) {
-                    throw ConflictException("KYC is already verified")
+                val resolved = requireSellerByUserId(sellerUserId)
+                val seller =
+                    SellerDAO.find { SellerTable.id eq resolved.id }
+                        .forUpdate()
+                        .firstOrNull() ?: resolved
+                when (seller.kycStatus) {
+                    KycStatus.VERIFIED -> throw ConflictException("KYC is already verified")
+                    KycStatus.PENDING -> throw ConflictException("KYC submission is already pending review")
+                    else -> Unit
                 }
-                if (request.businessName.isNullOrBlank() && request.documentUrl.isNullOrBlank()) {
-                    throw ValidationException("Provide business details or a KYC document")
+                if (request.businessName.isNullOrBlank() && request.documentUrl.isNullOrBlank() &&
+                    seller.businessName.isNullOrBlank() && seller.kycDocumentUrl.isNullOrBlank()
+                ) {
+                    throw ValidationException("Provide business details and a KYC document")
                 }
-                request.businessName?.let { seller.businessName = it }
-                request.businessRegistrationNumber?.let { seller.businessRegistrationNumber = it }
-                request.taxId?.let { seller.taxId = it }
-                request.bankAccountNumber?.let { seller.bankAccountNumber = it }
-                request.bankName?.let { seller.bankName = it }
-                request.bankRoutingNumber?.let { seller.bankRoutingNumber = it }
-                request.documentUrl?.let { seller.kycDocumentUrl = it }
-                if (seller.kycDocumentUrl.isNullOrBlank()) {
-                    throw ValidationException("A KYC document is required before review")
-                }
-                if (seller.bankAccountNumber.isNullOrBlank() || seller.bankName.isNullOrBlank()) {
+                val businessName = request.businessName?.trim()?.takeIf { it.isNotBlank() } ?: seller.businessName
+                if (businessName.isNullOrBlank()) throw ValidationException("Business name is required")
+                requireMaxLength("businessName", businessName, 255)
+                val registration =
+                    request.businessRegistrationNumber?.trim()?.takeIf { it.isNotBlank() }
+                        ?: seller.businessRegistrationNumber
+                registration?.let { requireMaxLength("businessRegistrationNumber", it, 100) }
+                val taxId = request.taxId?.trim()?.takeIf { it.isNotBlank() } ?: seller.taxId
+                taxId?.let { requireMaxLength("taxId", it, 100) }
+                val bankAccount =
+                    request.bankAccountNumber?.trim()?.takeIf { it.isNotBlank() }
+                        ?: seller.bankAccountNumber
+                val bankName = request.bankName?.trim()?.takeIf { it.isNotBlank() } ?: seller.bankName
+                val bankRouting =
+                    request.bankRoutingNumber?.trim()?.takeIf { it.isNotBlank() }
+                        ?: seller.bankRoutingNumber
+                if (bankAccount.isNullOrBlank() || bankName.isNullOrBlank()) {
                     throw ValidationException("Bank account details are required before review")
                 }
+                requireMaxLength("bankAccountNumber", bankAccount, 50)
+                requireMaxLength("bankName", bankName, 100)
+                bankRouting?.let { requireMaxLength("bankRoutingNumber", it, 50) }
+                val documentUrl =
+                    (request.documentUrl?.takeIf { it.isNotBlank() } ?: seller.kycDocumentUrl)
+                        ?.let { KycDocumentStorage.validateDocumentUrl(it) }
+                        ?: throw ValidationException("A KYC document is required before review")
+
+                seller.businessName = businessName
+                seller.businessRegistrationNumber = registration
+                seller.taxId = taxId
+                seller.bankAccountNumber = bankAccount
+                seller.bankName = bankName
+                seller.bankRoutingNumber = bankRouting
+                seller.kycDocumentUrl = documentUrl
                 seller.kycStatus = KycStatus.PENDING
                 seller.kycSubmittedAt = currentUtc()
                 seller.kycVerifiedAt = null
                 seller.kycRejectionReason = null
-                recordHistory(seller, KycStatus.PENDING, actorId = sellerUserId)
+                recordHistory(seller, KycStatus.PENDING, reason = null, actorId = sellerUserId)
+                publishAdminKycAudit(sellerUserId, "KYC_PENDING", seller.id.value, null)
                 seller.toResponse()
             }
-        EventBus.publish(KycStatusChangedEvent(response.sellerId, response.userId, response.kycStatus.name))
+        publishKycEvent(response)
         return response
+    }
+
+    suspend fun uploadDocument(
+        sellerUserId: String,
+        fileName: String?,
+        contentType: String?,
+        bytes: ByteArray,
+    ): KycDocumentUploadResponse {
+        query { requireSellerByUserId(sellerUserId) }
+        val url = withContext(Dispatchers.IO) { KycDocumentStorage.store(fileName, contentType, bytes) }
+        return KycDocumentUploadResponse(url)
     }
 
     suspend fun list(
@@ -130,23 +282,32 @@ class KycService {
     ): SellerKycResponse {
         val response =
             query {
-                val seller = SellerDAO.findById(sellerId) ?: sellerId.throwNotFound("Seller")
+                val seller =
+                    SellerDAO.find { SellerTable.id eq sellerId.entityID(SellerTable) }
+                        .forUpdate()
+                        .firstOrNull() ?: sellerId.throwNotFound("Seller")
                 if (seller.kycStatus != KycStatus.PENDING) {
                     throw ConflictException("Only PENDING KYC submissions can be verified")
                 }
-                if (seller.kycDocumentUrl.isNullOrBlank()) {
-                    throw ValidationException("A KYC document is required before verification")
+                if (seller.kycDocumentUrl.isNullOrBlank() ||
+                    !KycDocumentStorage.isValidDocumentUrl(seller.kycDocumentUrl.orEmpty())
+                ) {
+                    throw ValidationException("A valid KYC document is required before verification")
                 }
                 if (seller.bankAccountNumber.isNullOrBlank() || seller.bankName.isNullOrBlank()) {
                     throw ValidationException("Bank account details are required before verification")
+                }
+                if (seller.businessName.isNullOrBlank()) {
+                    throw ValidationException("Business name is required before verification")
                 }
                 seller.kycStatus = KycStatus.VERIFIED
                 seller.kycVerifiedAt = currentUtc()
                 seller.kycRejectionReason = null
                 recordHistory(seller, KycStatus.VERIFIED, actorId = actorId)
+                publishAdminKycAudit(actorId, "KYC_VERIFIED", seller.id.value, null)
                 seller.toResponse()
             }
-        EventBus.publish(KycStatusChangedEvent(response.sellerId, response.userId, response.kycStatus.name))
+        publishKycEvent(response)
         return response
     }
 
@@ -158,19 +319,83 @@ class KycService {
         val response =
             query {
                 if (reason.isBlank()) throw ValidationException("Rejection reason is required")
-                val seller = SellerDAO.findById(sellerId) ?: sellerId.throwNotFound("Seller")
+                val seller =
+                    SellerDAO.find { SellerTable.id eq sellerId.entityID(SellerTable) }
+                        .forUpdate()
+                        .firstOrNull() ?: sellerId.throwNotFound("Seller")
                 if (seller.kycStatus != KycStatus.PENDING) {
                     throw ConflictException("Only PENDING KYC submissions can be rejected")
                 }
+                val trimmedReason = reason.trim().take(2000)
                 seller.kycStatus = KycStatus.REJECTED
-                seller.kycRejectionReason = reason
+                seller.kycRejectionReason = trimmedReason
                 seller.kycVerifiedAt = null
-                recordHistory(seller, KycStatus.REJECTED, reason, actorId)
+                recordHistory(seller, KycStatus.REJECTED, trimmedReason, actorId)
+                publishAdminKycAudit(actorId, "KYC_REJECTED", seller.id.value, trimmedReason)
                 seller.toResponse()
             }
-        EventBus.publish(
-            KycStatusChangedEvent(response.sellerId, response.userId, response.kycStatus.name, reason),
-        )
+        publishKycEvent(response, response.rejectionReason)
+        return response
+    }
+
+    /** Revokes an already-verified seller's KYC; the seller must resubmit for review. */
+    suspend fun revoke(
+        sellerId: String,
+        reason: String?,
+        actorId: String? = null,
+    ): SellerKycResponse {
+        val response =
+            query {
+                val seller =
+                    SellerDAO.find { SellerTable.id eq sellerId.entityID(SellerTable) }
+                        .forUpdate()
+                        .firstOrNull() ?: sellerId.throwNotFound("Seller")
+                if (seller.kycStatus != KycStatus.VERIFIED) {
+                    throw ConflictException("Only VERIFIED KYC can be revoked")
+                }
+                val trimmedReason = reason?.trim()?.takeIf { it.isNotBlank() } ?: "KYC verification revoked"
+                seller.kycStatus = KycStatus.REJECTED
+                seller.kycRejectionReason = trimmedReason.take(2000)
+                seller.kycVerifiedAt = null
+                recordHistory(seller, KycStatus.REJECTED, trimmedReason.take(2000), actorId)
+                publishAdminKycAudit(actorId, "KYC_REVOKED", seller.id.value, trimmedReason.take(2000))
+                seller.toResponse()
+            }
+        publishKycEvent(response, response.rejectionReason)
+        return response
+    }
+
+    /** Reopens a rejected/not-submitted seller submission for another admin review. */
+    suspend fun reverify(
+        sellerId: String,
+        actorId: String? = null,
+    ): SellerKycResponse {
+        val response =
+            query {
+                val seller =
+                    SellerDAO.find { SellerTable.id eq sellerId.entityID(SellerTable) }
+                        .forUpdate()
+                        .firstOrNull() ?: sellerId.throwNotFound("Seller")
+                if (seller.kycStatus !in listOf(KycStatus.REJECTED, KycStatus.NOT_SUBMITTED)) {
+                    throw ConflictException("Only REJECTED or NOT_SUBMITTED KYC can be re-opened")
+                }
+                if (seller.kycDocumentUrl.isNullOrBlank() ||
+                    !KycDocumentStorage.isValidDocumentUrl(seller.kycDocumentUrl.orEmpty())
+                ) {
+                    throw ValidationException("A valid KYC document is required before re-verification")
+                }
+                if (seller.bankAccountNumber.isNullOrBlank() || seller.bankName.isNullOrBlank()) {
+                    throw ValidationException("Bank account details are required before re-verification")
+                }
+                seller.kycStatus = KycStatus.PENDING
+                seller.kycSubmittedAt = currentUtc()
+                seller.kycVerifiedAt = null
+                seller.kycRejectionReason = null
+                recordHistory(seller, KycStatus.PENDING, reason = "Re-verification requested", actorId = actorId)
+                publishAdminKycAudit(actorId, "KYC_REVERIFY_REQUESTED", seller.id.value, null)
+                seller.toResponse()
+            }
+        publishKycEvent(response)
         return response
     }
 
@@ -215,11 +440,47 @@ class KycService {
 
     suspend fun adminHistory(sellerId: String): List<KycHistoryResponse> =
         query {
+            SellerDAO.findById(sellerId) ?: sellerId.throwNotFound("Seller")
             KycStatusHistoryDAO.find {
                 KycStatusHistoryTable.sellerId eq sellerId.entityID(SellerTable)
             }.orderBy(KycStatusHistoryTable.createdAt to SortOrder.DESC)
                 .map { it.toHistoryResponse() }
         }
+
+    private suspend fun publishKycEvent(
+        response: SellerKycResponse,
+        reason: String? = null,
+    ) {
+        OutboxPublisher.enqueue(
+            OutboxAggregate.KYC,
+            response.sellerId,
+            KycStatusChangedEvent(response.sellerId, response.userId, response.kycStatus.name, reason),
+        )
+    }
+
+    private fun publishAdminKycAudit(
+        actorId: String?,
+        action: String,
+        sellerId: String,
+        reason: String?,
+    ) {
+        if (actorId.isNullOrBlank()) return
+        AdminAudit.publish(
+            actorUserId = actorId,
+            action = action,
+            resourceType = "KYC",
+            resourceId = sellerId,
+            details = reason,
+        )
+    }
+
+    private fun requireMaxLength(
+        field: String,
+        value: String,
+        max: Int,
+    ) {
+        if (value.length > max) throw ValidationException("$field must be at most $max characters")
+    }
 
     private fun KycStatusHistoryDAO.toHistoryResponse() =
         KycHistoryResponse(
@@ -236,8 +497,8 @@ class KycService {
             userId = userId.value,
             email = email,
             businessName = businessName,
-            businessRegistrationNumber = businessRegistrationNumber,
-            taxId = taxId,
+            businessRegistrationNumber = maskSensitive(businessRegistrationNumber),
+            taxId = maskSensitive(taxId),
             bankName = bankName,
             kycStatus = kycStatus,
             documentUrl = kycDocumentUrl,
@@ -246,4 +507,11 @@ class KycService {
             rejectionReason = kycRejectionReason,
             shopStatus = status.name,
         )
+
+    private fun maskSensitive(value: String?): String? {
+        if (value.isNullOrBlank()) return value
+        val trimmed = value.trim()
+        if (trimmed.length <= 4) return "****"
+        return "****" + trimmed.takeLast(4)
+    }
 }

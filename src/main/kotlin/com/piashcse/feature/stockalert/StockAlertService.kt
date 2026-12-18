@@ -7,6 +7,7 @@ import com.piashcse.database.entities.StockAlertDAO
 import com.piashcse.database.entities.StockAlertTable
 import com.piashcse.database.entities.UserTable
 import com.piashcse.utils.common.DateTimes.toUtcString
+import com.piashcse.utils.db.isUniqueViolation
 import com.piashcse.utils.extension.entityID
 import com.piashcse.utils.extension.query
 import com.piashcse.utils.extension.throwNotFound
@@ -37,46 +38,57 @@ class StockAlertService {
         userId: String,
         request: StockAlertRequest,
     ): StockAlertResponse =
-        query {
-            val product = ProductDAO.findById(request.productId) ?: request.productId.throwNotFound("Product")
-            if (product.deletedAt != null || product.status != ProductStatus.ACTIVE) {
-                throw ValidationException("Cannot subscribe to an inactive product")
-            }
-            request.variantId?.let { variantId ->
-                val variant = ProductVariantDAO.findById(variantId) ?: variantId.throwNotFound("Variant")
-                if (variant.productId.value != product.id.value) {
-                    throw ValidationException("Variant does not belong to this product")
-                }
-            }
-
-            val userEntityId = userId.entityID(UserTable)
-            val variantEntityId =
-                request.variantId?.entityID(com.piashcse.database.entities.ProductVariantTable)
-            val existing =
-                StockAlertDAO.find {
-                    (StockAlertTable.userId eq userEntityId) and
-                        (StockAlertTable.productId eq product.id) and
-                        (
-                            if (variantEntityId == null) {
-                                StockAlertTable.variantId.isNull()
-                            } else {
-                                StockAlertTable.variantId eq variantEntityId
-                            }
-                        )
-                }.firstOrNull()
-
-            val alert =
-                existing?.apply {
-                    variantId = variantEntityId
-                    notifiedAt = null
-                } ?: StockAlertDAO.new {
-                    this.userId = userEntityId
-                    this.productId = product.id
-                    variantId = variantEntityId
-                }
-            alert.toResponse()
+        try {
+            query { subscribeTx(userId, request) }
+        } catch (error: Exception) {
+            if (!error.isUniqueViolation()) throw error
+            query { subscribeTx(userId, request) }
         }
 
+    private fun subscribeTx(
+        userId: String,
+        request: StockAlertRequest,
+    ): StockAlertResponse {
+        val product = ProductDAO.findById(request.productId) ?: request.productId.throwNotFound("Product")
+        if (product.deletedAt != null || product.status != ProductStatus.ACTIVE) {
+            throw ValidationException("Cannot subscribe to an inactive product")
+        }
+        request.variantId?.let { variantId ->
+            val variant = ProductVariantDAO.findById(variantId) ?: variantId.throwNotFound("Variant")
+            if (variant.productId.value != product.id.value) {
+                throw ValidationException("Variant does not belong to this product")
+            }
+        }
+
+        val userEntityId = userId.entityID(UserTable)
+        val variantEntityId =
+            request.variantId?.entityID(com.piashcse.database.entities.ProductVariantTable)
+        val existing =
+            StockAlertDAO.find {
+                (StockAlertTable.userId eq userEntityId) and
+                    (StockAlertTable.productId eq product.id) and
+                    (
+                        if (variantEntityId == null) {
+                            StockAlertTable.variantId.isNull()
+                        } else {
+                            StockAlertTable.variantId eq variantEntityId
+                        }
+                    )
+            }.firstOrNull()
+
+        val alert =
+            existing?.apply {
+                variantId = variantEntityId
+                notifiedAt = null
+            } ?: StockAlertDAO.new {
+                this.userId = userEntityId
+                this.productId = product.id
+                variantId = variantEntityId
+            }
+        return alert.toResponse()
+    }
+
+    /** Removes all alerts for a product (legacy product-level unsubscribe contract). */
     suspend fun unsubscribe(
         userId: String,
         productId: String,
@@ -86,6 +98,34 @@ class StockAlertService {
                 StockAlertDAO.find {
                     (StockAlertTable.userId eq userId.entityID(UserTable)) and
                         (StockAlertTable.productId eq productId.entityID(com.piashcse.database.entities.ProductTable))
+                }.toList()
+            if (alerts.isEmpty()) return@query false
+            alerts.forEach { it.delete() }
+            true
+        }
+
+    /**
+     * Removes a single subscription. A null [variantId] targets the
+     * product-level alert; a variant ID targets that exact variant alert.
+     */
+    suspend fun unsubscribe(
+        userId: String,
+        productId: String,
+        variantId: String?,
+    ): Boolean =
+        query {
+            val variantCondition =
+                if (variantId == null) {
+                    StockAlertTable.variantId.isNull()
+                } else {
+                    StockAlertTable.variantId eq
+                        variantId.entityID(com.piashcse.database.entities.ProductVariantTable)
+                }
+            val alerts =
+                StockAlertDAO.find {
+                    (StockAlertTable.userId eq userId.entityID(UserTable)) and
+                        (StockAlertTable.productId eq productId.entityID(com.piashcse.database.entities.ProductTable)) and
+                        variantCondition
                 }.toList()
             if (alerts.isEmpty()) return@query false
             alerts.forEach { it.delete() }

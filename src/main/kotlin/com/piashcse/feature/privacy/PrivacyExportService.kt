@@ -10,6 +10,7 @@ import com.piashcse.utils.extension.query
 import com.piashcse.utils.extension.throwNotFound
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.or
 
 /** GDPR-style data export: account, orders, wallet, subscriptions and platform records. */
 class PrivacyExportService {
@@ -44,6 +45,7 @@ class PrivacyExportService {
     private fun additionalExportData(user: UserDAO): Map<String, List<Map<String, String>>> =
         accountExportData(user) + shoppingExportData(user)
 
+    @Suppress("LongMethod")
     private fun accountExportData(user: UserDAO): Map<String, List<Map<String, String>>> =
         buildMap {
             put("walletLedger", WalletLedgerDAO.find { WalletLedgerTable.userId eq user.id }.map { it.toPrivacyMap() })
@@ -97,6 +99,192 @@ class PrivacyExportService {
             put(
                 "analyticsEvents",
                 AnalyticsEventDAO.find { AnalyticsEventTable.userId eq user.id }.map { it.toPrivacyMap() },
+            )
+            val sellerIds = SellerDAO.find { SellerTable.userId eq user.id }.map { it.id }.toList()
+            put(
+                "b2bAccount",
+                B2bAccountDAO.find { B2bAccountTable.userId eq user.id }.map {
+                    mapOf(
+                        "id" to it.id.value,
+                        "companyName" to it.companyName,
+                        "taxId" to it.taxId.orEmpty(),
+                        "contactName" to it.contactName.orEmpty(),
+                        "phone" to it.phone.orEmpty(),
+                        "creditLimit" to it.creditLimit.toPlainString(),
+                        "paymentTermsDays" to it.paymentTermsDays.toString(),
+                        "status" to it.status.name,
+                    )
+                },
+            )
+            put(
+                "b2bInvoices",
+                B2bInvoiceDAO.find {
+                    val buyer = B2bInvoiceTable.buyerUserId eq user.id
+                    if (sellerIds.isEmpty()) {
+                        buyer
+                    } else {
+                        buyer or (B2bInvoiceTable.sellerId inList sellerIds)
+                    }
+                }.map {
+                    mapOf(
+                        "id" to it.id.value,
+                        "invoiceNumber" to it.invoiceNumber,
+                        "purchaseOrderId" to it.purchaseOrderId.value,
+                        "status" to it.status.name,
+                        "amount" to it.amount.toPlainString(),
+                        "currency" to it.currency,
+                        "dueDate" to it.dueDate.toUtcString(),
+                        "paidAt" to (it.paidAt?.toUtcString() ?: ""),
+                    )
+                },
+            )
+            put(
+                "referrals",
+                ReferralDAO.find {
+                    (ReferralTable.referrerUserId eq user.id) or (ReferralTable.refereeUserId eq user.id)
+                }.map {
+                    mapOf(
+                        "id" to it.id.value,
+                        "referrerUserId" to it.referrerUserId.value,
+                        "refereeUserId" to it.refereeUserId.value,
+                        "code" to it.code,
+                        "status" to it.status.name,
+                        "rewardPoints" to it.rewardPoints.toString(),
+                        "rewardCredit" to it.rewardCredit.toPlainString(),
+                        "completedAt" to (it.completedAt?.toUtcString() ?: ""),
+                    )
+                },
+            )
+            val supportTicketIds = SupportTicketDAO.find { SupportTicketTable.userId eq user.id }.map { it.id }.toList()
+            put(
+                "supportAttachments",
+                (
+                    SupportAttachmentDAO.find { SupportAttachmentTable.uploadedBy eq user.id }.toList() +
+                        if (supportTicketIds.isEmpty()) {
+                            emptyList()
+                        } else {
+                            SupportAttachmentDAO.find { SupportAttachmentTable.ticketId inList supportTicketIds }.toList()
+                        }
+                ).distinctBy { it.id.value }.map {
+                    mapOf(
+                        "id" to it.id.value,
+                        "ticketId" to it.ticketId.value,
+                        "fileName" to it.fileName,
+                        "contentType" to it.contentType.orEmpty(),
+                        "sizeBytes" to it.sizeBytes.toString(),
+                        "createdAt" to it.createdAt.toUtcString(),
+                    )
+                },
+            )
+            put(
+                "rmas",
+                RmaDAO.find { RmaTable.userId eq user.id }.map {
+                    mapOf(
+                        "id" to it.id.value,
+                        "orderId" to it.orderId.value,
+                        "type" to it.type.name,
+                        "status" to it.status.name,
+                        "reason" to it.reason,
+                        "resolvedAt" to (it.resolvedAt?.toUtcString() ?: ""),
+                    )
+                },
+            )
+            put(
+                "sellerPayouts",
+                if (sellerIds.isEmpty()) {
+                    emptyList()
+                } else {
+                    SellerPayoutDAO.find { SellerPayoutTable.sellerId inList sellerIds }.map {
+                        mapOf(
+                            "id" to it.id.value,
+                            "orderId" to it.orderId.value,
+                            "amount" to it.payoutAmount.toPlainString(),
+                            "currency" to it.currency,
+                            "status" to it.status,
+                            "paidAt" to (it.paidAt?.toUtcString() ?: ""),
+                        )
+                    }
+                },
+            )
+            put(
+                "payoutRequests",
+                if (sellerIds.isEmpty()) {
+                    emptyList()
+                } else {
+                    PayoutRequestDAO.find { PayoutRequestTable.sellerId inList sellerIds }.map {
+                        mapOf(
+                            "id" to it.id.value,
+                            "amount" to it.amount.toPlainString(),
+                            "currency" to it.currency,
+                            "status" to it.status,
+                            "rejectionReason" to it.rejectionReason.orEmpty(),
+                        )
+                    }
+                },
+            )
+            put(
+                "sellerBalanceAdjustments",
+                if (sellerIds.isEmpty()) {
+                    emptyList()
+                } else {
+                    SellerBalanceAdjustmentDAO.find { SellerBalanceAdjustmentTable.sellerId inList sellerIds }.map {
+                        mapOf(
+                            "id" to it.id.value,
+                            "orderId" to (it.orderId?.value ?: ""),
+                            "amount" to it.amount.toPlainString(),
+                            "currency" to it.currency,
+                            "reason" to it.reason,
+                            "settledAt" to (it.settledAt?.toUtcString() ?: ""),
+                        )
+                    }
+                },
+            )
+            put(
+                "sellerLedger",
+                if (sellerIds.isEmpty()) {
+                    emptyList()
+                } else {
+                    SellerLedgerEntryDAO.find { SellerLedgerEntryTable.sellerId inList sellerIds }.map {
+                        mapOf(
+                            "id" to it.id.value,
+                            "orderId" to (it.orderId?.value ?: ""),
+                            "payoutId" to (it.payoutId?.value ?: ""),
+                            "account" to it.account,
+                            "direction" to it.direction,
+                            "amount" to it.amount.toPlainString(),
+                            "currency" to it.currency,
+                            "entryType" to it.entryType,
+                        )
+                    }
+                },
+            )
+            put(
+                "kycHistory",
+                if (sellerIds.isEmpty()) {
+                    emptyList()
+                } else {
+                    KycStatusHistoryDAO.find { KycStatusHistoryTable.sellerId inList sellerIds }.map {
+                        mapOf(
+                            "id" to it.id.value,
+                            "sellerId" to it.sellerId.value,
+                            "status" to it.status.name,
+                            "reason" to it.reason.orEmpty(),
+                            "createdAt" to it.createdAt.toUtcString(),
+                        )
+                    }
+                },
+            )
+            put(
+                "disputeMessages",
+                DisputeMessageDAO.find { DisputeMessageTable.authorId eq user.id }.map {
+                    mapOf(
+                        "id" to it.id.value,
+                        "disputeId" to it.disputeId.value,
+                        "body" to it.body,
+                        "isInternal" to it.isInternal.toString(),
+                        "createdAt" to it.createdAt.toUtcString(),
+                    )
+                },
             )
         }
 

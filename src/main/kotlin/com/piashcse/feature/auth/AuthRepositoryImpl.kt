@@ -5,8 +5,9 @@ import com.piashcse.constants.RbacDefaults
 import com.piashcse.constants.ShopStatus
 import com.piashcse.constants.UserType
 import com.piashcse.database.entities.*
-import com.piashcse.event.EventBus
 import com.piashcse.feature.rbac.RbacService
+import com.piashcse.feature.rbac.replacePlatformRolesTx
+import com.piashcse.feature.rbac.superAdminCountTx
 import com.piashcse.model.request.*
 import com.piashcse.model.response.RegistrationResult
 import com.piashcse.model.response.ResetResult
@@ -90,12 +91,27 @@ class AuthRepositoryImpl : AuthRepository {
         userId: String,
         step: Long,
     ) = query {
-        UserDAO.findById(userId)?.let { user ->
-            val lastStep = user.mfaLastUsedStep
-            if (lastStep == null || step > lastStep) user.mfaLastUsedStep = step
-        }
+        val user =
+            UserDAO.find { UserTable.id eq userId.entityID(UserTable) }.forUpdate().singleOrNull()
+                ?: return@query
+        val lastStep = user.mfaLastUsedStep
+        if (lastStep == null || step > lastStep) user.mfaLastUsedStep = step
         Unit
     }
+
+    override suspend fun consumeMfaStep(
+        userId: String,
+        step: Long,
+    ): Boolean =
+        query {
+            val user =
+                UserDAO.find { UserTable.id eq userId.entityID(UserTable) }.forUpdate().singleOrNull()
+                    ?: return@query false
+            val lastStep = user.mfaLastUsedStep
+            if (lastStep != null && step <= lastStep) return@query false
+            user.mfaLastUsedStep = step
+            true
+        }
 
     override suspend fun verifyUserPassword(
         userId: String,
@@ -194,6 +210,9 @@ class AuthRepositoryImpl : AuthRepository {
                 if (!currentUser.userType.canManage(newUserType)) {
                     throw ValidationException(Message.Auth.insufficientPermissions("change user type to $newUserType"))
                 }
+                if (targetUser.userType == UserType.SUPER_ADMIN && newUserType != UserType.SUPER_ADMIN && superAdminCountTx() <= 1) {
+                    throw ValidationException("Cannot demote the last active super admin")
+                }
                 targetUser.userType = newUserType
                 if (newUserType == UserType.SELLER && SellerDAO.find { SellerTable.userId eq targetUser.id }.firstOrNull() == null) {
                     SellerDAO.new {
@@ -201,12 +220,15 @@ class AuthRepositoryImpl : AuthRepository {
                         status = ShopStatus.PENDING
                     }
                 }
+                // Account type and platform role assignment must commit atomically.
+                replacePlatformRolesTx(targetUser.id.value, listOfNotNull(defaultRole), currentUserId)
+                targetUser.authzVersion += 1
+                // Privilege changes invalidate every existing session and API key.
+                targetUser.tokenVersion += 1
+                tokens.revokeAllUserTokensTx(targetUser.id.value)
                 Triple(currentUser.id.value, currentUser.email, currentUser.userType.name)
             }
-        EventBus.publishAdminAction(actor, "USER_CHANGE_TYPE", "USER", targetUserId, "Changed to $newUserType")
-        // Keep the RBAC assignment in sync with the account type. Clearing is
-        // allowed for non-admin targets; assigning is restricted to ADMIN.
-        rbac.setUserRoles(currentUserId, targetUserId, listOfNotNull(defaultRole))
+        auditAuth(actor.first, "USER_CHANGE_TYPE", "USER", targetUserId, "Changed to $newUserType")
         return true
     }
 
@@ -229,10 +251,11 @@ class AuthRepositoryImpl : AuthRepository {
                     }
                 }
                 targetUser.isActive = false
+                targetUser.tokenVersion += 1
                 tokens.revokeAllUserTokensTx(targetUser.id.value)
                 Triple(currentUser.id.value, currentUser.email, currentUser.userType.name)
             }
-        EventBus.publishAdminAction(actor, "USER_DEACTIVATE", "USER", targetUserId)
+        auditAuth(actor.first, "USER_DEACTIVATE", "USER", targetUserId)
         return true
     }
 
@@ -245,7 +268,7 @@ class AuthRepositoryImpl : AuthRepository {
                 targetUser.isActive = true
                 Triple(currentUser.id.value, currentUser.email, currentUser.userType.name)
             }
-        EventBus.publishAdminAction(actor, "USER_ACTIVATE", "USER", targetUserId)
+        auditAuth(actor.first, "USER_ACTIVATE", "USER", targetUserId)
         return true
     }
 }

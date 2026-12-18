@@ -42,6 +42,12 @@ interface ProductSubCategoryRepository {
         name: String,
     ): ProductSubCategoryResponse
 
+    /** Sets the subcategory image URL (admin image upload). */
+    suspend fun updateProductSubCategoryImage(
+        id: String,
+        image: String,
+    ): ProductSubCategoryResponse
+
     /**
      * Deletes a product subcategory.
      *

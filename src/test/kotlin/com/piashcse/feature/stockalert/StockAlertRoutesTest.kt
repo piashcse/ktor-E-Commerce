@@ -75,6 +75,19 @@ class StockAlertRoutesTest {
         }
 
     @Test
+    fun `customer removes a specific variant alert`() =
+        testApplication {
+            coEvery { service.unsubscribe("user-1", "prod-1", "var-1") } returns true
+            setup()
+            val res =
+                client.delete("/api/v1/stock-alerts/prod-1?variantId=var-1") {
+                    header(HttpHeaders.Authorization, authHeader(userType = "CUSTOMER"))
+                }
+            assertEquals(HttpStatusCode.OK, res.status)
+            assertContains(res.bodyAsText(), "removed")
+        }
+
+    @Test
     fun `anonymous is unauthorized`() =
         testApplication {
             setup()

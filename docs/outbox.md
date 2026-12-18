@@ -20,7 +20,21 @@ Transactional outbox, dead-letter inspection and replay.
 ## Semantics
 
 - `published_at` is set only after all subscribers succeed (at-least-once delivery).
-- Events are retried with exponential backoff and capped attempts.
+- **Claim lease**: `claimed_at` stores the lease deadline. A poller claims a row for 5 minutes; if
+  it crashes, another poller can reclaim the row after the lease expires.
+- **Backoff and cap**: failed deliveries release the row into exponential backoff starting at 5
+  seconds, doubling up to 30 minutes per attempt, capped at 100 attempts before the row is copied
+  to `outbox_dead_letter` and retired (`published_at` set). `GET /api/v1/admin/outbox/summary`
+  reports `stuckPending` (rows with at least 10 attempts) for alerting.
+- **Subscriber idempotency**: outbox deliveries are acknowledged and retried with a stable event id
+  (`outbox.id`). `EventBus` passes an `EventContext(eventId, attempt)` to the context-aware
+  `Subscriber.onEvent(event, context)` overload (legacy `onEvent(event)` subscribers still work)
+  and deduplicates successful deliveries per `(eventId, subscriber)` in-process. Subscribers that
+  need cross-restart durability can implement `IdempotentSubscriber`
+  (`isAlreadyProcessed`/`markProcessed`) and persist the dedup key supplied by
+  `context.dedupKey(...)`.
+- **Dead-letter requeue**: single and bulk requeues lock the dead-letter row in a transaction in
+  deterministic id order; concurrent requeues cannot duplicate the copied outbox row.
 - Poison rows are reported via metrics/logs; admin replay copies the payload back into the
   outbox and removes the dead letter.
 - Notifications use templates and per-event channel preferences; email/SMS/push provider
@@ -49,7 +63,8 @@ curl -X 'GET' \
 {
   "pending": 1,
   "deadLetters": 1,
-  "oldestPendingAt": "2024-05-06T12:00:00"
+  "oldestPendingAt": "2024-05-06T12:00:00",
+  "stuckPending": 0
 }
 ```
 

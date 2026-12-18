@@ -792,4 +792,16 @@ Promotions apply without a code when the order is eligible. If a coupon code is 
 }
 ```
 
-Types: `PERCENTAGE`, `FIXED`, `FREE_SHIPPING`. The highest-priority eligible promotion is used; usage limits are enforced atomically when the order is placed.
+Types: `PERCENTAGE`, `FIXED`, `FREE_SHIPPING`. The highest-priority eligible promotion is
+selected per shop for split-shop carts (each shop's own subtotal; seller promotions only apply
+to their shop, platform promotions may apply to each eligible shop). **Coupon codes take
+precedence over automatic promotions.**
+
+Promotion usage limits are reserved atomically under a row lock when the order is placed.
+One usage row is created per resulting split-shop order, and the counter is incremented in the
+same transaction. If the remaining limit cannot cover every matched split order, the whole
+checkout is rejected and no usage rows or counter changes are written. Coupons use the same
+split-order usage ledger (one usage row per affected order, checked against the full number of
+split orders before inserting rows). Discounts are allocated exactly (remainder cents
+distributed deterministically) across eligible lines/orders, and cancelling or fully refunding
+an order releases only that order's usage row and counter.

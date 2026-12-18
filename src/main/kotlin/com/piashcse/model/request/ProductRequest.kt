@@ -1,6 +1,8 @@
 package com.piashcse.model.request
 
 import com.piashcse.constants.ProductStatus
+import com.piashcse.feature.product.CatalogValidation
+import com.piashcse.utils.validator.ValidationException
 import com.piashcse.utils.validator.validateDiscountPrice
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
@@ -45,5 +47,8 @@ data class ProductRequest(
             validate(ProductRequest::minOrderQuantity).isGreaterThan(0)
         }
         validateDiscountPrice(price, discountPrice)
+        if (name.isBlank()) throw ValidationException("Product name cannot be blank")
+        if (description.isBlank()) throw ValidationException("Product description cannot be blank")
+        CatalogValidation.validateImageUrls(images, maxCount = CatalogValidation.MAX_PRODUCT_IMAGES)
     }
 }

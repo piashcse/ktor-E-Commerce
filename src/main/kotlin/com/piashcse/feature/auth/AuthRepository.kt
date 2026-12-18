@@ -31,6 +31,16 @@ interface AuthRepository {
         step: Long,
     )
 
+    /**
+     * Atomically consumes a TOTP step: locks the user row, checks the step is
+     * strictly newer than the last accepted step, and persists it. Returns false
+     * when another request already consumed that step (replay/race).
+     */
+    suspend fun consumeMfaStep(
+        userId: String,
+        step: Long,
+    ): Boolean
+
     /** Verifies a user's current password for sensitive step-up operations. */
     suspend fun verifyUserPassword(
         userId: String,

@@ -8,10 +8,14 @@ import com.piashcse.model.response.ProductOptionResponse
 import com.piashcse.model.response.ProductOptionValueResponse
 import com.piashcse.model.response.ProductVariantOptionResponse
 import com.piashcse.model.response.ProductVariantResponse
+import com.piashcse.utils.extension.entityID
 import org.jetbrains.exposed.v1.core.SortOrder
+import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.inSubQuery
+import org.jetbrains.exposed.v1.jdbc.select
 import java.math.BigDecimal
 
 /** Sellable variant of a product (e.g. "T-Shirt / Red / M"). */
@@ -184,6 +188,46 @@ fun variantResponses(
         }
     return variants.map {
         it.toResponse(optionsByVariant[it.id.value].orEmpty(), stockByVariant[it.id.value])
+    }
+}
+
+/**
+ * Effective product-level availability that never double-counts variant rows
+ * and legacy base rows:
+ * - products with variants: sum of ACTIVE variant stock rows in active warehouses
+ * - products without variants: sum of base (`variant_id IS NULL`) stock rows
+ */
+fun productStockByProductIds(productIds: Collection<String>): Map<String, Int> {
+    if (productIds.isEmpty()) return emptyMap()
+    val distinctIds = productIds.distinct()
+    val productEntityIds = distinctIds.map { it.entityID(ProductTable) }
+    val variants =
+        ProductVariantDAO.find { ProductVariantTable.productId inList productEntityIds }.toList()
+    val productsWithVariants = variants.map { it.productId.value }.toSet()
+    val activeVariantIdsByProduct =
+        variants
+            .filter { it.status == ProductStatus.ACTIVE }
+            .groupBy { it.productId.value }
+            .mapValues { (_, rows) -> rows.map { it.id.value }.toSet() }
+    val activeWarehouses = WarehouseTable.select(WarehouseTable.id).where { WarehouseTable.isActive eq true }
+    val inventoryRows =
+        InventoryDAO.find {
+            (InventoryTable.productId inList productEntityIds) and
+                (InventoryTable.warehouseId inSubQuery activeWarehouses)
+        }.toList()
+    return distinctIds.associateWith { productId ->
+        if (productId in productsWithVariants) {
+            val activeVariantIds = activeVariantIdsByProduct[productId].orEmpty()
+            inventoryRows
+                .filter { row ->
+                    val variantId = row.variantId?.value
+                    row.productId.value == productId && variantId != null && variantId in activeVariantIds
+                }.sumOf { it.stockQuantity }
+        } else {
+            inventoryRows
+                .filter { it.productId.value == productId && it.variantId == null }
+                .sumOf { it.stockQuantity }
+        }
     }
 }
 

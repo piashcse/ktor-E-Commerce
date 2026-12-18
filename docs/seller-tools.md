@@ -68,9 +68,14 @@ Only `ACTIVE` reviews count toward the shop's `rating` and `totalReviews`.
 
 Types: `ORDER_ISSUE`, `PAYOUT`, `REVIEW`, `OTHER`.
 
-- A linked order is only accessible by its customer, its shop's seller, or an admin.
+- A linked order is only accessible by its customer, its shop's seller/staff, or an admin.
+- A supplied `sellerId` must exist and must match the order's seller when `orderId` is present.
 - Without an order, the caller's seller profile (if any) is attached.
-- `GET /api/v1/disputes` returns disputes where the caller is the customer or the seller.
+- `GET /api/v1/disputes` returns disputes where the caller is the customer or the seller/staff.
+- Message bodies accept up to 10 `attachments` (uploaded `/uploads/...` paths or HTTPS URLs).
+- Messages (including evidence) are rejected after a dispute reaches `RESOLVED` or `REJECTED`.
+- Dispute creation, messages and status/resolution changes emit audit events with the acting user
+  (internal notes are hidden from non-admin participants).
 
 Admin lifecycle:
 
@@ -89,7 +94,10 @@ Resolution stores the admin user and timestamp.
 ## Commission rules
 
 Rules are matched by scope; **seller (4) > shop (2) > category (1)**, then highest `priority`,
-then oldest rule. If no rule matches, the seller's `commissionRate` is used.
+then the oldest rule (creation time, then id for deterministic ties). If no rule matches, the
+seller's `commissionRate` is used. Every rule carries a `version` that increments on update.
+`GET /api/v1/seller/commission` reports `source: "rule"` whenever a rule matched (even if its rate
+equals the seller default), plus the matching `ruleId` and `version`.
 
 ```json
 {
@@ -125,9 +133,12 @@ curl 'http://localhost:8080/api/v1/seller/commission?categoryId=category-uuid' \
 
 ### Payout integration
 
-Seller payouts now compute commission per order line using the resolved category/seller/shop rule
-(weighted by each line's net amount) instead of always using `seller.commissionRate`. Refund
-commission reversals use the same resolver for the refunded item's category.
+Seller payouts compute commission per order line using the resolved category/seller/shop rule
+(weighted by each line's net amount) at payment completion, and persist per-line rate/commission
+snapshots. Seller dashboard totals accrue at payment completion from that snapshot. Refund
+commission reversals use the stored per-line snapshot (prorated by refunded quantity) — current
+rule changes never rewrite historical refunds. The fallback for legacy rows without snapshots is
+the payout row's stored `commissionRate`.
 ## Endpoint Details
 
 ### 2. List active reviews for a seller

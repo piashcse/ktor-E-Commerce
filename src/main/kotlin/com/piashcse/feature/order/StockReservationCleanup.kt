@@ -4,6 +4,8 @@ import com.piashcse.constants.OrderStatus
 import com.piashcse.constants.PaymentStatus
 import com.piashcse.database.entities.OrderDAO
 import com.piashcse.database.entities.OrderTable
+import com.piashcse.database.entities.PaymentDAO
+import com.piashcse.database.entities.PaymentTable
 import com.piashcse.database.entities.ReservationStatus
 import com.piashcse.database.entities.StockReservationDAO
 import com.piashcse.database.entities.StockReservationTable
@@ -65,9 +67,17 @@ object StockReservationCleanup {
                         }.forUpdate().toList()
                     if (reservations.isEmpty()) return@query
 
+                    // Captured payments must never be sent through cancellation
+                    // (which rejects them and would retry forever); finalize the
+                    // reservation window instead so no money/stock diverges.
+                    val capturedPayment =
+                        PaymentDAO.find {
+                            (PaymentTable.orderId eq order.id) and
+                                (PaymentTable.status eq PaymentStatus.COMPLETED)
+                        }.any()
                     log.info("Releasing ${reservations.size} expired reservation(s)")
                     when {
-                        order.paymentStatus == PaymentStatus.COMPLETED -> {
+                        order.paymentStatus == PaymentStatus.COMPLETED || capturedPayment -> {
                             // Paid order: stock is legitimately consumed; keep finalized.
                             reservations.forEach { it.status = ReservationStatus.FINALIZED }
                         }

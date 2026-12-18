@@ -114,5 +114,12 @@ fun Route.paymentAdminRoutes() {
             val id = call.requirePathParameter("id")
             call.respondOk(paymentRepo.releaseReview(id, call.currentUserId))
         }.describe { summary = "Admin - release a REVIEW payment" }
+
+        post("reconcile") {
+            call.respondOk(paymentRepo.reconcilePayments())
+        }.describe {
+            summary = "Admin - reconcile payment and refund state drift"
+            description = "Idempotent repair sweep for paid orders, canceled-order intents and successful provider refunds"
+        }
     }
 }

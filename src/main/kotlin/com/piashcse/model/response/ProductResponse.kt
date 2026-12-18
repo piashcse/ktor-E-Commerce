@@ -38,4 +38,6 @@ data class ProductResponse(
     val stockQuantity: Int = 0,
     val inStock: Boolean = true,
     val variants: List<ProductVariantResponse> = emptyList(),
+    /** Deterministic SEO slug derived from name + id. */
+    val slug: String? = null,
 )

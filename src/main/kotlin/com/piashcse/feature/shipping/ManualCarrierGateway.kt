@@ -8,6 +8,9 @@ class ManualCarrierGateway : CarrierGateway {
     override suspend fun purchaseLabel(request: CarrierLabelRequest): CarrierLabelResult =
         CarrierLabelResult(false, message = "No shipping carrier is configured")
 
+    override suspend fun cancelLabel(request: CarrierCancelRequest): CarrierCancelResult =
+        CarrierCancelResult(true, "Manual shipment canceled")
+
     override fun verifyWebhook(
         payload: String,
         signature: String?,

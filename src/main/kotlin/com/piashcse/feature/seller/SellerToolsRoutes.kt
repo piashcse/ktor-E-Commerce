@@ -82,7 +82,16 @@ fun Route.sellerOwnReviewRoutes() {
     sellerWriteRateLimit {
         post("products/{id}/reply") {
             val body = call.receive<SellerReviewReplyRequest>()
-            call.respondOk(reviewRatingRepo.replyAsSeller(call.currentUserId, call.requirePathParameter("id"), body.reply))
+            val response =
+                reviewRatingRepo.replyAsSeller(call.currentUserId, call.requirePathParameter("id"), body.reply)
+            com.piashcse.event.AdminAudit.publish(
+                actorUserId = call.currentUserId,
+                action = "PRODUCT_REVIEW_REPLIED",
+                resourceType = "PRODUCT_REVIEW",
+                resourceId = response.id,
+                details = response.sellerReply?.take(200),
+            )
+            call.respondOk(response)
         }.describe {
             summary = "Seller: reply to a product review"
             requestBody { jsonBody<SellerReviewReplyRequest>() }

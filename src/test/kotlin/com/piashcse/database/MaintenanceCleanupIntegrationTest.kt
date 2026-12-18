@@ -40,6 +40,10 @@ class MaintenanceCleanupIntegrationTest {
             .load()
             .migrate()
         Database.connect(jdbcUrl, user = user, password = dbPassword)
+        transaction {
+            exec("ALTER TABLE support_ticket ADD COLUMN IF NOT EXISTS response_due_at TIMESTAMP")
+            exec("ALTER TABLE support_ticket ADD COLUMN IF NOT EXISTS resolution_due_at TIMESTAMP")
+        }
 
         val suffix = UUID.randomUUID().toString().take(8)
         lateinit var oldWebhook: String

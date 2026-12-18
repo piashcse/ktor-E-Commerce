@@ -11,7 +11,6 @@ import com.piashcse.utils.extension.query
 import com.piashcse.utils.extension.readQuery
 import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.*
-import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.math.BigDecimal
 import java.time.LocalDate
@@ -27,34 +26,11 @@ internal object AdminDashboardStatsService {
         readQuery {
             val today = currentUtc().toLocalDate().atStartOfDay()
 
-            val paidOrders =
-                OrderTable.select(OrderTable.id, OrderTable.total, OrderTable.fxRate, OrderTable.createdAt)
-                    .where {
-                        (OrderTable.status neq OrderStatus.CANCELED) and
-                            (OrderTable.paymentStatus eq PaymentStatus.COMPLETED)
-                    }.toList()
-            val orderFx = paidOrders.associate { it[OrderTable.id].value to it[OrderTable.fxRate] }
-            val refunds =
-                RefundRequestDAO.find { RefundRequestTable.status eq RefundStatus.REFUNDED }.toList()
-
-            fun refundUsd(refund: RefundRequestDAO): BigDecimal {
-                val amount = refund.refundAmount ?: BigDecimal.ZERO
-                val total = amount.add(refund.shippingRefund).add(refund.taxRefund)
-                return Money.toUsd(total, orderFx[refund.orderId.value] ?: BigDecimal.ONE)
-            }
-            val totalRevenue =
-                paidOrders.fold(BigDecimal.ZERO) { acc, row ->
-                    acc.add(Money.toUsd(row[OrderTable.total], row[OrderTable.fxRate]))
-                }.subtract(refunds.fold(BigDecimal.ZERO) { acc, refund -> acc.add(refundUsd(refund)) })
+            val revenueLines = DashboardRevenue.orderRevenueLinesTx()
+            val totalRevenue = revenueLines.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.netUsd) }
             val todayRevenue =
-                paidOrders.filter { it[OrderTable.createdAt] >= today }
-                    .fold(BigDecimal.ZERO) { acc, row ->
-                        acc.add(Money.toUsd(row[OrderTable.total], row[OrderTable.fxRate]))
-                    }
-                    .subtract(
-                        refunds.filter { (it.resolvedAt ?: it.updatedAt ?: it.createdAt) >= today }
-                            .fold(BigDecimal.ZERO) { acc, refund -> acc.add(refundUsd(refund)) },
-                    )
+                revenueLines.filter { it.createdAt >= today }
+                    .fold(BigDecimal.ZERO) { acc, line -> acc.add(line.netUsd) }
 
             val orderTotal = OrderTable.selectAll().count()
             val orderToday = OrderTable.selectAll().where { OrderTable.createdAt greaterEq today }.count()
@@ -108,29 +84,21 @@ internal object AdminDashboardStatsService {
                 ?: now.withDayOfMonth(1).toLocalDate().atStartOfDay()
         val end = endDate?.let { DateTimes.parseLocalDate(it, "endDate").atTime(LocalTime.MAX) } ?: now
 
-        val rangeRows =
-            OrderTable.selectAll().where {
-                (OrderTable.status neq OrderStatus.CANCELED) and
-                    (OrderTable.paymentStatus eq PaymentStatus.COMPLETED) and
-                    (OrderTable.createdAt greaterEq start) and
-                    (OrderTable.createdAt lessEq end)
-            }.toList()
+        val rangeLines = DashboardRevenue.orderRevenueLinesTx(from = start, to = end)
         val totalRevenue =
-            rangeRows.fold(BigDecimal.ZERO) { acc, row ->
-                acc.add(Money.toUsd(row[OrderTable.total], row[OrderTable.fxRate]))
-            }
-        val orderCount = rangeRows.size.toLong()
+            rangeLines.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.netUsd) }
+        val orderCount = rangeLines.size.toLong()
         val avg = Money.average(totalRevenue, orderCount)
 
         // Single range query grouped in Kotlin (was 1 query/day = N+1).
-        val byDay = rangeRows.groupBy { it[OrderTable.createdAt].toLocalDate() }
+        val byDay = rangeLines.groupBy { it.createdAt.toLocalDate() }
         val daily =
             generateSequence(start.toLocalDate()) { it.plusDays(1) }
                 .takeWhile { it <= end.toLocalDate() }
                 .map { date ->
                     val dayTotal =
-                        (byDay[date] ?: emptyList()).fold(BigDecimal.ZERO) { acc, row ->
-                            acc.add(Money.toUsd(row[OrderTable.total], row[OrderTable.fxRate]))
+                        (byDay[date] ?: emptyList()).fold(BigDecimal.ZERO) { acc, line ->
+                            acc.add(line.netUsd)
                         }
                     mapOf("date" to date.format(DFMT), "revenue" to Money.str(dayTotal))
                 }.toList()

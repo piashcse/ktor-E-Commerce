@@ -7,9 +7,18 @@ package com.piashcse.service
 object CatalogCache {
     private const val PRODUCTS = "products:.*"
     private const val RECOMMENDATIONS = "recommendations:.*"
+    private const val USER_RECOMMENDATIONS_PREFIX = "recommendations:user:"
 
     suspend fun invalidate(cache: Cache = CacheService.cache) {
         cache.invalidatePattern(PRODUCTS)
         cache.invalidatePattern(RECOMMENDATIONS)
+    }
+
+    /** Cart/wishlist mutations only affect that customer's personalized feed. */
+    suspend fun invalidateUserRecommendations(
+        userId: String,
+        cache: Cache = CacheService.cache,
+    ) {
+        cache.invalidatePattern("$USER_RECOMMENDATIONS_PREFIX$userId:.*")
     }
 }

@@ -30,7 +30,10 @@ curl 'http://localhost:8080/api/v1/i18n/messages?locale=es'
 ```
 
 Returns key → translated value for the catalog. Unknown messages fall back to English. Error
-responses (`message`/`title`) are translated automatically when the error text is in the catalog.
+responses translate the top-level `message` when it matches a catalog key or English catalog value
+(locale from `?lang=`, `X-Locale` or `Accept-Language`); field-level validation messages and
+unmapped messages remain in their supplied English text. (`message` is the only error field;
+there is no `title`.)
 
 ```bash
 curl 'http://localhost:8080/api/v1/i18n/locales'

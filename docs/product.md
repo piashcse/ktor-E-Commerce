@@ -99,15 +99,18 @@ curl -X 'POST' \
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
+| `name` | string | Yes | Search term (name, description, search vector, product translations) |
 | `categoryId` | string | No | Filter by category |
 | `subCategoryId` | string | No | Filter by sub-category |
 | `brandId` | string | No | Filter by brand |
-| `minPrice` | number | No | Minimum price |
-| `maxPrice` | number | No | Maximum price |
-| `sortBy` | string | No | price, name, createdAt |
+| `minPrice` | number | No | Minimum effective selling price (`discountPrice` when set, else `price`) |
+| `maxPrice` | number | No | Maximum effective selling price |
+| `minRating` | number | No | Minimum rating (0..5) |
+| `inStockOnly` | boolean | No | Only purchasable products (variant-aware stock) |
+| `sortBy` | string | No | relevance, price, name, createdAt/newest, best-selling, top-rated (Default: relevance) |
 | `sortOrder` | string | No | asc, desc (Default: desc) |
-| `limit` | number | No | Default: 20 |
-| `offset` | number | No | Default: 0 |
+| `limit` | number | No | 1..100 (Default: 20) |
+| `offset` | number | No | >= 0 (Default: 0) |
 
 #### Request
 
@@ -1160,6 +1163,20 @@ curl -X 'DELETE' \
 ```
 
 ---
+
+## Catalog behavior notes
+
+- `POST /api/v1/seller/products` and `PUT /api/v1/seller/products/{id}` honor `hotDeal` and `featured` merchant flags.
+- `UpdateProductRequest` supports clearing nullable fields with explicit flags: `clearSubCategoryId`, `clearBrandId`, `clearBarcode`, `clearWeight`, `clearDimensions`, `clearVideoLink`, `clearDigitalAssetUrl`, `clearDigitalFileName`, plus `clearDiscountPrice`.
+- Product writes validate that the category exists, `subCategoryId` belongs to `categoryId`, `brandId` exists, and image URLs are safe (http/https, site-relative path or safe filename) with at most 10 images.
+- Product stock is variant-aware: when a product has variants, `stockQuantity`/`inStock`/`inStockOnly` use ACTIVE variant inventory rows only; otherwise legacy base (`variant_id IS NULL`) rows are used. Variant rows and base rows are never summed together.
+- `GET /api/v1/products/{id}` returns only ACTIVE variants and increments `viewCount` atomically only after existence/approval validation succeeds (deduplicated per IP/product for 5 minutes).
+- `GET /api/v1/products/suggest` escapes LIKE wildcards and returns at most `limit` combined suggestions.
+- Search facets are disjunctive for category/brand/subcategory; `minPrice`/`maxPrice` and `price` sorting use the effective discounted price, and ILIKE matching escapes `%`, `_` and `\`.
+- Active shop staff (accepted membership) can manage products and variants for their shop in seller routes, subject to the existing shop-ownership resolution.
+- Responses include a deterministic `slug` (name + id) for SEO/canonical URLs.
+- Admin curation/moderation: `PUT /api/v1/admin/products/{id}/curation` accepts `{ "hotDeal": true|false, "featured": true|false, "bestSeller": true|false, "status": "ACTIVE"|"OUT_OF_STOCK" }` (at least one field).
+- Product category/brand/subcategory/shop-category delete guards ignore soft-deleted products; soft-deleted products can be purged without blocking catalog deletes.
 
 ## Error Handling
 

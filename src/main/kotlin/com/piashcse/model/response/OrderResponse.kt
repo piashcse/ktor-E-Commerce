@@ -56,4 +56,12 @@ data class OrderResponse(
     val pickupCode: String? = null,
     val pickupStatus: PickupStatus? = null,
     val pickedUpAt: @Contextual LocalDateTime? = null,
+    val shippingMethodId: String? = null,
+    val shippingMethodPrice: String? = null,
+    val shippingTaxAmount: String = "0.00",
+    val couponId: String? = null,
+    val couponDiscountAmount: String = "0.00",
+    val promotionId: String? = null,
+    val promotionDiscountAmount: String = "0.00",
+    val fxRate: String = "1",
 )

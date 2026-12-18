@@ -1,6 +1,7 @@
 package com.piashcse.feature.payment
 
 import com.piashcse.constants.Message
+import com.piashcse.constants.PaymentStatus
 import com.piashcse.database.entities.*
 import com.piashcse.feature.fraud.FraudContext
 import com.piashcse.feature.fraud.FraudService
@@ -11,6 +12,8 @@ import com.piashcse.utils.extension.*
 import com.piashcse.utils.resilience.CircuitBreaker
 import com.piashcse.utils.validator.FraudBlockedException
 import com.piashcse.utils.validator.ValidationException
+import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.or
 import org.slf4j.LoggerFactory
 
 /** Gateway charge authorization/risk checks and compensation refunds. */
@@ -85,7 +88,23 @@ internal class PaymentChargeService(
         // The gateway has already captured money. If the post-charge transaction
         // fails, compensating the charge is the only way to avoid an orphan payment.
         val reference = charge.gatewayTransactionId ?: return
-        if (!charge.captured) return
+        if (!charge.success || !charge.captured) return
+        // Never refund a charge that is already recorded as a live payment (for
+        // example an idempotent retry sharing the same gateway charge).
+        val liveShared =
+            query {
+                PaymentDAO.find {
+                    (PaymentTable.providerReference eq reference) or
+                        (PaymentTable.transactionId eq reference)
+                }.firstOrNull { it.status in listOf(PaymentStatus.PENDING, PaymentStatus.COMPLETED) }
+            }
+        if (liveShared != null) {
+            log.info(
+                "Skipping compensation for charge $reference: already recorded as live payment " +
+                    "${liveShared.id.value} (${liveShared.status})",
+            )
+            return
+        }
         runCatching {
             gatewayBreaker.execute {
                 gateway.refund(

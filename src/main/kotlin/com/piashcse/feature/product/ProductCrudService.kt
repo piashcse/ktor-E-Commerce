@@ -37,4 +37,11 @@ class ProductCrudService(
     suspend fun deleteProductAsAdmin(productId: String): String =
         productRepo.deleteProductAsAdmin(productId)
             .also { CatalogCache.invalidate(cache) }
+
+    suspend fun curateProduct(
+        productId: String,
+        request: ProductCurationRequest,
+    ): ProductResponse =
+        productRepo.curateProduct(productId, request)
+            .also { CatalogCache.invalidate(cache) }
 }

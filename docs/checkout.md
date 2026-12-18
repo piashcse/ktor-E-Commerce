@@ -9,8 +9,13 @@ All endpoints are under `/api/v1/checkout` and require `CUSTOMER` authentication
 ### 0. Guest Checkout (feature-flagged)
 `POST /api/v1/checkout/guest`
 
-Places an order without an account. The request may include a guest email; if an account with that
-email already exists the order is claimed by it. Disabled when the `guest_checkout` feature flag is off.
+Places an order without an account. A guest order uses or creates an unverified guest
+CUSTOMER for the email; if an email belongs to an existing verified or non-guest account the
+request is rejected instead of placing orders into someone else's account. The guest account
+is only claimed after the customer registers and verifies the OTP for that email. Disabled
+when the `guest_checkout` feature flag is off. Duplicate item lines are merged, failed
+attempts clean up created guest/address/cart rows, and same-email guest checkouts are
+serialized so their temporary carts do not clobber each other.
 
 **Request:**
 ```json
@@ -30,7 +35,10 @@ email already exists the order is claimed by it. Disabled when the `guest_checko
 }
 ```
 
-Returns `201 Created` with the created order(s).
+Returns `201 Created` with the created order(s). The request also accepts optional
+`couponCode`, `usePoints`, `walletCredit` (USD) and `giftCardCode`. Points/store credit only
+apply when the guest account itself has a balance (normally 0 for new guests); gift cards
+are validated and may surface `giftCardError` in `POST /api/v1/checkout/guest/summary`.
 
 ### 1. Manage Shipping Address
 - `POST /api/v1/checkout/shipping-address`: Add a new address.
@@ -71,7 +79,12 @@ Calculate totals, taxes, and apply coupons without creating an order. Use this t
 `POST /api/v1/checkout/place-order`
 
 Finalizes the purchase and creates order records. Send `Idempotency-Key` (or the body
-`idempotencyKey`) to make retries safe; totals are server-validated against database prices.
+`idempotencyKey`, max 60 characters) to make retries safe; totals are server-validated against
+database prices. Concurrent retries with the same key replay the committed orders (even after
+the cart was consumed), while reusing a key with a changed checkout payload is rejected with
+`409 Conflict`. Order responses include pricing/tax/coupon/shipping/FX snapshots
+(`shippingMethodId`, `shippingMethodPrice`, `shippingTaxAmount`, `couponId`,
+`couponDiscountAmount`, `promotionId`, `promotionDiscountAmount`, `fxRate`).
 
 **Request:**
 ```json
@@ -97,8 +110,24 @@ A list of created orders (split by shop if multi-vendor).
 
 `POST /api/v1/checkout/guest` places an order without an account. It is gated by the `guest_checkout` feature flag (disabled by default; enable via the super-admin feature-flags API).
 
-A guest order creates an unverified guest CUSTOMER for the checkout email. If that email later registers and verifies the OTP, the account (and order history) is claimed. Guest orders can be tracked with `GET /api/v1/orders/track?orderNumber=...&email=...`.
+A guest order creates or reuses an unverified guest CUSTOMER for the checkout email. If the email
+already belongs to a verified or non-guest account, guest checkout is rejected (never silently
+claimed); after the guest email registers and verifies the OTP, that guest account becomes a
+normal account with its order history. Guest orders can be tracked with
+`GET /api/v1/orders/track?orderNumber=...&email=...`.
+
+Guest limitations and capabilities:
+
+- Duplicate request items are merged and revalidated against stock; validation failures clean up
+  newly created guest/address/cart rows.
+- Same-email guest checkouts are serialized in-process to avoid cart clobbering.
+- `giftCardCode` is supported and invalid codes are reported in `giftCardError` on the quote.
+- `usePoints` / `walletCredit` are passed through but only apply when the guest account has a
+  balance (normally 0); customers with wallets should sign in.
+- Shipping methods must be active and non-deleted; shop-scoped methods are only accepted when
+  the cart belongs to that single shop, and shops must be approved.
 
 Other operations:
 
-- `POST /api/v1/checkout/guest/summary` — Guest checkout quote
+- `POST /api/v1/checkout/guest/summary` — Guest checkout quote (coupon per-user usage, eligible
+  line discount allocation, shipping tax and gift card errors match placement)

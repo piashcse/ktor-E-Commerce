@@ -6,9 +6,8 @@ import com.piashcse.database.entities.CouponDAO
 import com.piashcse.database.entities.CouponTable
 import com.piashcse.database.entities.CouponUsageDAO
 import com.piashcse.database.entities.CouponUsageTable
-import com.piashcse.database.entities.UserDAO
 import com.piashcse.database.entities.base.currentUtc
-import com.piashcse.event.EventBus
+import com.piashcse.event.AdminAudit
 import com.piashcse.model.request.CouponRequest
 import com.piashcse.model.response.CouponResponse
 import com.piashcse.utils.common.DateTimes
@@ -35,13 +34,7 @@ class CouponRepositoryImpl : CouponRepository {
         couponId: String,
     ) {
         if (actorId.isNullOrBlank()) return
-        val actor = runCatching { UserDAO.findById(actorId) }.getOrNull()
-        EventBus.publishAdminAction(
-            Triple(actorId, actor?.email.orEmpty(), actor?.userType?.name ?: "ADMIN"),
-            action,
-            "COUPON",
-            couponId,
-        )
+        AdminAudit.publish(actorId, action, "COUPON", couponId)
     }
 
     override suspend fun createCoupon(

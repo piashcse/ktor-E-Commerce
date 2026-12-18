@@ -3,12 +3,16 @@ package com.piashcse.model.request
 import com.piashcse.constants.AppConstants
 import com.piashcse.constants.Localization
 import com.piashcse.constants.PaymentMethod
+import com.piashcse.utils.validator.FieldValidationException
+import com.piashcse.utils.validator.FieldViolation
+import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
 import org.valiktor.functions.isEmail
 import org.valiktor.functions.isGreaterThan
 import org.valiktor.functions.isNotEmpty
 import org.valiktor.functions.isNotNull
 import org.valiktor.validate
+import java.math.BigDecimal
 
 @Serializable
 data class GuestCheckoutItem(
@@ -48,6 +52,12 @@ data class GuestCheckoutRequest(
     /** Explicit acceptance when policy consent is enforced. */
     val consentAccepted: Boolean = false,
     val items: List<GuestCheckoutItem>,
+    /** Loyalty points to redeem when the guest account has a balance (usually 0). */
+    val usePoints: Int = 0,
+    /** Store credit to spend in USD when the guest account has a balance (usually 0). */
+    @Contextual val walletCredit: BigDecimal? = null,
+    /** Gift card code; validated and surfaced as an error in quote previews. */
+    val giftCardCode: String? = null,
 ) {
     init {
         validate(this) {
@@ -61,6 +71,12 @@ data class GuestCheckoutRequest(
             validate(GuestCheckoutRequest::postCode).isNotNull().isNotEmpty()
             validate(GuestCheckoutRequest::shippingMethodId).isNotNull().isNotEmpty()
             validate(GuestCheckoutRequest::items).isNotNull().isNotEmpty()
+        }
+        if (usePoints < 0) {
+            throw FieldValidationException(listOf(FieldViolation("usePoints", "usePoints cannot be negative")))
+        }
+        if (walletCredit != null && walletCredit < BigDecimal.ZERO) {
+            throw FieldValidationException(listOf(FieldViolation("walletCredit", "walletCredit cannot be negative")))
         }
     }
 }

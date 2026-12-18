@@ -70,6 +70,7 @@ internal fun enrichPayouts(
 internal fun PayoutRequestDAO.toPayoutRequestResponse(
     sellerEmails: Map<String, String> = emptyMap(),
     rowCount: Int = 0,
+    meta: PayoutRequestMeta = PayoutRequestMetadataStore.getTx(id.value),
 ) = PayoutRequestResponse(
     id = id.value,
     sellerId = sellerId.value,
@@ -85,6 +86,12 @@ internal fun PayoutRequestDAO.toPayoutRequestResponse(
             PayoutStatus.APPROVED.name -> listOf("PAY", "REJECT")
             else -> emptyList()
         },
+    payoutMethod = meta.payoutMethod,
+    transferReference = meta.transferReference,
+    approvedBy = meta.approvedBy,
+    approvedAt = meta.approvedAt?.toUtcString(),
+    paidBy = meta.paidBy,
+    paidAt = meta.paidAt?.toUtcString(),
     createdAt = createdAt.toUtcString(),
 )
 
