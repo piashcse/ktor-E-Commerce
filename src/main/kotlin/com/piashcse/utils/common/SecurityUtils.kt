@@ -16,7 +16,7 @@ fun generateOTP(length: Int = 6): String {
 fun generateToken(): String {
     val bytes = ByteArray(32)
     secureRandom.nextBytes(bytes)
-    return bytes.joinToString("") { "%02x".format(it) }
+    return bytes.toHex()
 }
 
 /** Constant-time string comparison to avoid timing side-channel attacks. */

@@ -13,13 +13,14 @@ import org.jetbrains.exposed.v1.core.eq
 internal object LoyaltyAccounts {
     fun accountFor(userId: String): WalletAccountDAO {
         UserDAO.findById(userId) ?: userId.throwNotFound("User")
+        val userEntity = userId.entityID(UserTable)
         // Lock the wallet row: point/credit redemption is a read-modify-write
         // operation and concurrent checkouts must not spend the same balance twice.
-        return WalletAccountDAO.find { WalletAccountTable.userId eq userId.entityID(com.piashcse.database.entities.UserTable) }
+        return WalletAccountDAO.find { WalletAccountTable.userId eq userEntity }
             .forUpdate()
             .firstOrNull()
             ?: WalletAccountDAO.new {
-                this.userId = userId.entityID(com.piashcse.database.entities.UserTable)
+                this.userId = userEntity
                 referralCode = uniqueReferralCode()
             }
     }

@@ -7,6 +7,8 @@ import com.piashcse.database.entities.GiftCardDAO
 import com.piashcse.database.entities.GiftCardRedemptionDAO
 import com.piashcse.database.entities.GiftCardRedemptionTable
 import com.piashcse.database.entities.GiftCardTable
+import com.piashcse.database.entities.OrderTable
+import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.WalletLedgerDAO
 import com.piashcse.database.entities.WalletLedgerTable
 import com.piashcse.database.entities.base.currentUtc
@@ -27,9 +29,10 @@ internal class OrderLoyaltyEffects(
         orderId: String,
         orderTotal: BigDecimal,
     ) {
+        val user = userId.entityID(UserTable)
         val alreadyAwarded =
             WalletLedgerDAO.find {
-                (WalletLedgerTable.userId eq userId.entityID(com.piashcse.database.entities.UserTable)) and
+                (WalletLedgerTable.userId eq user) and
                     (WalletLedgerTable.type eq WalletEntryType.POINTS_EARN) and
                     (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER) and
                     (WalletLedgerTable.referenceId eq orderId)
@@ -45,7 +48,7 @@ internal class OrderLoyaltyEffects(
                 account.pointsBalance += points
                 account.lifetimePoints += points
                 WalletLedgerDAO.new {
-                    this.userId = userId.entityID(com.piashcse.database.entities.UserTable)
+                    this.userId = user
                     this.type = WalletEntryType.POINTS_EARN
                     this.pointsDelta = points
                     this.referenceType = WalletReferenceType.ORDER
@@ -65,7 +68,7 @@ internal class OrderLoyaltyEffects(
         userId: String,
         orderId: String,
     ) {
-        val user = userId.entityID(com.piashcse.database.entities.UserTable)
+        val user = userId.entityID(UserTable)
         val alreadyReversed =
             WalletLedgerDAO.find {
                 (WalletLedgerTable.userId eq user) and
@@ -150,7 +153,7 @@ internal class OrderLoyaltyEffects(
             }
         }
 
-        GiftCardRedemptionDAO.find { GiftCardRedemptionTable.orderId eq orderId.entityID(com.piashcse.database.entities.OrderTable) }
+        GiftCardRedemptionDAO.find { GiftCardRedemptionTable.orderId eq orderId.entityID(OrderTable) }
             .forUpdate()
             .forEach { redemption ->
                 if (redemption.reversedAt == null) {
@@ -158,10 +161,7 @@ internal class OrderLoyaltyEffects(
                         GiftCardDAO.find { GiftCardTable.id eq redemption.giftCardId }
                             .forUpdate()
                             .firstOrNull() ?: return@forEach
-                    card.balance = card.balance.add(redemption.amount).setScale(2, RoundingMode.HALF_UP)
-                    if (card.status == GiftCardStatus.REDEEMED && card.expiresAt?.isBefore(currentUtc()) != true) {
-                        card.status = GiftCardStatus.ACTIVE
-                    }
+                    restoreGiftCardBalance(card, redemption.amount)
                     redemption.reversedAt = currentUtc()
                 }
             }
@@ -180,7 +180,8 @@ internal class OrderLoyaltyEffects(
         refundId: String,
     ) {
         if (walletUsd <= BigDecimal.ZERO && giftUsd <= BigDecimal.ZERO) return
-        val user = userId.entityID(com.piashcse.database.entities.UserTable)
+        val user = userId.entityID(UserTable)
+        val orderEntity = orderId.entityID(OrderTable)
         val account = LoyaltyAccounts.accountFor(userId)
 
         if (walletUsd > BigDecimal.ZERO) {
@@ -249,7 +250,7 @@ internal class OrderLoyaltyEffects(
             // netted by the final reverseOrderTx.
             val remainingByCard =
                 GiftCardRedemptionDAO.find {
-                    GiftCardRedemptionTable.orderId eq orderId.entityID(com.piashcse.database.entities.OrderTable)
+                    GiftCardRedemptionTable.orderId eq orderEntity
                 }.toList()
                     .groupBy { it.giftCardId.value }
                     .mapValues { (_, rows) -> rows.fold(BigDecimal.ZERO) { acc, row -> acc.add(row.amount) } }
@@ -264,18 +265,25 @@ internal class OrderLoyaltyEffects(
                     GiftCardDAO.find { GiftCardTable.id eq cardId.entityID(GiftCardTable) }
                         .forUpdate()
                         .firstOrNull() ?: return@forEach
-                card.balance = card.balance.add(take).setScale(2, RoundingMode.HALF_UP)
-                if (card.status == GiftCardStatus.REDEEMED && card.expiresAt?.isBefore(currentUtc()) != true) {
-                    card.status = GiftCardStatus.ACTIVE
-                }
+                restoreGiftCardBalance(card, take)
                 GiftCardRedemptionDAO.new {
                     this.giftCardId = card.id
-                    this.orderId = orderId.entityID(com.piashcse.database.entities.OrderTable)
+                    this.orderId = orderEntity
                     this.userId = user
                     amount = take.negate()
                 }
                 remaining = remaining.subtract(take)
             }
+        }
+    }
+
+    private fun restoreGiftCardBalance(
+        card: GiftCardDAO,
+        amount: BigDecimal,
+    ) {
+        card.balance = card.balance.add(amount).setScale(2, RoundingMode.HALF_UP)
+        if (card.status == GiftCardStatus.REDEEMED && card.expiresAt?.isBefore(currentUtc()) != true) {
+            card.status = GiftCardStatus.ACTIVE
         }
     }
 

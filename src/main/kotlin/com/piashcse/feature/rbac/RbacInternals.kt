@@ -11,6 +11,7 @@ import com.piashcse.database.entities.AuthRoleTable
 import com.piashcse.database.entities.AuthUserRoleTable
 import com.piashcse.database.entities.ShopMemberRoleTable
 import com.piashcse.database.entities.ShopMemberTable
+import com.piashcse.database.entities.ShopTable
 import com.piashcse.database.entities.UserDAO
 import com.piashcse.database.entities.UserTable
 import com.piashcse.service.CacheService
@@ -128,34 +129,42 @@ internal suspend fun resolvePermissions(user: UserDAO): Set<String> {
     val cacheKey = "authz:user:${user.id.value}:${user.authzVersion}"
     CacheService.cache.get<Set<String>>(cacheKey)?.let { return it }
 
-    val (hasAssignments, codes) =
+    val codes: Set<String>? =
         query {
             val platformRoleIds =
                 AuthUserRoleTable.selectAll()
                     .where { AuthUserRoleTable.userId eq user.id }
                     .map { it[AuthUserRoleTable.roleId].value }
-            val resolved = rolePermissionCodes(platformRoleIds)
-            platformRoleIds.isNotEmpty() to resolved
+            if (platformRoleIds.isEmpty()) {
+                null
+            } else {
+                rolePermissionCodes(platformRoleIds)
+            }
         }
 
     // A user with no platform assignments keeps the legacy behavior for customers
     // and sellers; platform admins never inherit full access without a role.
     val result =
-        when {
-            hasAssignments -> codes
-            user.userType == UserType.ADMIN || user.userType == UserType.SUPER_ADMIN -> emptySet()
-            else -> user.userType.defaultPermissions().map { it.code }.toSet()
+        codes ?: if (user.userType == UserType.ADMIN || user.userType == UserType.SUPER_ADMIN) {
+            emptySet()
+        } else {
+            user.userType.defaultPermissions().map { it.code }.toSet()
         }
     CacheService.cache.set(cacheKey, result, 60)
     return result
 }
+
+private suspend fun resolveAuthzVersion(
+    userId: String,
+    authzVersion: Int?,
+): Int = authzVersion ?: query { UserDAO.findById(userId)?.authzVersion ?: 0 }
 
 /** Active shop ids for a user. Versioned by authz_version for immediate invalidation. */
 internal suspend fun activeShopIds(
     userId: String,
     authzVersion: Int? = null,
 ): Set<String> {
-    val version = authzVersion ?: query { UserDAO.findById(userId)?.authzVersion ?: 0 }
+    val version = resolveAuthzVersion(userId, authzVersion)
     val cacheKey = "shopmemberships:$userId:$version"
     CacheService.cache.get<Set<String>>(cacheKey)?.let { return it }
     val shopIds =
@@ -183,7 +192,7 @@ internal suspend fun resolveShopPermissions(
     shopId: String,
     authzVersion: Int? = null,
 ): Set<String> {
-    val version = authzVersion ?: query { UserDAO.findById(userId)?.authzVersion ?: 0 }
+    val version = resolveAuthzVersion(userId, authzVersion)
     val cacheKey = "shopperms:$userId:$shopId:$version"
     CacheService.cache.get<Set<String>>(cacheKey)?.let { return it }
     val codes =
@@ -192,7 +201,7 @@ internal suspend fun resolveShopPermissions(
                 ShopMemberTable.selectAll()
                     .where {
                         (ShopMemberTable.userId eq userId.entityID(UserTable)) and
-                            (ShopMemberTable.shopId eq shopId.entityID(com.piashcse.database.entities.ShopTable)) and
+                            (ShopMemberTable.shopId eq shopId.entityID(ShopTable)) and
                             (ShopMemberTable.status eq MembershipStatus.ACTIVE)
                     }
                     .map { it[ShopMemberTable.id].value }

@@ -74,16 +74,6 @@ class PaymentWebhookService(
         ) : Decision
     }
 
-    private sealed interface RecordPreparation {
-        data class Duplicate(
-            val result: WebhookResult,
-        ) : RecordPreparation
-
-        data class Ready(
-            val recordId: String,
-        ) : RecordPreparation
-    }
-
     suspend fun handleWebhook(
         provider: String,
         payload: String,
@@ -118,43 +108,10 @@ class PaymentWebhookService(
             try {
                 query {
                     val record =
-                        if (replayRecordId != null) {
-                            val row =
-                                PaymentWebhookEventDAO.find {
-                                    PaymentWebhookEventTable.id eq replayRecordId.entityID(PaymentWebhookEventTable)
-                                }.forUpdate().firstOrNull()
-                                    ?: replayRecordId.throwNotFound("Webhook event")
-                            row.status = WebhookEventStatus.RECEIVED
-                            row.error = null
-                            row.processedAt = null
-                            row
-                        } else {
-                            val existing =
-                                PaymentWebhookEventDAO.find {
-                                    (PaymentWebhookEventTable.provider eq event.provider) and
-                                        (PaymentWebhookEventTable.eventId eq event.eventId)
-                                }.forUpdate().firstOrNull()
-                            if (existing != null &&
-                                existing.status in listOf(WebhookEventStatus.PROCESSED, WebhookEventStatus.IGNORED)
-                            ) {
-                                return@query Decision.Duplicate(
-                                    WebhookResult(true, duplicate = true, message = "Duplicate webhook ignored"),
-                                )
-                            }
-                            // A retry of an unprocessed delivery reuses the stored row.
-                            val row =
-                                existing ?: PaymentWebhookEventDAO.new {
-                                    this.provider = event.provider
-                                    this.eventId = event.eventId
-                                    this.eventType = event.type.name
-                                    this.payload = payload
-                                    this.status = WebhookEventStatus.RECEIVED
-                                }
-                            row.status = WebhookEventStatus.RECEIVED
-                            row.error = null
-                            row.processedAt = null
-                            row
-                        }
+                        prepareWebhookRecord(event, payload, replayRecordId, replay)
+                            ?: return@query Decision.Duplicate(
+                                WebhookResult(true, duplicate = true, message = "Duplicate webhook ignored"),
+                            )
 
                     val applied = applyWebhookEvent(event)
                     when (applied.outcome) {
@@ -210,14 +167,10 @@ class PaymentWebhookService(
                             refundDuplicateCapture(action.paymentId) to "Duplicate captured payment refunded"
                     }
                 if (succeeded) {
-                    query {
-                        PaymentWebhookEventDAO.find {
-                            PaymentWebhookEventTable.id eq decision.recordId.entityID(PaymentWebhookEventTable)
-                        }.forUpdate().firstOrNull()?.apply {
-                            status = WebhookEventStatus.PROCESSED
-                            error = message
-                            processedAt = currentUtc()
-                        }
+                    updateWebhookRecord(decision.recordId) {
+                        status = WebhookEventStatus.PROCESSED
+                        error = message
+                        processedAt = currentUtc()
                     }
                     WebhookResult(true, message = message)
                 } else {
@@ -234,52 +187,18 @@ class PaymentWebhookService(
         replay: Boolean,
     ): WebhookResult {
         val refund = event.refund ?: return WebhookResult(false, message = "Invalid refund webhook")
-        val preparation =
+        val recordId =
             try {
                 query {
-                    val existing =
-                        if (replayRecordId != null) {
-                            PaymentWebhookEventDAO.find {
-                                PaymentWebhookEventTable.id eq replayRecordId.entityID(PaymentWebhookEventTable)
-                            }.forUpdate().firstOrNull()
-                                ?: replayRecordId.throwNotFound("Webhook event")
-                        } else {
-                            PaymentWebhookEventDAO.find {
-                                (PaymentWebhookEventTable.provider eq event.provider) and
-                                    (PaymentWebhookEventTable.eventId eq event.eventId)
-                            }.forUpdate().firstOrNull()
-                        }
-                    if (!replay && existing != null &&
-                        existing.status in listOf(WebhookEventStatus.PROCESSED, WebhookEventStatus.IGNORED)
-                    ) {
-                        return@query RecordPreparation.Duplicate(
-                            WebhookResult(true, duplicate = true, message = "Duplicate webhook ignored"),
-                        )
-                    }
-                    val record =
-                        existing ?: PaymentWebhookEventDAO.new {
-                            provider = event.provider
-                            eventId = event.eventId
-                            eventType = event.type.name
-                            this.payload = payload
-                            status = WebhookEventStatus.RECEIVED
-                        }
-                    // Persist RECEIVED before the reconciliation call so a crash/retry
-                    // never acknowledges an unknown provider refund id.
-                    record.status = WebhookEventStatus.RECEIVED
-                    record.error = null
-                    record.processedAt = null
-                    RecordPreparation.Ready(record.id.value)
+                    prepareWebhookRecord(event, payload, replayRecordId, replay)?.id?.value
                 }
             } catch (e: Exception) {
                 if (e.isUniqueViolation()) {
                     return WebhookResult(false, message = "Webhook duplicate in flight; retry later")
                 }
                 throw e
-            }
+            } ?: return WebhookResult(true, duplicate = true, message = "Duplicate webhook ignored")
 
-        if (preparation is RecordPreparation.Duplicate) return preparation.result
-        val recordId = (preparation as RecordPreparation.Ready).recordId
         val reconciled =
             try {
                 refunds.reconcileProviderRefund(
@@ -290,37 +209,25 @@ class PaymentWebhookService(
                 )
             } catch (e: Exception) {
                 runCatching {
-                    query {
-                        PaymentWebhookEventDAO.find {
-                            PaymentWebhookEventTable.id eq recordId.entityID(PaymentWebhookEventTable)
-                        }.forUpdate().firstOrNull()?.apply {
-                            status = WebhookEventStatus.RECEIVED
-                            error = "Refund reconciliation error: ${e.message}"
-                        }
+                    updateWebhookRecord(recordId) {
+                        status = WebhookEventStatus.RECEIVED
+                        error = "Refund reconciliation error: ${e.message}"
                     }
                 }
                 throw e
             }
         if (reconciled) {
-            query {
-                PaymentWebhookEventDAO.find {
-                    PaymentWebhookEventTable.id eq recordId.entityID(PaymentWebhookEventTable)
-                }.forUpdate().firstOrNull()?.apply {
-                    status = WebhookEventStatus.PROCESSED
-                    error = null
-                    processedAt = currentUtc()
-                }
+            updateWebhookRecord(recordId) {
+                status = WebhookEventStatus.PROCESSED
+                error = null
+                processedAt = currentUtc()
             }
             return WebhookResult(true, message = "Refund update reconciled")
         }
-        query {
-            PaymentWebhookEventDAO.find {
-                PaymentWebhookEventTable.id eq recordId.entityID(PaymentWebhookEventTable)
-            }.forUpdate().firstOrNull()?.apply {
-                status = WebhookEventStatus.RECEIVED
-                error = "Refund provider id ${refund.providerRefundId} not found locally yet; provider should retry"
-                processedAt = null
-            }
+        updateWebhookRecord(recordId) {
+            status = WebhookEventStatus.RECEIVED
+            error = "Refund provider id ${refund.providerRefundId} not found locally yet; provider should retry"
+            processedAt = null
         }
         log.warn(
             "ALERT refund webhook ${event.eventId} references unknown provider refund id ${refund.providerRefundId}; " +
@@ -330,56 +237,39 @@ class PaymentWebhookService(
     }
 
     /** Refunds a captured payment whose order is no longer payable. Must run outside a transaction. */
-    private suspend fun refundLatePayment(paymentId: String): Boolean {
-        val payment =
-            query {
-                PaymentDAO.find { PaymentTable.id eq paymentId.entityID(PaymentTable) }.firstOrNull()
-            } ?: return false
-        if (payment.status == PaymentStatus.REFUNDED) return true
-        if (payment.provider == PaymentProvider.MANUAL) return false
-        val providerReference = payment.providerReference ?: return false
-        if (!gateway.ownsProviderReference(providerReference)) {
-            log.error("ALERT late payment $paymentId has provider reference not owned by ${gateway.name}")
-            return false
-        }
-        val order = query { OrderDAO.findById(payment.orderId.value) } ?: return false
-        val unpayable =
+    private suspend fun refundLatePayment(paymentId: String): Boolean =
+        refundCapturedPayment(
+            paymentId = paymentId,
+            ownershipAlert = "late payment $paymentId has provider reference not owned by ${gateway.name}",
+            idempotencyKeyPrefix = "late-cancel",
+            refundedProviderStatus = "paid_on_canceled_order_refunded",
+        ) { payment ->
+            val order = query { OrderDAO.findById(payment.orderId.value) } ?: return@refundCapturedPayment false
             order.status == OrderStatus.CANCELED ||
                 order.status == OrderStatus.RECEIVED ||
                 order.paymentStatus == PaymentStatus.REFUNDED
-        if (!unpayable) return false
-        val refund =
-            runCatching {
-                gatewayBreaker.execute {
-                    gateway.refund(
-                        providerReference = providerReference,
-                        amount = payment.amount,
-                        currency = payment.currency,
-                        idempotencyKey = "late-cancel:${payment.id.value}",
-                    )
-                }
-            }.getOrNull() ?: return false
-        if (!refund.success || ProviderRefundState.isFailed(refund.status)) return false
-        query {
-            val row =
-                PaymentDAO.find { PaymentTable.id eq payment.id }
-                    .forUpdate()
-                    .firstOrNull() ?: return@query false
-            if (row.status != PaymentStatus.REFUNDED) {
-                row.status = PaymentStatus.REFUNDED
-                row.providerStatus = "paid_on_canceled_order_refunded"
-            }
-            true
         }
-        return true
-    }
 
     /**
      * Auto-refunds a duplicate captured payment for an order already settled by
      * another payment. Uses a deterministic idempotency key so webhook retries never
      * double-refund; the local duplicate row is only marked terminal after success.
      */
-    private suspend fun refundDuplicateCapture(paymentId: String): Boolean {
+    private suspend fun refundDuplicateCapture(paymentId: String): Boolean =
+        refundCapturedPayment(
+            paymentId = paymentId,
+            ownershipAlert = "duplicate capture $paymentId reference not owned by ${gateway.name}",
+            idempotencyKeyPrefix = "duplicate-capture",
+            refundedProviderStatus = "duplicate_capture_refunded",
+        )
+
+    private suspend fun refundCapturedPayment(
+        paymentId: String,
+        ownershipAlert: String,
+        idempotencyKeyPrefix: String,
+        refundedProviderStatus: String,
+        eligible: suspend (PaymentDAO) -> Boolean = { true },
+    ): Boolean {
         val payment =
             query {
                 PaymentDAO.find { PaymentTable.id eq paymentId.entityID(PaymentTable) }.firstOrNull()
@@ -388,9 +278,10 @@ class PaymentWebhookService(
         if (payment.provider == PaymentProvider.MANUAL) return false
         val providerReference = payment.providerReference ?: return false
         if (!gateway.ownsProviderReference(providerReference)) {
-            log.error("ALERT duplicate capture $paymentId reference not owned by ${gateway.name}")
+            log.error("ALERT $ownershipAlert")
             return false
         }
+        if (!eligible(payment)) return false
         val refund =
             runCatching {
                 gatewayBreaker.execute {
@@ -398,7 +289,7 @@ class PaymentWebhookService(
                         providerReference = providerReference,
                         amount = payment.amount,
                         currency = payment.currency,
-                        idempotencyKey = "duplicate-capture:${payment.id.value}",
+                        idempotencyKey = "$idempotencyKeyPrefix:${payment.id.value}",
                     )
                 }
             }.getOrNull() ?: return false
@@ -410,7 +301,7 @@ class PaymentWebhookService(
                     .firstOrNull() ?: return@query false
             if (row.status != PaymentStatus.REFUNDED) {
                 row.status = PaymentStatus.REFUNDED
-                row.providerStatus = "duplicate_capture_refunded"
+                row.providerStatus = refundedProviderStatus
             }
             true
         }
@@ -640,14 +531,10 @@ class PaymentWebhookService(
             runCatching { gateway.parseWebhook(record.payload) }
                 .getOrElse { error ->
                     val message = error.message ?: "Invalid stored webhook payload"
-                    query {
-                        PaymentWebhookEventDAO.find {
-                            PaymentWebhookEventTable.id eq eventId.entityID(PaymentWebhookEventTable)
-                        }.forUpdate().firstOrNull()?.apply {
-                            status = WebhookEventStatus.FAILED
-                            this.error = message
-                            processedAt = currentUtc()
-                        }
+                    updateWebhookRecord(eventId) {
+                        status = WebhookEventStatus.FAILED
+                        this.error = message
+                        processedAt = currentUtc()
                     }
                     AdminAudit.publish(
                         actorUserId,
@@ -671,8 +558,55 @@ class PaymentWebhookService(
         return result
     }
 
+    /** Finds or creates the inbox row inside the caller transaction, resetting it to RECEIVED. */
+    private fun prepareWebhookRecord(
+        event: GatewayWebhookEvent,
+        payload: String,
+        replayRecordId: String?,
+        replay: Boolean,
+    ): PaymentWebhookEventDAO? {
+        val existing =
+            if (replayRecordId != null) {
+                PaymentWebhookEventDAO.find {
+                    PaymentWebhookEventTable.id eq replayRecordId.entityID(PaymentWebhookEventTable)
+                }.forUpdate().firstOrNull()
+                    ?: replayRecordId.throwNotFound("Webhook event")
+            } else {
+                PaymentWebhookEventDAO.find {
+                    (PaymentWebhookEventTable.provider eq event.provider) and
+                        (PaymentWebhookEventTable.eventId eq event.eventId)
+                }.forUpdate().firstOrNull()
+            }
+        // A retry of an unprocessed delivery reuses the stored row.
+        if (!replay && existing != null && existing.status in TERMINAL_STATUSES) return null
+        val record =
+            existing ?: PaymentWebhookEventDAO.new {
+                provider = event.provider
+                eventId = event.eventId
+                eventType = event.type.name
+                this.payload = payload
+                status = WebhookEventStatus.RECEIVED
+            }
+        record.status = WebhookEventStatus.RECEIVED
+        record.error = null
+        record.processedAt = null
+        return record
+    }
+
+    private suspend fun updateWebhookRecord(
+        recordId: String,
+        update: PaymentWebhookEventDAO.() -> Unit,
+    ) {
+        query {
+            PaymentWebhookEventDAO.find {
+                PaymentWebhookEventTable.id eq recordId.entityID(PaymentWebhookEventTable)
+            }.forUpdate().firstOrNull()?.apply(update)
+        }
+    }
+
     companion object {
         /** Hard cap protecting the public webhook route from oversized bodies. */
         const val MAX_WEBHOOK_PAYLOAD_CHARS = 1_000_000
+        private val TERMINAL_STATUSES = setOf(WebhookEventStatus.PROCESSED, WebhookEventStatus.IGNORED)
     }
 }

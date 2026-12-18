@@ -157,7 +157,7 @@ internal object AdminDashboardStatsService {
 
             UserGrowthResponse(
                 totalUsers = UserTable.selectAll().count(),
-                newUsersInPeriod = UserTable.selectAll().where { UserTable.createdAt greaterEq since }.count(),
+                newUsersInPeriod = rangeUsers.size.toLong(),
                 periodDays = period,
                 byUserType = byUserType,
                 dailySignups = dailySignups,

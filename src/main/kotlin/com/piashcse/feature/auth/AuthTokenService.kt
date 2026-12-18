@@ -1,5 +1,6 @@
 package com.piashcse.feature.auth
 
+import com.piashcse.config.DotEnvConfig
 import com.piashcse.constants.AppConstants
 import com.piashcse.database.entities.ApiKeyDAO
 import com.piashcse.database.entities.ApiKeyTable
@@ -11,11 +12,13 @@ import com.piashcse.database.entities.UserTable
 import com.piashcse.model.request.JwtTokenRequest
 import com.piashcse.model.request.TokenPair
 import com.piashcse.utils.common.AppClock
+import com.piashcse.utils.common.hmacSha256Hex
+import com.piashcse.utils.common.sha256Hex
 import com.piashcse.utils.extension.entityID
 import com.piashcse.utils.extension.query
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
-import java.security.MessageDigest
+import java.time.Instant
 import java.util.UUID
 
 /** Access/refresh token issuance, storage and revocation. */
@@ -40,17 +43,10 @@ class AuthTokenService {
         return TokenPair(accessToken = accessToken, refreshToken = UUID.randomUUID().toString(), expiresIn = 900)
     }
 
-    fun hashRefreshToken(token: String): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        return md.digest(token.toByteArray()).joinToString("") { "%02x".format(it) }
-    }
+    fun hashRefreshToken(token: String): String = sha256Hex(token)
 
     /** OTPs are bearer secrets; only a keyed digest is persisted. */
-    fun hashOtp(otp: String): String =
-        com.piashcse.utils.common.hmacSha256Hex(
-            com.piashcse.config.DotEnvConfig.jwtSecret,
-            "otp:$otp",
-        )
+    fun hashOtp(otp: String): String = hmacSha256Hex(DotEnvConfig.jwtSecret, "otp:$otp")
 
     suspend fun storeRefreshToken(
         userId: String,
@@ -79,19 +75,23 @@ class AuthTokenService {
             RefreshTokenDAO.find { RefreshTokenTable.tokenHash eq tokenHash }.singleOrNull()
         }
 
+    private fun RefreshTokenDAO.revokeIfActive(
+        reason: String,
+        now: Instant? = null,
+    ) {
+        if (revokedAt == null) {
+            revokedAt = now ?: AppClock.now()
+            revokedReason = reason
+        }
+    }
+
     suspend fun revokeRefreshToken(
         tokenHash: String,
         reason: String = RefreshTokenRevokedReason.REVOKED,
     ): Boolean =
         query {
             RefreshTokenDAO.find { RefreshTokenTable.tokenHash eq tokenHash }.singleOrNull()
-                ?.let { token ->
-                    if (token.revokedAt == null) {
-                        token.revokedAt = AppClock.now()
-                        token.revokedReason = reason
-                    }
-                    true
-                } ?: false
+                ?.also { it.revokeIfActive(reason) } != null
         }
 
     /** Revokes a refresh token only when it belongs to [userId] (logout ownership). */
@@ -104,10 +104,7 @@ class AuthTokenService {
             RefreshTokenDAO.find { RefreshTokenTable.tokenHash eq tokenHash }.forUpdate().singleOrNull()
                 ?: return false
         if (token.userId.value != userId) return false
-        if (token.revokedAt == null) {
-            token.revokedAt = AppClock.now()
-            token.revokedReason = reason
-        }
+        token.revokeIfActive(reason)
         return true
     }
 
@@ -118,12 +115,7 @@ class AuthTokenService {
     ) {
         val now = AppClock.now()
         RefreshTokenDAO.find { RefreshTokenTable.familyId eq familyId }
-            .forEach { token ->
-                if (token.revokedAt == null) {
-                    token.revokedAt = now
-                    token.revokedReason = reason
-                }
-            }
+            .forEach { it.revokeIfActive(reason, now) }
     }
 
     suspend fun revokeAllUserTokens(userId: String): Boolean =
@@ -139,12 +131,7 @@ class AuthTokenService {
     ) {
         val now = AppClock.now()
         RefreshTokenDAO.find { RefreshTokenTable.userId eq userId.entityID(UserTable) }
-            .forEach { token ->
-                if (token.revokedAt == null) {
-                    token.revokedAt = now
-                    token.revokedReason = reason
-                }
-            }
+            .forEach { it.revokeIfActive(reason, now) }
     }
 
     fun revokeAllUserTokensTx(userId: String) {

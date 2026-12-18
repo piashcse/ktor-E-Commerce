@@ -77,9 +77,7 @@ class RbacRoleService {
     ): RoleResponse {
         query {
             val role = AuthRoleDAO.findById(roleId) ?: roleId.throwNotFound("Role")
-            if (role.isSystem && !isSuperAdminTx(actorUserId)) {
-                throw ForbiddenException("System roles can only be changed by a super admin")
-            }
+            requireModifiable(role, actorUserId)
             request.name?.trim()?.takeIf { it.isNotBlank() }?.let { role.name = it }
             request.description?.let { role.description = it }
         }
@@ -109,9 +107,7 @@ class RbacRoleService {
         ensureCanGrant(actorUserId, requested)
         query {
             val role = AuthRoleDAO.findById(roleId) ?: roleId.throwNotFound("Role")
-            if (role.isSystem && !isSuperAdminTx(actorUserId)) {
-                throw ForbiddenException("System roles can only be changed by a super admin")
-            }
+            requireModifiable(role, actorUserId)
             replaceRolePermissionsTx(role, requested)
         }
     }
@@ -122,4 +118,13 @@ class RbacRoleService {
             val role = AuthRoleDAO.findById(roleId) ?: roleId.throwNotFound("Role")
             role.toRoleResponse(permissions = rolePermissionCodes(listOf(roleId)).sorted())
         }
+
+    private fun requireModifiable(
+        role: AuthRoleDAO,
+        actorUserId: String,
+    ) {
+        if (role.isSystem && !isSuperAdminTx(actorUserId)) {
+            throw ForbiddenException("System roles can only be changed by a super admin")
+        }
+    }
 }

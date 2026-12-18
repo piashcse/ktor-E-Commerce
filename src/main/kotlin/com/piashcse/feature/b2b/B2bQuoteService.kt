@@ -63,14 +63,15 @@ class B2bQuoteService {
             } else {
                 FxService().rateTo(currency)
             }
+        val requestedProductIds = request.items.map { it.productId }
         val response =
             query {
                 requireApprovedAccount(buyerUserId)
                 val products =
                     ProductDAO.find {
-                        ProductTable.id inList request.items.map { it.productId.entityID(ProductTable) }
+                        ProductTable.id inList requestedProductIds.map { it.entityID(ProductTable) }
                     }.associateBy { it.id.value }
-                if (products.size != request.items.map { it.productId }.distinct().size) {
+                if (products.size != requestedProductIds.distinct().size) {
                     throw ValidationException("One or more products were not found")
                 }
                 if (products.values.any {
@@ -79,13 +80,13 @@ class B2bQuoteService {
                 ) {
                     throw ValidationException("One or more products are not active")
                 }
-                val sellerIds =
-                    products.values.mapNotNull { it.userId.value }.toSet()
+                val sellerIds = products.values.mapNotNull { it.userId.value }.toSet()
                 if (sellerIds.size != 1) throw ValidationException("All quote items must belong to one seller")
+                val firstProduct = products.values.first()
                 val seller =
-                    SellerDAO.find { SellerTable.userId eq products.values.first().userId }.firstOrNull()
+                    SellerDAO.find { SellerTable.userId eq firstProduct.userId }.firstOrNull()
                         ?: throw ValidationException("Seller not found")
-                val shopId = products.values.first().shopId?.value
+                val shopId = firstProduct.shopId?.value
                 if (products.values.any { it.shopId?.value != shopId }) {
                     throw ValidationException("All quote items must belong to one shop")
                 }

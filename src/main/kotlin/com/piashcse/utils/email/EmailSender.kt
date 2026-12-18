@@ -32,6 +32,7 @@ object EmailSender {
     private const val EMAIL_WINDOW_SECONDS = 15 * 60L
     private val smtpBreaker = CircuitBreaker("smtp", failureThreshold = 3, cooldownMs = 60_000)
     private val recipientPattern = Regex("^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+$")
+    private val headerControlChars = Regex("[\\r\\n\\u0000]")
 
     suspend fun send(
         toEmail: String,
@@ -103,7 +104,7 @@ object EmailSender {
             !value.any { it.isWhitespace() || it == ',' || it == ';' || it.code < 0x20 } &&
             recipientPattern.matches(value)
 
-    private fun sanitizeHeader(value: String): String = value.replace(Regex("[\\r\\n\\u0000]"), " ").trim()
+    private fun sanitizeHeader(value: String): String = value.replace(headerControlChars, " ").trim()
 
     private suspend fun cacheInt(key: String): Int = runCatching { CacheService.cache.get<Int>(key) }.getOrNull() ?: 0
 

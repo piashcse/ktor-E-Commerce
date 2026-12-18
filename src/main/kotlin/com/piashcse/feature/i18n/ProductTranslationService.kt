@@ -2,6 +2,7 @@ package com.piashcse.feature.i18n
 
 import com.piashcse.constants.Localization
 import com.piashcse.database.entities.ProductDAO
+import com.piashcse.database.entities.ProductTable
 import com.piashcse.database.entities.ProductTranslationDAO
 import com.piashcse.database.entities.ProductTranslationTable
 import com.piashcse.model.response.ProductResponse
@@ -11,6 +12,7 @@ import com.piashcse.utils.extension.query
 import com.piashcse.utils.extension.throwNotFound
 import com.piashcse.utils.validator.FieldValidationException
 import com.piashcse.utils.validator.FieldViolation
+import com.piashcse.utils.validator.ValidationException
 import kotlinx.serialization.Serializable
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -44,14 +46,14 @@ class ProductTranslationService {
         query {
             ensureProduct(productId)
             ProductTranslationTable.selectAll()
-                .where { ProductTranslationTable.productId eq productId.entityID(com.piashcse.database.entities.ProductTable) }
+                .where { ProductTranslationTable.productId eq productId.entityID(ProductTable) }
                 .map { ProductTranslationDAO.wrapRow(it).toResponse() }
         }
 
     private fun requireLocale(locale: String): String {
         val base = locale.trim().lowercase().substringBefore('-').substringBefore('_')
         if (base !in Localization.CODES) {
-            throw com.piashcse.utils.validator.ValidationException("Unsupported locale: $locale")
+            throw ValidationException("Unsupported locale: $locale")
         }
         return base
     }
@@ -64,9 +66,10 @@ class ProductTranslationService {
         query {
             ensureProduct(productId)
             val normalized = requireLocale(locale)
+            val productEntity = productId.entityID(ProductTable)
             val existing =
                 ProductTranslationDAO.find {
-                    (ProductTranslationTable.productId eq productId.entityID(com.piashcse.database.entities.ProductTable)) and
+                    (ProductTranslationTable.productId eq productEntity) and
                         (ProductTranslationTable.locale eq normalized)
                 }.firstOrNull()
             val dao =
@@ -74,7 +77,7 @@ class ProductTranslationService {
                     name = request.name
                     description = request.description
                 } ?: ProductTranslationDAO.new {
-                    this.productId = productId.entityID(com.piashcse.database.entities.ProductTable)
+                    this.productId = productEntity
                     this.locale = normalized
                     this.name = request.name
                     this.description = request.description
@@ -90,7 +93,7 @@ class ProductTranslationService {
             val normalized = requireLocale(locale)
             val existing =
                 ProductTranslationDAO.find {
-                    (ProductTranslationTable.productId eq productId.entityID(com.piashcse.database.entities.ProductTable)) and
+                    (ProductTranslationTable.productId eq productId.entityID(ProductTable)) and
                         (ProductTranslationTable.locale eq normalized)
                 }.firstOrNull() ?: return@query false
             existing.delete()
@@ -130,7 +133,7 @@ class ProductTranslationService {
     ): ProductTranslationResponse? =
         query {
             ProductTranslationDAO.find {
-                (ProductTranslationTable.productId eq productId.entityID(com.piashcse.database.entities.ProductTable)) and
+                (ProductTranslationTable.productId eq productId.entityID(ProductTable)) and
                     (ProductTranslationTable.locale eq Localization.normalize(locale))
             }.firstOrNull()?.toResponse()
         }
@@ -144,7 +147,7 @@ class ProductTranslationService {
                 .where {
                     (
                         ProductTranslationTable.productId inList
-                            productIds.map { it.entityID(com.piashcse.database.entities.ProductTable) }
+                            productIds.map { it.entityID(ProductTable) }
                     ) and
                         (ProductTranslationTable.locale eq locale)
                 }.associate { row ->

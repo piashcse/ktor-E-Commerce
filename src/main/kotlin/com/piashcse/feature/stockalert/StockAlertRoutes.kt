@@ -11,6 +11,7 @@ import com.piashcse.utils.extension.currentUserId
 import com.piashcse.utils.extension.respondCreated
 import com.piashcse.utils.extension.respondDeleted
 import com.piashcse.utils.extension.respondOk
+import com.piashcse.utils.validator.NotFoundException
 import io.ktor.server.request.receive
 import io.ktor.server.request.requirePathParameter
 import io.ktor.server.routing.*
@@ -37,17 +38,18 @@ fun Route.stockAlertRoutes() {
 
             delete("{productId}") {
                 val variantId = call.request.queryParameters["variantId"]
+                val productId = call.requirePathParameter("productId")
                 val removed =
                     if (variantId != null) {
                         service.unsubscribe(
                             call.currentUserId,
-                            call.requirePathParameter("productId"),
+                            productId,
                             variantId.takeIf { it.isNotBlank() },
                         )
                     } else {
-                        service.unsubscribe(call.currentUserId, call.requirePathParameter("productId"))
+                        service.unsubscribe(call.currentUserId, productId)
                     }
-                if (!removed) throw com.piashcse.utils.validator.NotFoundException("Back-in-stock alert not found")
+                if (!removed) throw NotFoundException("Back-in-stock alert not found")
                 call.respondDeleted("Back-in-stock alert removed")
             }.describe {
                 summary = "Remove a back-in-stock alert"

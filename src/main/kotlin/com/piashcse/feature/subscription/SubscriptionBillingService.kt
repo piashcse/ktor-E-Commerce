@@ -1,6 +1,5 @@
 package com.piashcse.feature.subscription
 
-import com.piashcse.constants.BillingInterval
 import com.piashcse.constants.InvoiceStatus
 import com.piashcse.constants.PaymentProvider
 import com.piashcse.constants.SubscriptionStatus
@@ -179,8 +178,7 @@ class SubscriptionBillingService(
                         .firstOrNull() ?: return@query Loaded.Skipped
                 val plan = SubscriptionPlanDAO.findById(subscription.planId.value) ?: return@query Loaded.Skipped
                 if (subscription.cancelAtPeriodEnd && !subscription.currentPeriodEnd.isAfter(now)) {
-                    subscription.status = SubscriptionStatus.CANCELED
-                    digitalDelivery.revokeSubscriptionTx(subscription.id.value)
+                    revokeSubscriptionTx(subscription, SubscriptionStatus.CANCELED)
                     return@query Loaded.Canceled
                 }
                 // Re-check due-ness under the row lock: another billing run may
@@ -229,15 +227,13 @@ class SubscriptionBillingService(
                     }
                 if (invoice == null || (openInvoice != null && graceExpired)) {
                     if (graceExpired) {
-                        subscription.status = SubscriptionStatus.EXPIRED
-                        digitalDelivery.revokeSubscriptionTx(subscription.id.value)
+                        expireSubscriptionTx(subscription)
                         return@query Loaded.Expired
                     }
                     return@query Loaded.Skipped
                 }
                 if (invoice.status == InvoiceStatus.FAILED && (invoice.attemptCount >= maxAttempts || graceExpired)) {
-                    subscription.status = SubscriptionStatus.EXPIRED
-                    digitalDelivery.revokeSubscriptionTx(subscription.id.value)
+                    expireSubscriptionTx(subscription)
                     return@query Loaded.Expired
                 }
                 val manualRenewal =
@@ -245,8 +241,7 @@ class SubscriptionBillingService(
                         subscription.providerCustomerReference.isNullOrBlank() ||
                         gateway.provider == PaymentProvider.MANUAL
                 if (manualRenewal && graceExpired) {
-                    subscription.status = SubscriptionStatus.EXPIRED
-                    digitalDelivery.revokeSubscriptionTx(subscription.id.value)
+                    expireSubscriptionTx(subscription)
                     return@query Loaded.Expired
                 }
                 if (openInvoice != null && invoice.nextRetryAt?.isAfter(now) == true) {
@@ -340,10 +335,7 @@ class SubscriptionBillingService(
                 if (subscription.graceUntil == null) subscription.graceUntil = now.plusDays(graceDays)
                 subscription.graceUntil?.let { digitalDelivery.extendSubscriptionGraceTx(subscription.id.value, it) }
                 val expireNow = invoice.attemptCount >= maxAttempts
-                if (expireNow) {
-                    subscription.status = SubscriptionStatus.EXPIRED
-                    digitalDelivery.revokeSubscriptionTx(subscription.id.value)
-                }
+                if (expireNow) expireSubscriptionTx(subscription)
                 notifyInvoiceFailureTx(subscription, invoice, reason)
                 expireNow
             }
@@ -416,12 +408,21 @@ class SubscriptionBillingService(
         subscription.status = SubscriptionStatus.PAST_DUE
         if (subscription.graceUntil == null) subscription.graceUntil = currentUtc().plusDays(graceDays)
         subscription.graceUntil?.let { digitalDelivery.extendSubscriptionGraceTx(subscription.id.value, it) }
-        if (invoice.attemptCount >= maxAttempts) {
-            subscription.status = SubscriptionStatus.EXPIRED
-            digitalDelivery.revokeSubscriptionTx(subscription.id.value)
-        }
+        if (invoice.attemptCount >= maxAttempts) expireSubscriptionTx(subscription)
         notifyInvoiceFailureTx(subscription, invoice, reason)
         return true
+    }
+
+    private fun expireSubscriptionTx(subscription: SubscriptionDAO) {
+        revokeSubscriptionTx(subscription, SubscriptionStatus.EXPIRED)
+    }
+
+    private fun revokeSubscriptionTx(
+        subscription: SubscriptionDAO,
+        status: SubscriptionStatus,
+    ) {
+        subscription.status = status
+        digitalDelivery.revokeSubscriptionTx(subscription.id.value)
     }
 
     private fun notifyInvoiceCreatedTx(
@@ -479,7 +480,7 @@ class SubscriptionBillingService(
     private fun periodEnd(
         start: LocalDateTime,
         plan: SubscriptionPlanDAO,
-    ): LocalDateTime = if (plan.interval == BillingInterval.YEAR) start.plusYears(1) else start.plusMonths(1)
+    ): LocalDateTime = subscriptionPeriodEnd(start, plan.interval)
 
     private companion object {
         const val SUBSCRIPTION_AGGREGATE = "SUBSCRIPTION"

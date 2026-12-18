@@ -7,6 +7,8 @@ import com.piashcse.database.entities.GiftCardRedemptionDAO
 import com.piashcse.database.entities.GiftCardRedemptionTable
 import com.piashcse.database.entities.GiftCardTable
 import com.piashcse.database.entities.OrderTable
+import com.piashcse.database.entities.UserTable
+import com.piashcse.event.AdminAudit
 import com.piashcse.utils.common.DateTimes
 import com.piashcse.utils.common.DateTimes.toUtcString
 import com.piashcse.utils.common.Money
@@ -93,7 +95,7 @@ class GiftCardService {
         GiftCardRedemptionDAO.new {
             this.giftCardId = card.id
             this.orderId = orderEntity
-            this.userId = userId.entityID(com.piashcse.database.entities.UserTable)
+            this.userId = userId.entityID(UserTable)
             this.amount = amount
         }
         return amount
@@ -123,7 +125,7 @@ class GiftCardService {
                 throw ValidationException("Only USD gift cards are supported")
             }
             val customCode = request.code?.trim()?.uppercase()?.takeIf { it.isNotBlank() }
-            if (customCode != null && !customCode.matches(Regex("^[A-Z0-9-]{8,32}$"))) {
+            if (customCode != null && !customCodePattern.matches(customCode)) {
                 throw FieldValidationException(
                     listOf(
                         FieldViolation(
@@ -137,16 +139,17 @@ class GiftCardService {
             if (GiftCardDAO.find { GiftCardTable.code eq code }.any()) {
                 throw ValidationException("Gift card code already exists")
             }
+            val scaledAmount = request.amount.setScale(2, RoundingMode.HALF_UP)
             GiftCardDAO.new {
                 this.code = code
-                this.initialBalance = request.amount.setScale(2, RoundingMode.HALF_UP)
-                this.balance = request.amount.setScale(2, RoundingMode.HALF_UP)
+                this.initialBalance = scaledAmount
+                this.balance = scaledAmount
                 this.currency = request.currency.uppercase()
                 this.status = GiftCardStatus.ACTIVE
-                this.issuedBy = issuedBy.entityID(com.piashcse.database.entities.UserTable)
+                this.issuedBy = issuedBy.entityID(UserTable)
                 this.expiresAt = DateTimes.parseFlexibleOrNull(request.expiresAt, "expiresAt")
             }.also {
-                com.piashcse.event.AdminAudit.publish(
+                AdminAudit.publish(
                     issuedBy,
                     "GIFT_CARD_ISSUED",
                     "GIFT_CARD",
@@ -175,7 +178,7 @@ class GiftCardService {
         query {
             val card = GiftCardDAO.findById(id) ?: return@query false
             card.status = GiftCardStatus.VOID
-            com.piashcse.event.AdminAudit.publish(
+            AdminAudit.publish(
                 actorUserId,
                 "GIFT_CARD_VOIDED",
                 "GIFT_CARD",
@@ -212,4 +215,8 @@ class GiftCardService {
             expiresAt = expiresAt?.toUtcString(),
             createdAt = createdAt.toUtcString(),
         )
+
+    private companion object {
+        val customCodePattern = Regex("^[A-Z0-9-]{8,32}$")
+    }
 }

@@ -245,11 +245,13 @@ class PrivacyErasureService {
         if (relative.isBlank() || relative.contains("..") || relative.startsWith("/")) return null
         val root = File(DotEnvConfig.uploadDir).canonicalFile
         val file = File(root, relative).canonicalFile
-        return file.takeIf { isInsideUploadRoot(it) }
+        return file.takeIf { isInsideRoot(it, root) }
     }
 
-    private fun isInsideUploadRoot(file: File): Boolean {
-        val root = File(DotEnvConfig.uploadDir).canonicalFile
-        return file.canonicalPath.startsWith(root.canonicalPath + File.separator)
-    }
+    private fun isInsideUploadRoot(file: File): Boolean = isInsideRoot(file, File(DotEnvConfig.uploadDir).canonicalFile)
+
+    private fun isInsideRoot(
+        file: File,
+        root: File,
+    ): Boolean = file.canonicalPath.startsWith(root.canonicalPath + File.separator)
 }

@@ -50,15 +50,7 @@ object OrderQueries {
     ): PaginatedResponse<OrderResponse> =
         readQuery {
             val orders = OrderTable.selectAll().andWhere { OrderTable.userId eq userId }
-            status?.let { orders.andWhere { OrderTable.status eq parseOrderStatus(it) } }
-            search?.takeIf { it.isNotBlank() }?.let { term ->
-                val pattern = "%${term.trim().lowercase().escapeLike()}%"
-                orders.andWhere {
-                    (OrderTable.orderNumber.lowerCase() like pattern) or
-                        (OrderTable.contactEmail.lowerCase() like pattern)
-                }
-            }
-            orders.applyCreatedRange(OrderTable.createdAt, from, to)
+            orders.applyOrderFilters(status, search, from, to)
             orders
                 .orderBy(OrderTable.createdAt to SortOrder.DESC)
                 .toOrdersPaginated(limit, offset, forCustomer = true)
@@ -136,15 +128,7 @@ object OrderQueries {
             val shopId = seller.shopId ?: throw ValidationException(Message.Orders.NO_SHOP_ASSOCIATED)
 
             val orders = OrderTable.selectAll().andWhere { OrderTable.shopId eq shopId }
-            status?.let { orders.andWhere { OrderTable.status eq parseOrderStatus(it) } }
-            search?.takeIf { it.isNotBlank() }?.let { term ->
-                val pattern = "%${term.trim().lowercase().escapeLike()}%"
-                orders.andWhere {
-                    (OrderTable.orderNumber.lowerCase() like pattern) or
-                        (OrderTable.contactEmail.lowerCase() like pattern)
-                }
-            }
-            orders.applyCreatedRange(OrderTable.createdAt, from, to)
+            orders.applyOrderFilters(status, search, from, to)
             orders
                 .orderBy(OrderTable.createdAt to SortOrder.DESC)
                 .toOrdersPaginated(limit, offset, includeSensitive = false)
@@ -160,19 +144,28 @@ object OrderQueries {
     ): PaginatedResponse<OrderResponse> =
         readQuery {
             val orders = OrderTable.selectAll()
-            status?.let { orders.andWhere { OrderTable.status eq parseOrderStatus(it) } }
-            orders.applyCreatedRange(OrderTable.createdAt, startDate, endDate)
-            search?.takeIf { it.isNotBlank() }?.let { term ->
-                val pattern = "%${term.trim().lowercase().escapeLike()}%"
-                orders.andWhere {
-                    (OrderTable.orderNumber.lowerCase() like pattern) or
-                        (OrderTable.contactEmail.lowerCase() like pattern)
-                }
-            }
+            orders.applyOrderFilters(status, search, startDate, endDate)
             orders
                 .orderBy(OrderTable.createdAt to SortOrder.DESC)
                 .toOrdersPaginated(limit, offset, includeSensitive = false)
         }
+
+    private fun Query.applyOrderFilters(
+        status: String?,
+        search: String?,
+        from: Instant?,
+        to: Instant?,
+    ) {
+        status?.let { andWhere { OrderTable.status eq parseOrderStatus(it) } }
+        search?.takeIf { it.isNotBlank() }?.let { term ->
+            val pattern = "%${term.trim().lowercase().escapeLike()}%"
+            andWhere {
+                (OrderTable.orderNumber.lowerCase() like pattern) or
+                    (OrderTable.contactEmail.lowerCase() like pattern)
+            }
+        }
+        applyCreatedRange(OrderTable.createdAt, from, to)
+    }
 
     private fun Query.toOrdersPaginated(
         limit: Int,

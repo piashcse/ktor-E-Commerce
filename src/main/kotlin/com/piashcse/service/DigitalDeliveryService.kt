@@ -7,7 +7,10 @@ import com.piashcse.database.entities.DigitalEntitlementTable
 import com.piashcse.database.entities.OrderDAO
 import com.piashcse.database.entities.OrderItemDAO
 import com.piashcse.database.entities.ProductDAO
+import com.piashcse.database.entities.ProductTable
 import com.piashcse.database.entities.SubscriptionDAO
+import com.piashcse.database.entities.SubscriptionTable
+import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.base.currentUtc
 import com.piashcse.utils.common.DateTimes.toUtcString
 import com.piashcse.utils.extension.entityID
@@ -100,9 +103,10 @@ class DigitalDeliveryService(
         if (!product.isDigital) return
         val subscription =
             SubscriptionDAO.findById(subscriptionId) ?: return
+        val user = userId.entityID(UserTable)
         val existing =
             DigitalEntitlementDAO.find {
-                (DigitalEntitlementTable.userId eq userId.entityID(com.piashcse.database.entities.UserTable)) and
+                (DigitalEntitlementTable.userId eq user) and
                     (DigitalEntitlementTable.productId eq product.id) and
                     (DigitalEntitlementTable.subscriptionId eq subscription.id)
             }.firstOrNull()
@@ -114,7 +118,7 @@ class DigitalDeliveryService(
             return
         }
         DigitalEntitlementDAO.new {
-            this.userId = userId.entityID(com.piashcse.database.entities.UserTable)
+            this.userId = user
             this.productId = product.id
             this.orderId = null
             this.subscriptionId = subscription.id
@@ -132,7 +136,7 @@ class DigitalDeliveryService(
         until: java.time.LocalDateTime,
     ) {
         DigitalEntitlementDAO.find {
-            DigitalEntitlementTable.subscriptionId eq subscriptionId.entityID(com.piashcse.database.entities.SubscriptionTable)
+            DigitalEntitlementTable.subscriptionId eq subscriptionId.entityID(SubscriptionTable)
         }.forEach { entitlement ->
             if (entitlement.expiresAt?.isBefore(until) ?: true) {
                 entitlement.expiresAt = until
@@ -143,7 +147,7 @@ class DigitalDeliveryService(
     /** Revokes subscription-based digital access after cancellation/expiry/dunning failure. */
     fun revokeSubscriptionTx(subscriptionId: String) {
         DigitalEntitlementDAO.find {
-            DigitalEntitlementTable.subscriptionId eq subscriptionId.entityID(com.piashcse.database.entities.SubscriptionTable)
+            DigitalEntitlementTable.subscriptionId eq subscriptionId.entityID(SubscriptionTable)
         }.forEach { it.delete() }
     }
 
@@ -158,14 +162,14 @@ class DigitalDeliveryService(
         query {
             val entitlements =
                 DigitalEntitlementDAO.find {
-                    DigitalEntitlementTable.userId eq userId.entityID(com.piashcse.database.entities.UserTable)
+                    DigitalEntitlementTable.userId eq userId.entityID(UserTable)
                 }.toList()
             val productIds = entitlements.map { it.productId }.distinct()
             val products =
                 if (productIds.isEmpty()) {
                     emptyMap()
                 } else {
-                    ProductDAO.find { com.piashcse.database.entities.ProductTable.id inList productIds }
+                    ProductDAO.find { ProductTable.id inList productIds }
                         .associateBy { it.id.value }
                 }
             val subscriptionIds = entitlements.mapNotNull { it.subscriptionId }.distinct()
@@ -175,15 +179,15 @@ class DigitalDeliveryService(
                 } else {
                     val now = currentUtc()
                     SubscriptionDAO.find {
-                        (com.piashcse.database.entities.SubscriptionTable.id inList subscriptionIds) and
+                        (SubscriptionTable.id inList subscriptionIds) and
                             (
                                 (
-                                    (com.piashcse.database.entities.SubscriptionTable.status eq SubscriptionStatus.ACTIVE) and
-                                        (com.piashcse.database.entities.SubscriptionTable.currentPeriodEnd greater now)
+                                    (SubscriptionTable.status eq SubscriptionStatus.ACTIVE) and
+                                        (SubscriptionTable.currentPeriodEnd greater now)
                                 ) or
                                     (
-                                        (com.piashcse.database.entities.SubscriptionTable.status eq SubscriptionStatus.PAST_DUE) and
-                                            (com.piashcse.database.entities.SubscriptionTable.graceUntil greater now)
+                                        (SubscriptionTable.status eq SubscriptionStatus.PAST_DUE) and
+                                            (SubscriptionTable.graceUntil greater now)
                                     )
                             )
                     }.map { it.id.value }.toSet()
@@ -201,14 +205,9 @@ class DigitalDeliveryService(
         userId: String,
     ): DigitalDownloadResponse =
         query {
-            val entitlement =
-                DigitalEntitlementDAO.find { DigitalEntitlementTable.downloadToken eq token }
-                    .forUpdate()
-                    .firstOrNull() ?: token.throwNotFound("Download")
+            val entitlement = lockedEntitlement(token)
             if (entitlement.userId.value != userId) throw ForbiddenException("This download belongs to another account")
-            if (!entitlement.isActive() || !subscriptionActive(entitlement.subscriptionId?.value)) {
-                throw ValidationException("Download is expired or has reached its limit")
-            }
+            validateActiveEntitlement(entitlement)
             val expires = currentUtc().plusMinutes(5)
             val expiresEpoch = expires.toEpochSecond(java.time.ZoneOffset.UTC)
             val signature = sign(token, expiresEpoch)
@@ -236,18 +235,24 @@ class DigitalDeliveryService(
             if (!MessageDigest.isEqual(expected.toByteArray(), signature.toByteArray())) {
                 throw ValidationException("Invalid download signature")
             }
-            val entitlement =
-                DigitalEntitlementDAO.find { DigitalEntitlementTable.downloadToken eq token }
-                    .forUpdate()
-                    .firstOrNull() ?: token.throwNotFound("Download")
-            if (!entitlement.isActive() || !subscriptionActive(entitlement.subscriptionId?.value)) {
-                throw ValidationException("Download is expired or has reached its limit")
-            }
+            val entitlement = lockedEntitlement(token)
+            validateActiveEntitlement(entitlement)
             // The actual asset fetch consumes the quota; minting the URL does not.
             entitlement.downloadCount += 1
             AppMetrics.digitalDownloads.increment()
             entitlement.downloadUrl
         }
+
+    private fun lockedEntitlement(token: String): DigitalEntitlementDAO =
+        DigitalEntitlementDAO.find { DigitalEntitlementTable.downloadToken eq token }
+            .forUpdate()
+            .firstOrNull() ?: token.throwNotFound("Download")
+
+    private fun validateActiveEntitlement(entitlement: DigitalEntitlementDAO) {
+        if (!entitlement.isActive() || !subscriptionActive(entitlement.subscriptionId?.value)) {
+            throw ValidationException("Download is expired or has reached its limit")
+        }
+    }
 
     private fun sign(
         token: String,

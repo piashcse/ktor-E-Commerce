@@ -80,7 +80,7 @@ class RedisRateLimiter(
     }
 
     private fun fallbackLimiter(): RateLimiter =
-        fallback.getOrPut(key) {
+        fallback.computeIfAbsent(key) {
             RateLimiter.default(
                 limit = limit,
                 refillPeriod = refillMillis.milliseconds,

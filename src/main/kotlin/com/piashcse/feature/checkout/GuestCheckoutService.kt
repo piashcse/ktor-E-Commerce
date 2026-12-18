@@ -8,10 +8,6 @@ import com.piashcse.constants.ShopStatus
 import com.piashcse.constants.UserType
 import com.piashcse.database.entities.CartItemDAO
 import com.piashcse.database.entities.CartItemTable
-import com.piashcse.database.entities.CouponDAO
-import com.piashcse.database.entities.CouponTable
-import com.piashcse.database.entities.CouponUsageDAO
-import com.piashcse.database.entities.CouponUsageTable
 import com.piashcse.database.entities.GiftCardDAO
 import com.piashcse.database.entities.GiftCardTable
 import com.piashcse.database.entities.OrderDAO
@@ -28,15 +24,14 @@ import com.piashcse.database.entities.UserDAO
 import com.piashcse.database.entities.UserProfileDAO
 import com.piashcse.database.entities.UserProfileTable
 import com.piashcse.database.entities.UserTable
-import com.piashcse.database.entities.base.currentUtc
 import com.piashcse.database.entities.effectiveStock
 import com.piashcse.database.entities.effectiveStockFor
 import com.piashcse.feature.config.StorefrontSettings
-import com.piashcse.feature.coupon.CouponLine
 import com.piashcse.feature.coupon.CouponRules
 import com.piashcse.feature.coupon.CouponSnapshot
 import com.piashcse.feature.coupon.toSnapshot
 import com.piashcse.feature.order.CheckoutPricing
+import com.piashcse.feature.order.CouponCheckoutSupport
 import com.piashcse.feature.order.OrderRepository
 import com.piashcse.feature.order.PricingLineInput
 import com.piashcse.feature.promotion.PromotionMatch
@@ -46,7 +41,6 @@ import com.piashcse.model.request.CheckoutRequest
 import com.piashcse.model.request.GuestCheckoutRequest
 import com.piashcse.model.response.CheckoutSummaryResponse
 import com.piashcse.model.response.OrderResponse
-import com.piashcse.model.response.TaxLineResponse
 import com.piashcse.service.FxService
 import com.piashcse.service.PricingService
 import com.piashcse.utils.common.Money
@@ -57,7 +51,6 @@ import com.piashcse.utils.extension.throwNotFound
 import com.piashcse.utils.validator.ValidationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import java.math.BigDecimal
@@ -195,6 +188,28 @@ class GuestCheckoutService(
         }
     }
 
+    private data class GuestCart(
+        val lines: List<GuestLine>,
+        val shippingMethod: ShippingMethodDAO,
+    )
+
+    private fun resolveGuestCart(request: GuestCheckoutRequest): GuestCart {
+        val lines = loadGuestLines(request)
+        val shippingMethod = requireGuestShippingMethod(request.shippingMethodId)
+        val shopIds =
+            lines.map { line ->
+                line.product.shopId?.value
+                    ?: throw ValidationException(Message.Orders.productDoesNotBelongToShop(line.product.id.value))
+            }.toSet()
+        validateGuestShopsApproved(shopIds)
+        validateGuestShippingScope(shippingMethod, shopIds)
+        return GuestCart(lines, shippingMethod)
+    }
+
+    private fun clearGuestCart(userId: String) {
+        CartItemDAO.find { CartItemTable.userId eq userId }.forEach { it.delete() }
+    }
+
     /**
      * Server-side quote for the guest checkout page so the total shown before
      * submitting matches the order that will be placed (tax + shipping + promo).
@@ -208,15 +223,9 @@ class GuestCheckoutService(
         val normalizedEmail = request.email.trim().lowercase()
 
         return query {
-            val lines = loadGuestLines(request)
-            val shippingMethod = requireGuestShippingMethod(request.shippingMethodId)
-            val shopIds =
-                lines.map { line ->
-                    line.product.shopId?.value
-                        ?: throw ValidationException(Message.Orders.productDoesNotBelongToShop(line.product.id.value))
-                }.toSet()
-            validateGuestShopsApproved(shopIds)
-            validateGuestShippingScope(shippingMethod, shopIds)
+            val guestCart = resolveGuestCart(request)
+            val lines = guestCart.lines
+            val shippingMethod = guestCart.shippingMethod
 
             val existingGuestUser =
                 UserDAO.find { UserTable.email eq normalizedEmail }.firstOrNull()
@@ -265,63 +274,17 @@ class GuestCheckoutService(
             if (normalizedCoupon != null) {
                 try {
                     val coupon =
-                        CouponDAO.find {
-                            (CouponTable.code eq normalizedCoupon) and (CouponTable.isActive eq true)
-                        }.firstOrNull() ?: throw ValidationException(Message.Orders.INVALID_COUPON)
+                        CouponCheckoutSupport.load(normalizedCoupon, userId = existingGuestUser?.id?.value)
                     val snapshot = coupon.toSnapshot()
-                    val usedByUser =
-                        existingGuestUser?.let { user ->
-                            CouponUsageDAO.find {
-                                (CouponUsageTable.couponId eq coupon.id) and
-                                    (CouponUsageTable.userId eq user.id)
-                            }.map { it.checkoutReference ?: it.id.value }.distinct().size
-                        } ?: 0
-                    CouponRules.rejection(snapshot, currentUtc(), usedByUser)?.let {
-                        throw ValidationException(it)
-                    }
-                    val couponLines =
-                        pricingLines.map {
-                            CouponLine(
-                                productShopId = it.shopId,
-                                productCategoryId = it.categoryId,
-                                unitPriceUsd = it.unitPriceUsd,
-                                quantity = it.quantity,
-                            )
-                        }
-                    val eligibleUsd = CouponRules.eligibleSubtotalUsd(snapshot, couponLines)
-                    CouponRules.eligibilityError(snapshot, eligibleUsd)?.let {
-                        throw ValidationException(it)
-                    }
-                    val eligibleShopCount =
-                        pricingLines.filter { CouponRules.matches(snapshot, it.shopId, it.categoryId) }
-                            .map { it.shopId }
-                            .distinct()
-                            .size
-                    if (snapshot.usageLimit != null &&
-                        snapshot.usageCount + eligibleShopCount > snapshot.usageLimit
-                    ) {
-                        throw ValidationException(Message.Orders.COUPON_LIMIT_REACHED)
-                    }
+                    val discountUsd = CouponCheckoutSupport.quoteDiscount(snapshot, pricingLines)
                     couponSnapshot = snapshot
-                    couponDiscountUsd = CouponRules.discountUsd(snapshot, eligibleUsd)
+                    couponDiscountUsd = discountUsd
                 } catch (error: ValidationException) {
                     couponError = error.message ?: Message.Orders.INVALID_COUPON
                 }
             } else {
-                val shopSubtotalsUsd =
-                    pricingLines.groupBy { it.shopId }
-                        .mapValues { (_, shopLines) ->
-                            PricingService.subtotal(shopLines.map { it.unitPriceUsd to it.quantity })
-                        }
-                val rawMatches = promotionService.evaluateForShopsTx(shopSubtotalsUsd)
                 promotionByShop =
-                    rawMatches.entries
-                        .groupBy { it.value.id }
-                        .flatMap { (_, entries) ->
-                            val limit = entries.first().value.usageLimit
-                            val used = entries.first().value.usageCount
-                            if (limit == null || used + entries.size <= limit) entries else emptyList()
-                        }.associate { it.key to it.value }
+                    promotionService.evaluatePreviewForShopsTx(CheckoutPricing.shopSubtotalsUsd(pricingLines))
             }
 
             val pricing =
@@ -338,26 +301,9 @@ class GuestCheckoutService(
                     couponCode = normalizedCoupon,
                     promotionByShop = promotionByShop,
                 )
-            val lineOrder = pricingLines.mapIndexed { index, line -> line.key to index }.toMap()
-            val taxLines =
-                pricing.orders.flatMap { it.lines }
-                    .sortedBy { lineOrder[it.key] ?: Int.MAX_VALUE }
-                    .map { line ->
-                        TaxLineResponse(
-                            productId = line.productId,
-                            taxClassId = line.taxClassId,
-                            rate = line.taxRate.toPlainString(),
-                            inclusive = line.taxInclusive,
-                            netAmount = line.netAmount.toPlainString(),
-                            taxAmount = line.taxAmount.toPlainString(),
-                            grossAmount = line.taxGrossAmount.toPlainString(),
-                        )
-                    }
-            val subTotal = pricing.orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(order.subTotal) }
-            val shippingCost = pricing.orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(order.shippingCost) }
-            val taxAmount = pricing.orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(order.taxAmount) }
-            val discountAmount = pricing.orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(order.discountAmount) }
-            var total = pricing.orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(order.total) }
+            val taxLines = CheckoutPricing.taxLines(pricingLines, pricing.orders)
+            val totals = CheckoutPricing.totals(pricing.orders)
+            var total = totals.total
 
             var giftCardDiscount = BigDecimal.ZERO.setScale(2)
             val rawGiftCode = request.giftCardCode?.trim()?.takeIf { it.isNotEmpty() }
@@ -375,10 +321,10 @@ class GuestCheckoutService(
                 }
             }
             CheckoutSummaryResponse(
-                subTotal = subTotal.toPlainString(),
-                shippingCost = shippingCost.toPlainString(),
-                taxAmount = taxAmount.toPlainString(),
-                discountAmount = discountAmount.toPlainString(),
+                subTotal = totals.subTotal.toPlainString(),
+                shippingCost = totals.shippingCost.toPlainString(),
+                taxAmount = totals.taxAmount.toPlainString(),
+                discountAmount = totals.discountAmount.toPlainString(),
                 total = total.toPlainString(),
                 itemCount = lines.sumOf { it.quantity },
                 currency = currency,
@@ -393,7 +339,9 @@ class GuestCheckoutService(
                 freeShippingRemaining =
                     PricingService.toCurrency(StorefrontSettings.freeShippingRemaining(subtotalUsd), fxRate).toPlainString(),
                 locale = request.locale,
-                taxInclusive = taxLines.any { it.inclusive } || (shippingCost > BigDecimal.ZERO && shippingTaxQuote.inclusive),
+                taxInclusive =
+                    taxLines.any { it.inclusive } ||
+                        (totals.shippingCost > BigDecimal.ZERO && shippingTaxQuote.inclusive),
             )
         }
     }
@@ -453,19 +401,8 @@ class GuestCheckoutService(
             try {
                 val addressId =
                     query {
-                        val lines = loadGuestLines(normalizedRequest)
-                        val shippingMethod = requireGuestShippingMethod(normalizedRequest.shippingMethodId)
-                        val shopIds =
-                            lines.map { line ->
-                                line.product.shopId?.value
-                                    ?: throw ValidationException(
-                                        Message.Orders.productDoesNotBelongToShop(line.product.id.value),
-                                    )
-                            }.toSet()
-                        validateGuestShopsApproved(shopIds)
-                        validateGuestShippingScope(shippingMethod, shopIds)
-
-                        CartItemDAO.find { CartItemTable.userId eq guestUserId }.forEach { it.delete() }
+                        val lines = resolveGuestCart(normalizedRequest).lines
+                        clearGuestCart(guestUserId)
                         lines.forEach { line ->
                             CartItemDAO.new {
                                 userId = guestUserId.entityID(UserTable)
@@ -530,7 +467,7 @@ class GuestCheckoutService(
                 // this failed attempt; existing guest accounts are preserved.
                 runCatching {
                     query {
-                        CartItemDAO.find { CartItemTable.userId eq guestUserId }.forEach { it.delete() }
+                        clearGuestCart(guestUserId)
                         createdAddressId?.let { address ->
                             ShippingAddressDAO.findById(address)?.delete()
                         }
@@ -546,7 +483,7 @@ class GuestCheckoutService(
                 // Clear on success, replay and failure so no half-built guest cart remains.
                 runCatching {
                     query {
-                        CartItemDAO.find { CartItemTable.userId eq guestUserId }.forEach { it.delete() }
+                        clearGuestCart(guestUserId)
                     }
                 }
             }

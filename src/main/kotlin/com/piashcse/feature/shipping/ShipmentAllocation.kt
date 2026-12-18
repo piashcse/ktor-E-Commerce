@@ -27,6 +27,13 @@ internal data class Allocation(
     val quantity: Int,
 )
 
+internal fun UserDAO.canManageShippingLabels(): Boolean =
+    userType == UserType.SELLER || userType == UserType.ADMIN || userType == UserType.SUPER_ADMIN
+
+internal fun OrderDAO.isOfflineShipmentEligible(): Boolean =
+    status == OrderStatus.CONFIRMED &&
+        (paymentMethod == PaymentMethod.COD || paymentMethod == PaymentMethod.BANK_TRANSFER)
+
 /** Existing-shipment validation and stock allocation planning. */
 internal object ShipmentAllocation {
     fun planTx(
@@ -43,14 +50,11 @@ internal object ShipmentAllocation {
                 .firstOrNull()
                 ?: orderId.throwNotFound("Order")
         val user = UserDAO.findById(userId) ?: userId.throwNotFound("User")
-        if (user.userType !in listOf(UserType.SELLER, UserType.ADMIN, UserType.SUPER_ADMIN)) {
+        if (!user.canManageShippingLabels()) {
             throw ForbiddenException("Only sellers and admins can purchase shipping labels")
         }
         requireOrderAccess(order.userId.value, order.shopId?.value, userId, user.userType)
-        val offlineShipment =
-            allowOfflineShipment &&
-                order.status == OrderStatus.CONFIRMED &&
-                order.paymentMethod in listOf(PaymentMethod.COD, PaymentMethod.BANK_TRANSFER)
+        val offlineShipment = allowOfflineShipment && order.isOfflineShipmentEligible()
         if (order.status !in listOf(OrderStatus.PAID, OrderStatus.SHIPPED) && !offlineShipment) {
             throw ValidationException("Order must be paid before shipping labels can be purchased")
         }

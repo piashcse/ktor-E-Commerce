@@ -117,4 +117,4 @@ class PaymentConfirmationService(
         }
 }
 
-internal fun PaymentDAO.isPayable(): Boolean = status in listOf(PaymentStatus.PENDING, PaymentStatus.FAILED)
+internal fun PaymentDAO.isPayable(): Boolean = status == PaymentStatus.PENDING || status == PaymentStatus.FAILED

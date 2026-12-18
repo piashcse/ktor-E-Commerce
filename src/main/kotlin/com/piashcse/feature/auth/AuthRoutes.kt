@@ -164,6 +164,15 @@ fun Route.authRoutes() {
     }
 }
 
+private suspend fun AuthRepository.requireValidPassword(
+    userId: String,
+    password: String,
+) {
+    if (!verifyUserPassword(userId, password)) {
+        throw ValidationException("Invalid password")
+    }
+}
+
 /**
  * TOTP multi-factor authentication routes for the authenticated user.
  */
@@ -178,9 +187,7 @@ private fun Route.mfaRoutes() {
         post("mfa/setup") {
             call.requireJwtSession()
             val body = call.receive<MfaSetupRequest>()
-            if (!authRepo.verifyUserPassword(call.currentUserId, body.password)) {
-                throw ValidationException("Invalid password")
-            }
+            authRepo.requireValidPassword(call.currentUserId, body.password)
             call.respondOk(mfaService.setup(call.currentUserId))
         }.describe {
             summary = "Start MFA setup"
@@ -197,9 +204,7 @@ private fun Route.mfaRoutes() {
             call.requireJwtSession()
             val body = call.receive<MfaCodeRequest>()
             val password = body.password?.takeIf { it.isNotBlank() } ?: throw ValidationException("Password is required")
-            if (!authRepo.verifyUserPassword(call.currentUserId, password)) {
-                throw ValidationException("Invalid password")
-            }
+            authRepo.requireValidPassword(call.currentUserId, password)
             mfaService.enable(call.currentUserId, body.code)
             val recoveryCodes = mfaService.issueRecoveryCodes(call.currentUserId)
             call.respondOk(MfaEnableResponse(recoveryCodes = recoveryCodes))
@@ -222,9 +227,7 @@ private fun Route.mfaRoutes() {
             val password =
                 body.password?.takeIf { it.isNotBlank() }
                     ?: throw ValidationException("Password is required")
-            if (!authRepo.verifyUserPassword(call.currentUserId, password)) {
-                throw ValidationException("Invalid password")
-            }
+            authRepo.requireValidPassword(call.currentUserId, password)
             mfaService.disable(call.currentUserId, body.code)
             call.respondMessage("MFA disabled")
         }.describe {
@@ -242,9 +245,7 @@ private fun Route.mfaRoutes() {
         post("mfa/recovery-codes") {
             call.requireJwtSession()
             val body = call.receive<MfaSetupRequest>()
-            if (!authRepo.verifyUserPassword(call.currentUserId, body.password)) {
-                throw ValidationException("Invalid password")
-            }
+            authRepo.requireValidPassword(call.currentUserId, body.password)
             val recoveryCodes = mfaService.issueRecoveryCodes(call.currentUserId)
             call.respondOk(MfaRecoveryCodesResponse(recoveryCodes))
         }.describe {

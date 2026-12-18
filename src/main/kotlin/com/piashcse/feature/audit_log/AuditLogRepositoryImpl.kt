@@ -54,23 +54,17 @@ class AuditLogRepositoryImpl : AuditLogRepository {
         val truncatedResourceId = resourceId?.take(100)
         val truncatedEmail = actorEmail.take(255)
         val truncatedRole = actorRole.take(50)
-        val truncatedDetails = details
-        if (executedAt != null) {
-            val duplicate =
-                AuditLogTable.selectAll().where {
-                    (AuditLogTable.actorId eq actorId.entityID(UserTable)) and
-                        (AuditLogTable.action eq truncatedAction) and
-                        (AuditLogTable.resourceType eq truncatedResourceType) and
-                        (AuditLogTable.outcome eq normalizedOutcome) and
-                        (AuditLogTable.executedAt eq timestamp)
-                }.andWhere {
-                    if (truncatedResourceId == null) {
-                        AuditLogTable.resourceId.isNull()
-                    } else {
-                        AuditLogTable.resourceId eq truncatedResourceId
-                    }
-                }.count()
-            if (duplicate > 0L) return@query
+        if (executedAt != null &&
+            duplicateCountTx(
+                actorId,
+                truncatedAction,
+                truncatedResourceType,
+                truncatedResourceId,
+                normalizedOutcome,
+                timestamp,
+            ) > 0L
+        ) {
+            return@query
         }
         val log =
             AuditLogDAO.new {
@@ -80,7 +74,7 @@ class AuditLogRepositoryImpl : AuditLogRepository {
                 this.action = truncatedAction
                 this.resourceType = truncatedResourceType
                 this.resourceId = truncatedResourceId
-                this.details = truncatedDetails
+                this.details = details
                 this.ipAddress = ipAddress?.trim()?.take(45)?.takeIf { it.isNotBlank() }
                 this.userAgent = userAgent?.trim()?.takeIf { it.isNotBlank() }?.take(512)
                 this.outcome = normalizedOutcome
@@ -99,7 +93,7 @@ class AuditLogRepositoryImpl : AuditLogRepository {
                 truncatedResourceId.orEmpty(),
                 normalizedOutcome,
                 timestamp.toString(),
-                truncatedDetails.orEmpty(),
+                details.orEmpty(),
             ).joinToString("|")
         val entryHash = sha256Hex(canonical)
         val integrity =
@@ -130,22 +124,37 @@ class AuditLogRepositoryImpl : AuditLogRepository {
         executedAt: LocalDateTime,
     ): Boolean =
         readQuery {
-            val query =
-                AuditLogTable.selectAll().where {
-                    (AuditLogTable.actorId eq actorId.entityID(UserTable)) and
-                        (AuditLogTable.action eq action.take(100)) and
-                        (AuditLogTable.resourceType eq resourceType.take(100)) and
-                        (AuditLogTable.outcome eq outcome.take(20).uppercase()) and
-                        (AuditLogTable.executedAt eq executedAt)
-                }.andWhere {
-                    if (resourceId == null) {
-                        AuditLogTable.resourceId.isNull()
-                    } else {
-                        AuditLogTable.resourceId eq resourceId.take(100)
-                    }
-                }
-            query.count() > 0L
+            duplicateCountTx(
+                actorId = actorId,
+                action = action.take(100),
+                resourceType = resourceType.take(100),
+                resourceId = resourceId?.take(100),
+                outcome = outcome.take(20).uppercase(),
+                executedAt = executedAt,
+            ) > 0L
         }
+
+    private fun duplicateCountTx(
+        actorId: String,
+        action: String,
+        resourceType: String,
+        resourceId: String?,
+        outcome: String,
+        executedAt: LocalDateTime,
+    ): Long =
+        AuditLogTable.selectAll().where {
+            (AuditLogTable.actorId eq actorId.entityID(UserTable)) and
+                (AuditLogTable.action eq action) and
+                (AuditLogTable.resourceType eq resourceType) and
+                (AuditLogTable.outcome eq outcome) and
+                (AuditLogTable.executedAt eq executedAt)
+        }.andWhere {
+            if (resourceId == null) {
+                AuditLogTable.resourceId.isNull()
+            } else {
+                AuditLogTable.resourceId eq resourceId
+            }
+        }.count()
 
     override suspend fun getAuditLogs(
         limit: Int,

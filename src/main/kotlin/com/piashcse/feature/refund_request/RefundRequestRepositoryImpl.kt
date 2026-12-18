@@ -31,7 +31,7 @@ class RefundRequestRepositoryImpl(
 ) : RefundRequestRepository {
     private val provider = RefundProviderService(gateway)
 
-    private fun liveStatuses() = listOf(RefundStatus.PENDING, RefundStatus.APPROVED, RefundStatus.SHIPPED)
+    private val liveStatuses = listOf(RefundStatus.PENDING, RefundStatus.APPROVED, RefundStatus.SHIPPED)
 
     override suspend fun createRefundRequest(
         userId: String,
@@ -67,7 +67,7 @@ class RefundRequestRepositoryImpl(
             val existingRefund =
                 RefundRequestDAO.find {
                     (RefundRequestTable.orderItemId eq orderItem.id) and
-                        (RefundRequestTable.status inList liveStatuses())
+                        (RefundRequestTable.status inList liveStatuses)
                 }.firstOrNull()
             if (existingRefund != null) {
                 throw ValidationException(Message.Refunds.ALREADY_EXISTS)
@@ -121,7 +121,7 @@ class RefundRequestRepositoryImpl(
         query {
             val refund = RefundRequestDAO.findById(refundId) ?: throw ValidationException(Message.Refunds.NOT_FOUND)
             if (refund.userId.value != userId) throw ForbiddenException(Message.Errors.FORBIDDEN)
-            if (refund.status !in listOf(RefundStatus.PENDING, RefundStatus.APPROVED)) {
+            if (refund.status != RefundStatus.PENDING && refund.status != RefundStatus.APPROVED) {
                 throw ValidationException("Evidence can only be added before the refund is resolved")
             }
             val existing = refund.images?.takeIf { it.isNotBlank() }?.split(",")?.toMutableList() ?: mutableListOf()
@@ -180,7 +180,7 @@ class RefundRequestRepositoryImpl(
                 val fromStatus = refundReq.status
                 refundReq.status = request.status
                 request.decisionReason?.takeIf { it.isNotBlank() }?.let { refundReq.decisionReason = it }
-                if (request.status in listOf(RefundStatus.REFUNDED, RefundStatus.REJECTED)) {
+                if (request.status == RefundStatus.REFUNDED || request.status == RefundStatus.REJECTED) {
                     refundReq.resolvedAt = currentUtc()
                 }
                 request.refundAmount?.let { refundReq.refundAmount = it }

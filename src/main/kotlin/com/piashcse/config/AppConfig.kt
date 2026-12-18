@@ -15,6 +15,7 @@ object AppConfig {
     private val paymentProviders = setOf("manual", "stripe")
     private val shippingProviders = setOf("manual", "shippo")
     private val redisSchemes = setOf("redis", "rediss")
+    private val httpSchemes = setOf("http", "https")
 
     private val rateLimitDefaults =
         listOf(
@@ -158,7 +159,7 @@ object AppConfig {
             runCatching { URI(value) }.getOrElse {
                 throw IllegalArgumentException("$name must be a valid absolute http(s) URL (was '$value').", it)
             }
-        require(uri.isAbsolute && uri.scheme?.lowercase() in setOf("http", "https") && !uri.host.isNullOrBlank()) {
+        require(uri.isAbsolute && uri.scheme?.lowercase() in httpSchemes && !uri.host.isNullOrBlank()) {
             "$name must be a valid absolute http(s) URL (was '$value')."
         }
     }

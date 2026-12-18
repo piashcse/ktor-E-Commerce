@@ -22,14 +22,15 @@ object Localization {
 
     val CODES: Set<String> = LOCALES.map { it.code }.toSet()
 
+    private fun baseCode(value: String): String = value.trim().lowercase().substringBefore('-').substringBefore('_')
+
     fun normalize(value: String?): String {
         if (value.isNullOrBlank()) return DEFAULT_LOCALE
-        val base = value.trim().lowercase().substringBefore('-').substringBefore('_')
-        return base.takeIf { it in CODES } ?: DEFAULT_LOCALE
+        return baseCode(value).takeIf { it in CODES } ?: DEFAULT_LOCALE
     }
 
     fun requireValid(value: String): String {
-        val base = value.trim().lowercase().substringBefore('-').substringBefore('_')
+        val base = baseCode(value)
         require(base in CODES) { "Unsupported locale: $value" }
         return base
     }

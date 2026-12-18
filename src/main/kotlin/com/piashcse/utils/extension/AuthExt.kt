@@ -52,8 +52,10 @@ fun ApplicationCall.getCurrentUserType(): UserType? = currentUserOrNull()?.getUs
  * Returns (userId, email, userType-string) for audit/status calls.
  * Same exceptions as manual currentUserId/currentUserOrNull extraction.
  */
-fun ApplicationCall.actor(): Triple<String, String?, String?> =
-    Triple(currentUserId, currentUserOrNull()?.email, currentUserOrNull()?.userType)
+fun ApplicationCall.actor(): Triple<String, String?, String?> {
+    val user = currentUserOrNull()
+    return Triple(currentUserId, user?.email, user?.userType)
+}
 
 /**
  * Returns the caller's UserType or throws 401 — replaces the

@@ -28,8 +28,18 @@ import io.ktor.server.routing.*
 import io.ktor.server.routing.openapi.describe
 import org.koin.ktor.ext.inject
 
+private val orderCsvHeaders =
+    listOf("order_number", "status", "payment_status", "currency", "total", "contact_email", "created_at")
+
 private fun ApplicationCall.guestOrderCredentials(): Pair<String, String> =
     requireQueryParameter("orderNumber") to requireQueryParameter("email")
+
+private suspend fun OrderRepository.requireGuestOrder(credentials: Pair<String, String>): OrderResponse =
+    getOrderForGuest(credentials.first, credentials.second)
+        ?: throw NotFoundException(Message.Orders.NOT_FOUND)
+
+private fun OrderResponse.toOrderCsvRow(): List<Any?> =
+    listOf(orderNumber, status, paymentStatus, currency, total, contactEmail.orEmpty(), createdAt)
 
 private fun OrderResponse.toTimeline(): OrderTimelineResponse =
     OrderTimelineResponse(
@@ -178,10 +188,7 @@ private fun Route.guestOrderTrackingRoutes() {
     val invoiceService: InvoiceService by inject()
     generalRateLimit {
         get("track") {
-            val (orderNumber, email) = call.guestOrderCredentials()
-            val order =
-                orderRepo.getOrderForGuest(orderNumber, email)
-                    ?: throw NotFoundException(Message.Orders.NOT_FOUND)
+            val order = orderRepo.requireGuestOrder(call.guestOrderCredentials())
             call.respondOk(order.toPublicTrackingResponse())
         }.describe {
             summary = "Guest order tracking"
@@ -197,10 +204,7 @@ private fun Route.guestOrderTrackingRoutes() {
         }
 
         get("track/timeline") {
-            val (orderNumber, email) = call.guestOrderCredentials()
-            val order =
-                orderRepo.getOrderForGuest(orderNumber, email)
-                    ?: throw NotFoundException(Message.Orders.NOT_FOUND)
+            val order = orderRepo.requireGuestOrder(call.guestOrderCredentials())
             call.respondOk(order.toTimeline())
         }.describe {
             summary = "Guest order timeline"
@@ -257,7 +261,7 @@ fun Route.orderSellerRoutes() {
         get("export") {
             call.respondCsv(
                 "orders.csv",
-                listOf("order_number", "status", "payment_status", "currency", "total", "contact_email", "created_at"),
+                orderCsvHeaders,
                 fetch = { limit, offset ->
                     orderRepo.getSellerOrders(
                         call.currentUserId,
@@ -269,17 +273,7 @@ fun Route.orderSellerRoutes() {
                         call.queryInstant("to"),
                     ).data
                 },
-                row = {
-                    listOf(
-                        it.orderNumber,
-                        it.status,
-                        it.paymentStatus,
-                        it.currency,
-                        it.total,
-                        it.contactEmail.orEmpty(),
-                        it.createdAt,
-                    )
-                },
+                row = { it.toOrderCsvRow() },
             )
         }.describe { summary = "Seller: export orders CSV" }
 
@@ -385,7 +379,7 @@ fun Route.orderAdminRoutes() {
         get("export") {
             call.respondCsv(
                 "orders.csv",
-                listOf("order_number", "status", "payment_status", "currency", "total", "contact_email", "created_at"),
+                orderCsvHeaders,
                 fetch = { limit, offset ->
                     orderRepo.getAdminOrders(
                         limit,
@@ -396,17 +390,7 @@ fun Route.orderAdminRoutes() {
                         call.request.queryParameters["q"],
                     ).data
                 },
-                row = {
-                    listOf(
-                        it.orderNumber,
-                        it.status,
-                        it.paymentStatus,
-                        it.currency,
-                        it.total,
-                        it.contactEmail.orEmpty(),
-                        it.createdAt,
-                    )
-                },
+                row = { it.toOrderCsvRow() },
             )
         }.describe { summary = "Admin: export orders CSV" }
 

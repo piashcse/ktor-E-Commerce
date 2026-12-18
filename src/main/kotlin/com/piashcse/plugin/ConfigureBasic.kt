@@ -91,6 +91,17 @@ object LocalDateSerializer : KSerializer<kotlinx.datetime.LocalDate> {
     override fun deserialize(decoder: Decoder): kotlinx.datetime.LocalDate = kotlinx.datetime.LocalDate.parse(decoder.decodeString())
 }
 
+internal val appSerializersModule =
+    SerializersModule {
+        contextual(LocalDateTimeSerializer)
+        contextual(BigDecimalSerializer)
+        contextual(LocalDateSerializer)
+    }
+
+private val LOG_CONTROL_CHARS_REGEX = Regex("[\\r\\n\\t]")
+private val DOWNLOAD_PATH_REGEX = Regex("^(/api/v1/.+)/(download)/[^/]+$")
+private val BODY_LIMIT_EXEMPT_METHODS = setOf(HttpMethod.Get, HttpMethod.Head, HttpMethod.Options)
+
 fun Application.configureBasic() {
     install(
         createApplicationPlugin(name = "SecurityHeaders") {
@@ -103,10 +114,10 @@ fun Application.configureBasic() {
                 if (DotEnvConfig.forceHttps) {
                     call.response.headers.append("Strict-Transport-Security", "max-age=31536000; includeSubDomains", safeOnly = false)
                 }
+                val path = call.request.path()
                 // Swagger UI ships an inline initializer script and inline styles.
-                val isSwagger = call.request.path().startsWith("/swagger")
                 val csp =
-                    if (isSwagger) {
+                    if (path.startsWith("/swagger")) {
                         "default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; " +
                             "style-src 'self' 'unsafe-inline' https://unpkg.com; " +
                             "img-src 'self' data: https://unpkg.com; frame-ancestors 'none'"
@@ -117,7 +128,7 @@ fun Application.configureBasic() {
                 // Public uploads are intentionally consumable by a separate
                 // storefront origin; API/JSON responses stay same-origin.
                 val crossOriginResource =
-                    if (call.request.path().startsWith("/uploads/")) "cross-origin" else "same-origin"
+                    if (path.startsWith("/uploads/")) "cross-origin" else "same-origin"
                 call.response.headers.append("Cross-Origin-Resource-Policy", crossOriginResource, safeOnly = false)
                 call.response.headers.append("Cross-Origin-Opener-Policy", "same-origin", safeOnly = false)
             }
@@ -143,7 +154,7 @@ private fun Application.configureBodyLimits() {
             onCall { call ->
                 call.formFieldLimit = DotEnvConfig.maxFormFieldBytes
                 val request = call.request
-                if (request.httpMethod in listOf(HttpMethod.Get, HttpMethod.Head, HttpMethod.Options)) {
+                if (request.httpMethod in BODY_LIMIT_EXEMPT_METHODS) {
                     return@onCall
                 }
                 val contentLength =
@@ -197,8 +208,9 @@ private fun Application.configureBodyLimits() {
 private fun Application.configureCORS() {
     install(CORS) {
         val allowedOrigins = DotEnvConfig.allowedOrigins.split(",")
+        val allowAllOrigins = allowedOrigins.any { it.trim() == "*" }
 
-        if (allowedOrigins.any { it.trim() == "*" }) {
+        if (allowAllOrigins) {
             anyHost()
         } else {
             allowedOrigins.forEach { origin ->
@@ -212,7 +224,7 @@ private fun Application.configureCORS() {
         }
 
         // Browsers reject credentialed wildcard CORS: only send credentials for explicit origins.
-        allowCredentials = !allowedOrigins.any { it.trim() == "*" }
+        allowCredentials = !allowAllOrigins
         allowNonSimpleContentTypes = true
         listOf(
             HttpMethod.Get,
@@ -243,18 +255,13 @@ private fun Application.configureContentNegotiation() {
                 coerceInputValues = false
                 // Pretty output is a debugging aid; keep production payloads small.
                 prettyPrint = DotEnvConfig.jsonPrettyPrint
-                serializersModule =
-                    SerializersModule {
-                        contextual(LocalDateTimeSerializer)
-                        contextual(BigDecimalSerializer)
-                        contextual(LocalDateSerializer)
-                    }
+                serializersModule = appSerializersModule
             },
         )
     }
 }
 
-internal fun String.logSafe(): String = replace(Regex("[\\r\\n\\t]"), " ").take(2_000)
+internal fun String.logSafe(): String = replace(LOG_CONTROL_CHARS_REGEX, " ").take(2_000)
 
 private val SENSITIVE_LOG_KEYS =
     setOf(
@@ -286,8 +293,7 @@ internal fun redactRequestPath(raw: String): String {
     return when {
         path.startsWith("/api/v1/library/") -> "/api/v1/library/[REDACTED]"
         else -> {
-            val tokenDownload = Regex("^(/api/v1/.+)/(download)/[^/]+$")
-            tokenDownload.matchEntire(path)?.let { return "${it.groupValues[1]}/${it.groupValues[2]}/[REDACTED]" }
+            DOWNLOAD_PATH_REGEX.matchEntire(path)?.let { return "${it.groupValues[1]}/${it.groupValues[2]}/[REDACTED]" }
             path
         }
     }.logSafe()

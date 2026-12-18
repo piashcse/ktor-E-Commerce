@@ -95,11 +95,11 @@ object ProviderRefundState {
 
     fun isPending(status: String?): Boolean {
         val value = status?.trim()?.lowercase() ?: return false
-        return value == PROCESSING || value == PENDING || value in pendingValues
+        return value in pendingValues
     }
 
     fun isFailed(status: String?): Boolean {
         val value = status?.trim()?.lowercase() ?: return false
-        return value == FAILED || value in failedValues
+        return value in failedValues
     }
 }

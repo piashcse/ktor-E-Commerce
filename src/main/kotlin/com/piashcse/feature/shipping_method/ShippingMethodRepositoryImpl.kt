@@ -15,6 +15,7 @@ import com.piashcse.utils.extension.toPaginatedResponse
 import com.piashcse.utils.validator.ForbiddenException
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.isNull
 import org.jetbrains.exposed.v1.core.or
@@ -22,16 +23,40 @@ import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
 
 class ShippingMethodRepositoryImpl : ShippingMethodRepository {
-    override suspend fun createShippingMethod(request: ShippingMethodRequest): ShippingMethodResponse =
-        query {
-            ShippingMethodDAO.new {
-                name = request.name
-                type = request.type
-                price = request.price
-                deliveryTime = request.deliveryTime
-                isActive = request.isActive ?: true
-            }.toShippingMethodResponse()
+    private fun findMethod(methodId: String): ShippingMethodDAO =
+        ShippingMethodDAO.findById(methodId) ?: methodId.throwNotFound("ShippingMethod")
+
+    private fun ShippingMethodDAO.applyCommonFields(request: ShippingMethodRequest) {
+        name = request.name
+        type = request.type
+        price = request.price
+        deliveryTime = request.deliveryTime
+    }
+
+    private fun ShippingMethodDAO.applyUpdate(request: ShippingMethodRequest) {
+        applyCommonFields(request)
+        request.isActive?.let { isActive = it }
+    }
+
+    private fun ShippingMethodDAO.softDelete() {
+        if (deletedAt == null) {
+            deletedAt = currentUtc()
+            isActive = false
         }
+    }
+
+    private fun createMethod(
+        request: ShippingMethodRequest,
+        shopId: EntityID<String>?,
+    ): ShippingMethodResponse =
+        ShippingMethodDAO.new {
+            applyCommonFields(request)
+            if (shopId != null) this.shopId = shopId
+            isActive = request.isActive ?: true
+        }.toShippingMethodResponse()
+
+    override suspend fun createShippingMethod(request: ShippingMethodRequest): ShippingMethodResponse =
+        query { createMethod(request, null) }
 
     override suspend fun getShippingMethods(
         limit: Int,
@@ -60,24 +85,14 @@ class ShippingMethodRepositoryImpl : ShippingMethodRepository {
         request: ShippingMethodRequest,
     ): ShippingMethodResponse =
         query {
-            val method = ShippingMethodDAO.findById(methodId) ?: methodId.throwNotFound("ShippingMethod")
+            val method = findMethod(methodId)
             if (method.deletedAt != null) throw methodId.throwNotFound("ShippingMethod")
-            method.apply {
-                name = request.name
-                type = request.type
-                price = request.price
-                deliveryTime = request.deliveryTime
-                request.isActive?.let { isActive = it }
-            }.toShippingMethodResponse()
+            method.apply { applyUpdate(request) }.toShippingMethodResponse()
         }
 
     override suspend fun deleteShippingMethod(methodId: String): Boolean =
         query {
-            val method = ShippingMethodDAO.findById(methodId) ?: methodId.throwNotFound("ShippingMethod")
-            if (method.deletedAt == null) {
-                method.deletedAt = currentUtc()
-                method.isActive = false
-            }
+            findMethod(methodId).softDelete()
             true
         }
 
@@ -99,17 +114,7 @@ class ShippingMethodRepositoryImpl : ShippingMethodRepository {
     override suspend fun createSellerShippingMethod(
         shopId: String,
         request: ShippingMethodRequest,
-    ): ShippingMethodResponse =
-        query {
-            ShippingMethodDAO.new {
-                name = request.name
-                type = request.type
-                price = request.price
-                deliveryTime = request.deliveryTime
-                this.shopId = shopId.entityID(ShopTable)
-                isActive = request.isActive ?: true
-            }.toShippingMethodResponse()
-        }
+    ): ShippingMethodResponse = query { createMethod(request, shopId.entityID(ShopTable)) }
 
     override suspend fun updateSellerShippingMethod(
         shopId: String,
@@ -117,16 +122,10 @@ class ShippingMethodRepositoryImpl : ShippingMethodRepository {
         request: ShippingMethodRequest,
     ): ShippingMethodResponse =
         query {
-            val method = ShippingMethodDAO.findById(methodId) ?: methodId.throwNotFound("ShippingMethod")
+            val method = findMethod(methodId)
             if (method.shopId?.value != shopId) throw ForbiddenException("Shipping method belongs to another shop")
             if (method.deletedAt != null) throw methodId.throwNotFound("ShippingMethod")
-            method.apply {
-                name = request.name
-                type = request.type
-                price = request.price
-                deliveryTime = request.deliveryTime
-                request.isActive?.let { isActive = it }
-            }.toShippingMethodResponse()
+            method.apply { applyUpdate(request) }.toShippingMethodResponse()
         }
 
     override suspend fun deleteSellerShippingMethod(
@@ -134,12 +133,9 @@ class ShippingMethodRepositoryImpl : ShippingMethodRepository {
         methodId: String,
     ): Boolean =
         query {
-            val method = ShippingMethodDAO.findById(methodId) ?: methodId.throwNotFound("ShippingMethod")
+            val method = findMethod(methodId)
             if (method.shopId?.value != shopId) throw ForbiddenException("Shipping method belongs to another shop")
-            if (method.deletedAt == null) {
-                method.deletedAt = currentUtc()
-                method.isActive = false
-            }
+            method.softDelete()
             true
         }
 }

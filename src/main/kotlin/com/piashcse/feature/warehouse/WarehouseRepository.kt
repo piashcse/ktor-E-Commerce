@@ -68,29 +68,18 @@ class WarehouseRepository {
         sellerUserId: String,
         request: WarehouseRequest,
     ): WarehouseResponse {
-        val name = validateRequest(request)
+        val validated = validateRequest(request)
         return try {
             query {
                 val shopId = requireSellerShopId(sellerUserId)
-                val code = request.code.trim().uppercase(Locale.ROOT)
                 val duplicate =
                     WarehouseDAO.find {
-                        (WarehouseTable.shopId eq shopId) and (WarehouseTable.code eq code)
+                        (WarehouseTable.shopId eq shopId) and (WarehouseTable.code eq validated.code)
                     }.firstOrNull()
                 if (duplicate != null) throw ConflictException("Warehouse code already exists")
                 WarehouseDAO.new {
                     this.shopId = shopId.entityID(ShopTable)
-                    this.name = name
-                    this.code = code
-                    address = request.address?.trim()?.takeIf { it.isNotEmpty() }
-                    city = request.city?.trim()?.takeIf { it.isNotEmpty() }
-                    country = normalizeCountryCode(request.country)
-                    latitude = request.latitude
-                    longitude = request.longitude
-                    phone = request.phone?.trim()?.takeIf { it.isNotEmpty() }
-                    openingHours = request.openingHours?.trim()?.takeIf { it.isNotEmpty() }
-                    supportsPickup = request.supportsPickup
-                    supportsPos = request.supportsPos
+                    applyValidated(validated, request)
                 }.toResponse()
             }
         } catch (error: Exception) {
@@ -104,35 +93,19 @@ class WarehouseRepository {
         warehouseId: String,
         request: WarehouseRequest,
     ): WarehouseResponse {
-        val name = validateRequest(request)
+        val validated = validateRequest(request)
         return try {
             query {
                 val shopId = requireSellerShopId(sellerUserId)
-                val warehouse =
-                    WarehouseDAO.find {
-                        (WarehouseTable.id eq warehouseId.entityID(WarehouseTable)) and
-                            (WarehouseTable.shopId eq shopId)
-                    }.forUpdate()
-                        .firstOrNull() ?: warehouseId.throwNotFound("Warehouse")
-                val code = request.code.trim().uppercase(Locale.ROOT)
+                val warehouse = lockWarehouse(shopId, warehouseId)
                 val duplicate =
                     WarehouseDAO.find {
                         (WarehouseTable.shopId eq shopId) and
-                            (WarehouseTable.code eq code) and
+                            (WarehouseTable.code eq validated.code) and
                             (WarehouseTable.id neq warehouse.id)
                     }.firstOrNull()
                 if (duplicate != null) throw ConflictException("Warehouse code already exists")
-                warehouse.name = name
-                warehouse.code = code
-                warehouse.address = request.address?.trim()?.takeIf { it.isNotEmpty() }
-                warehouse.city = request.city?.trim()?.takeIf { it.isNotEmpty() }
-                warehouse.country = normalizeCountryCode(request.country)
-                warehouse.latitude = request.latitude
-                warehouse.longitude = request.longitude
-                warehouse.phone = request.phone?.trim()?.takeIf { it.isNotEmpty() }
-                warehouse.openingHours = request.openingHours?.trim()?.takeIf { it.isNotEmpty() }
-                warehouse.supportsPickup = request.supportsPickup
-                warehouse.supportsPos = request.supportsPos
+                warehouse.applyValidated(validated, request)
                 warehouse.toResponse()
             }
         } catch (error: Exception) {
@@ -147,12 +120,7 @@ class WarehouseRepository {
     ): Boolean =
         query {
             val shopId = requireSellerShopId(sellerUserId)
-            val warehouse =
-                WarehouseDAO.find {
-                    (WarehouseTable.id eq warehouseId.entityID(WarehouseTable)) and
-                        (WarehouseTable.shopId eq shopId)
-                }.forUpdate()
-                    .firstOrNull() ?: warehouseId.throwNotFound("Warehouse")
+            val warehouse = lockWarehouse(shopId, warehouseId)
             if (!warehouse.isActive) return@query true
             val others =
                 WarehouseDAO.find {
@@ -164,6 +132,16 @@ class WarehouseRepository {
             warehouse.isActive = false
             true
         }
+
+    private fun lockWarehouse(
+        shopId: String,
+        warehouseId: String,
+    ): WarehouseDAO =
+        WarehouseDAO.find {
+            (WarehouseTable.id eq warehouseId.entityID(WarehouseTable)) and
+                (WarehouseTable.shopId eq shopId)
+        }.forUpdate()
+            .firstOrNull() ?: warehouseId.throwNotFound("Warehouse")
 
     suspend fun ensureDefault(shopId: String): WarehouseDAO =
         query {
@@ -185,7 +163,13 @@ class WarehouseRepository {
             }
         }
 
-    private fun validateRequest(request: WarehouseRequest): String {
+    private data class ValidatedWarehouse(
+        val name: String,
+        val code: String,
+        val country: String?,
+    )
+
+    private fun validateRequest(request: WarehouseRequest): ValidatedWarehouse {
         val name = request.name.trim()
         if (name.isEmpty()) throw ValidationException("Warehouse name and code are required")
         if (name.length > 100) throw ValidationException("Warehouse name cannot exceed 100 characters")
@@ -199,9 +183,31 @@ class WarehouseRepository {
             if (it.trim().length > 100) throw ValidationException("Opening hours cannot exceed 100 characters")
         }
         validateCoordinates(request.latitude, request.longitude)
-        normalizeCountryCode(request.country)
-        return name
+        return ValidatedWarehouse(
+            name = name,
+            code = code.uppercase(Locale.ROOT),
+            country = normalizeCountryCode(request.country),
+        )
     }
+
+    private fun WarehouseDAO.applyValidated(
+        validated: ValidatedWarehouse,
+        request: WarehouseRequest,
+    ) {
+        name = validated.name
+        code = validated.code
+        address = request.address.trimToNull()
+        city = request.city.trimToNull()
+        country = validated.country
+        latitude = request.latitude
+        longitude = request.longitude
+        phone = request.phone.trimToNull()
+        openingHours = request.openingHours.trimToNull()
+        supportsPickup = request.supportsPickup
+        supportsPos = request.supportsPos
+    }
+
+    private fun String?.trimToNull(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun validateCoordinates(
         latitude: BigDecimal?,
@@ -227,10 +233,10 @@ class WarehouseRepository {
         countryAliases[cleaned]?.let { return it }
         if (cleaned.length == 2 && cleaned in isoCountryData.keys) return cleaned
         if (cleaned.length == 3) {
-            isoCountryData.values.firstOrNull { it.iso3 == cleaned }?.let { return it.iso2 }
+            isoCountriesByIso3[cleaned]?.let { return it }
         }
         if (cleaned.length > 3) {
-            isoCountryData.values.firstOrNull { it.name == cleaned }?.let { return it.iso2 }
+            isoCountriesByName[cleaned]?.let { return it }
         }
         throw ValidationException("Invalid country code '$raw'; use an ISO 3166-1 alpha-2 code (e.g. US, GB, BD)")
     }
@@ -265,6 +271,14 @@ class WarehouseRepository {
                 )
             }.getOrNull()
         }.associateBy { it.iso2 }
+    }
+
+    private val isoCountriesByIso3: Map<String, String> by lazy {
+        isoCountryData.values.associate { it.iso3 to it.iso2 }
+    }
+
+    private val isoCountriesByName: Map<String, String> by lazy {
+        isoCountryData.values.associate { it.name to it.iso2 }
     }
 
     private fun WarehouseDAO.toResponse() =

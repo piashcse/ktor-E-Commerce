@@ -11,17 +11,25 @@ import org.jetbrains.exposed.v1.core.eq
 
 /** Shipping and cancellation transitions for approved/requested RMAs. */
 internal object RmaLifecycleService {
+    private fun lockOwnedRma(
+        rmaId: String,
+        userId: String,
+    ): RmaDAO {
+        val rma =
+            RmaDAO.find { RmaTable.id eq rmaId.entityID(RmaTable) }
+                .forUpdate()
+                .firstOrNull() ?: rmaId.throwNotFound("RMA")
+        if (rma.userId.value != userId) throw ForbiddenException(Message.Orders.UNAUTHORIZED)
+        return rma
+    }
+
     suspend fun ship(
         rmaId: String,
         userId: String,
         trackingNumber: String,
     ): RmaResponse =
         query {
-            val rma =
-                RmaDAO.find { RmaTable.id eq rmaId.entityID(RmaTable) }
-                    .forUpdate()
-                    .firstOrNull() ?: rmaId.throwNotFound("RMA")
-            if (rma.userId.value != userId) throw ForbiddenException(Message.Orders.UNAUTHORIZED)
+            val rma = lockOwnedRma(rmaId, userId)
             if (rma.status != RmaStatus.APPROVED) {
                 throw ValidationException("RMA must be approved before shipping")
             }
@@ -41,11 +49,7 @@ internal object RmaLifecycleService {
         userId: String,
     ): RmaResponse =
         query {
-            val rma =
-                RmaDAO.find { RmaTable.id eq rmaId.entityID(RmaTable) }
-                    .forUpdate()
-                    .firstOrNull() ?: rmaId.throwNotFound("RMA")
-            if (rma.userId.value != userId) throw ForbiddenException(Message.Orders.UNAUTHORIZED)
+            val rma = lockOwnedRma(rmaId, userId)
             if (rma.status !in listOf(RmaStatus.REQUESTED, RmaStatus.APPROVED)) {
                 throw ValidationException("RMA cannot be cancelled from status ${rma.status}")
             }

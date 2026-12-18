@@ -26,7 +26,7 @@ internal object TaxAdminService {
     suspend fun list(): List<TaxRuleResponse> =
         query {
             TaxRuleTable.selectAll()
-                .orderBy(TaxRuleTable.country to org.jetbrains.exposed.v1.core.SortOrder.ASC)
+                .orderBy(TaxRuleTable.country to SortOrder.ASC)
                 .map { TaxRuleDAO.wrapRow(it).toResponse() }
         }
 
@@ -48,20 +48,12 @@ internal object TaxAdminService {
                             it.taxClassId?.value == taxClassId
                     }
             val dao =
-                existing?.apply {
-                    rate = request.rate
-                    isInclusive = request.isInclusive
-                    priority = request.priority
-                    isActive = request.isActive
-                } ?: TaxRuleDAO.new {
+                existing?.apply { applyRuleValues(request) } ?: TaxRuleDAO.new {
                     this.country = country
                     this.categoryId = categoryId?.entityID(ProductCategoryTable)
                     this.zoneId = zoneId?.entityID(TaxZoneTable)
                     this.taxClassId = taxClassId?.entityID(TaxClassTable)
-                    this.rate = request.rate
-                    this.isInclusive = request.isInclusive
-                    this.priority = request.priority
-                    this.isActive = request.isActive
+                    applyRuleValues(request)
                 }
             dao.toResponse()
         }
@@ -81,13 +73,7 @@ internal object TaxAdminService {
             if (TaxClassDAO.find { TaxClassTable.code eq request.code }.any()) {
                 throw ValidationException("Tax class code already exists")
             }
-            TaxClassDAO.new {
-                name = request.name
-                code = request.code
-                rate = request.rate
-                isInclusive = request.isInclusive
-                isActive = request.isActive
-            }.toResponse()
+            TaxClassDAO.new { applyClassRequest(request) }.toResponse()
         }
 
     suspend fun updateClass(
@@ -96,13 +82,7 @@ internal object TaxAdminService {
     ): TaxClassResponse =
         query {
             val taxClass = TaxClassDAO.findById(id) ?: id.throwNotFound("Tax class")
-            taxClass.apply {
-                name = request.name
-                code = request.code
-                rate = request.rate
-                isInclusive = request.isInclusive
-                isActive = request.isActive
-            }.toResponse()
+            taxClass.apply { applyClassRequest(request) }.toResponse()
         }
 
     suspend fun deleteClass(id: String): Boolean =
@@ -117,14 +97,7 @@ internal object TaxAdminService {
 
     suspend fun createZone(request: TaxZoneRequest): TaxZoneResponse =
         query {
-            TaxZoneDAO.new {
-                name = request.name
-                country = request.country.uppercase()
-                region = request.region?.takeIf { it.isNotBlank() }
-                isNexus = request.isNexus
-                priority = request.priority
-                isActive = request.isActive
-            }.toResponse()
+            TaxZoneDAO.new { applyZoneRequest(request) }.toResponse()
         }
 
     suspend fun updateZone(
@@ -133,14 +106,7 @@ internal object TaxAdminService {
     ): TaxZoneResponse =
         query {
             val zone = TaxZoneDAO.findById(id) ?: id.throwNotFound("Tax zone")
-            zone.apply {
-                name = request.name
-                country = request.country.uppercase()
-                region = request.region?.takeIf { it.isNotBlank() }
-                isNexus = request.isNexus
-                priority = request.priority
-                isActive = request.isActive
-            }.toResponse()
+            zone.apply { applyZoneRequest(request) }.toResponse()
         }
 
     suspend fun deleteZone(id: String): Boolean =
@@ -154,20 +120,21 @@ internal object TaxAdminService {
 
     suspend fun createExemption(request: TaxExemptionRequest): TaxExemptionResponse =
         query {
-            request.userId?.takeIf { it.isNotBlank() }?.let {
+            val userId = request.userId?.takeIf { it.isNotBlank() }
+            userId?.let {
                 if (UserTable.selectAll().where { UserTable.id eq it.entityID(UserTable) }.count() == 0L) {
                     throw ValidationException("User not found")
                 }
             }
             val normalizedTaxId = request.businessTaxId?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
-            if (request.userId.isNullOrBlank() && normalizedTaxId == null) {
+            if (userId == null && normalizedTaxId == null) {
                 throw ValidationException("A customer or business tax id is required")
             }
             if (normalizedTaxId != null && normalizedTaxId.length > 50) {
                 throw ValidationException("businessTaxId cannot exceed 50 characters")
             }
             TaxExemptionDAO.new {
-                userId = request.userId?.takeIf { it.isNotBlank() }?.entityID(UserTable)
+                this.userId = userId?.entityID(UserTable)
                 businessTaxId = normalizedTaxId
                 country = request.country?.trim()?.takeIf { it.isNotBlank() }?.uppercase()
                 reason = request.reason
@@ -218,6 +185,30 @@ internal object TaxAdminService {
         if (!TaxClassDAO.find { TaxClassTable.id eq taxClassId.entityID(TaxClassTable) }.any()) {
             throw ValidationException("Tax class not found")
         }
+    }
+
+    private fun TaxRuleDAO.applyRuleValues(request: TaxRuleRequest) {
+        rate = request.rate
+        isInclusive = request.isInclusive
+        priority = request.priority
+        isActive = request.isActive
+    }
+
+    private fun TaxClassDAO.applyClassRequest(request: TaxClassRequest) {
+        name = request.name
+        code = request.code
+        rate = request.rate
+        isInclusive = request.isInclusive
+        isActive = request.isActive
+    }
+
+    private fun TaxZoneDAO.applyZoneRequest(request: TaxZoneRequest) {
+        name = request.name
+        country = request.country.uppercase()
+        region = request.region?.takeIf { it.isNotBlank() }
+        isNexus = request.isNexus
+        priority = request.priority
+        isActive = request.isActive
     }
 
     private fun TaxRuleDAO.toResponse() =

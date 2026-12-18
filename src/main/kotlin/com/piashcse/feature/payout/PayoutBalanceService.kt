@@ -30,7 +30,6 @@ import java.math.BigDecimal
 /** Available balance, seller debt netting and payout request creation. */
 internal object PayoutBalanceService {
     private val minimumPayoutAmount = BigDecimal("1.00")
-    private val currencyPattern = Regex("^[A-Z]{3}$")
 
     private data class RequestResult(
         val rows: List<PayoutResponse>,
@@ -66,12 +65,7 @@ internal object PayoutBalanceService {
         currency: String?,
         payoutMethod: String? = null,
     ): List<PayoutResponse> {
-        val normalizedCurrency =
-            currency?.takeIf { it.isNotBlank() }?.trim()?.uppercase()?.also {
-                if (!currencyPattern.matches(it)) {
-                    throw ValidationException("Currency must be a 3-letter ISO code")
-                }
-            }
+        val normalizedCurrency = PayoutSupport.normalizeCurrency(currency)
         val result =
             retryQuery {
                 val seller = PayoutSupport.requireActiveSeller(sellerUserId)
@@ -98,19 +92,7 @@ internal object PayoutBalanceService {
                                 (PayoutRequestTable.idempotencyKey eq requestKey)
                         }.firstOrNull()
                     if (existing != null) {
-                        if (existing.amount.compareTo(amount) != 0) {
-                            throw ConflictException("Idempotency-Key was already used with a different amount")
-                        }
-                        if (normalizedCurrency != null &&
-                            !existing.currency.equals(normalizedCurrency, ignoreCase = true)
-                        ) {
-                            throw ConflictException("Idempotency-Key was already used with a different currency")
-                        }
-                        val existingRows =
-                            SellerPayoutDAO.find {
-                                SellerPayoutTable.payoutRequestId eq existing.id
-                            }.map { it.toPayoutResponse() }
-                        return@retryQuery RequestResult(existingRows, created = false)
+                        return@retryQuery replayResult(existing, amount, normalizedCurrency)
                     }
                 }
 
@@ -176,20 +158,7 @@ internal object PayoutBalanceService {
                                         (PayoutRequestTable.idempotencyKey eq requestKey)
                                 }.firstOrNull()
                             if (winner != null) {
-                                if (winner.amount.compareTo(amount) != 0) {
-                                    throw ConflictException("Idempotency-Key was already used with a different amount")
-                                }
-                                if (normalizedCurrency != null &&
-                                    !winner.currency.equals(normalizedCurrency, ignoreCase = true)
-                                ) {
-                                    throw ConflictException("Idempotency-Key was already used with a different currency")
-                                }
-                                return@retryQuery RequestResult(
-                                    SellerPayoutDAO.find {
-                                        SellerPayoutTable.payoutRequestId eq winner.id
-                                    }.map { it.toPayoutResponse() },
-                                    created = false,
-                                )
+                                return@retryQuery replayResult(winner, amount, normalizedCurrency)
                             }
                         }
                         throw e
@@ -249,6 +218,26 @@ internal object PayoutBalanceService {
         return result.rows
     }
 
+    private fun replayResult(
+        request: PayoutRequestDAO,
+        amount: BigDecimal,
+        normalizedCurrency: String?,
+    ): RequestResult {
+        if (request.amount.compareTo(amount) != 0) {
+            throw ConflictException("Idempotency-Key was already used with a different amount")
+        }
+        if (normalizedCurrency != null &&
+            !request.currency.equals(normalizedCurrency, ignoreCase = true)
+        ) {
+            throw ConflictException("Idempotency-Key was already used with a different currency")
+        }
+        val rows =
+            SellerPayoutDAO.find {
+                SellerPayoutTable.payoutRequestId eq request.id
+            }.map { it.toPayoutResponse() }
+        return RequestResult(rows, created = false)
+    }
+
     /**
      * Consumes outstanding seller debt against available PENDING rows by
      * appending positive settlement lines to the immutable adjustment ledger.
@@ -261,7 +250,7 @@ internal object PayoutBalanceService {
             PayoutSupport.outstandingDebtByCurrencyTx(listOf(sellerId.entityID(SellerTable)))
                 .toMutableMap()
         if (debtByCurrency.isEmpty()) return
-        rows.sortedBy { it.createdAt }.forEach { row ->
+        rows.forEach { row ->
             val currency = row.currency.uppercase()
             val remaining = debtByCurrency[currency] ?: BigDecimal.ZERO
             if (remaining <= BigDecimal.ZERO || row.payoutAmount <= BigDecimal.ZERO) return@forEach

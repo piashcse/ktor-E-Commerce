@@ -14,7 +14,7 @@ fun PreparedStatement.bindParams(
             is Int -> setInt(idx++, p)
             is Long -> setLong(idx++, p)
             is String -> setString(idx++, p)
-            is Double -> setBigDecimal(idx++, BigDecimal(p.toString()))
+            is Double -> setBigDecimal(idx++, BigDecimal.valueOf(p))
             is BigDecimal -> setBigDecimal(idx++, p)
             else -> setObject(idx++, p)
         }

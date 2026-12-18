@@ -1,9 +1,7 @@
 package com.piashcse.feature.shipping
 
 import com.piashcse.constants.OrderStatus
-import com.piashcse.constants.PaymentMethod
 import com.piashcse.constants.ShipmentStatus
-import com.piashcse.constants.UserType
 import com.piashcse.database.entities.OrderDAO
 import com.piashcse.database.entities.OrderItemTable
 import com.piashcse.database.entities.OrderTable
@@ -55,11 +53,46 @@ internal class ShipmentLabelService(
         userId: String,
     ) {
         val user = UserDAO.findById(userId) ?: userId.throwNotFound("User")
-        if (user.userType !in listOf(UserType.SELLER, UserType.ADMIN, UserType.SUPER_ADMIN)) {
+        if (!user.canManageShippingLabels()) {
             throw ForbiddenException("Only sellers and admins can purchase shipping labels")
         }
         requireOrderAccess(order.userId.value, order.shopId?.value, userId, user.userType)
     }
+
+    private fun normalizeIdempotencyKey(raw: String?): String? {
+        val key = raw?.takeIf { it.isNotBlank() }?.trim()
+        if (key != null && key.length > 100) {
+            throw ValidationException("idempotencyKey cannot exceed 100 characters")
+        }
+        return key
+    }
+
+    private fun findShipmentForUpdate(shipmentId: String): ShipmentDAO? =
+        ShipmentDAO.find { ShipmentTable.id eq shipmentId.entityID(ShipmentTable) }
+            .forUpdate()
+            .firstOrNull()
+
+    private fun createShipmentItems(
+        shipment: ShipmentDAO,
+        allocation: List<Allocation>,
+    ) {
+        allocation.forEach { line ->
+            ShipmentItemDAO.new {
+                this.shipmentId = shipment.id
+                this.orderItemId = line.orderItemId.entityID(OrderItemTable)
+                this.quantity = line.quantity
+            }
+        }
+    }
+
+    private fun ShipmentDAO.toCancelContext() =
+        CancelContext(
+            shipmentId = id.value,
+            status = status,
+            providerReference = providerReference,
+            trackingNumber = trackingNumber,
+            carrier = carrier,
+        )
 
     private suspend fun findReplay(
         orderId: String,
@@ -104,10 +137,7 @@ internal class ShipmentLabelService(
         request: PurchaseShipmentRequest,
     ): ShipmentResponse {
         if (request.rateId.isBlank()) throw ValidationException("rateId is required")
-        val idempotencyKey = request.idempotencyKey?.takeIf { it.isNotBlank() }?.trim()
-        if (idempotencyKey != null && idempotencyKey.length > 100) {
-            throw ValidationException("idempotencyKey cannot exceed 100 characters")
-        }
+        val idempotencyKey = normalizeIdempotencyKey(request.idempotencyKey)
 
         if (idempotencyKey != null) {
             val existing = findReplay(orderId, userId, idempotencyKey)
@@ -133,13 +163,7 @@ internal class ShipmentLabelService(
                             this.status = ShipmentStatus.PENDING
                             this.currency = order.currency
                         }
-                    finalAllocation.forEach { line ->
-                        ShipmentItemDAO.new {
-                            this.shipmentId = reservation.id
-                            this.orderItemId = line.orderItemId.entityID(OrderItemTable)
-                            this.quantity = line.quantity
-                        }
-                    }
+                    createShipmentItems(reservation, finalAllocation)
                     reservation.id.value
                 }
             } catch (error: Exception) {
@@ -191,10 +215,7 @@ internal class ShipmentLabelService(
     ): ShipmentResponse {
         val context =
             query {
-                val shipment =
-                    ShipmentDAO.find { ShipmentTable.id eq shipmentId.entityID(ShipmentTable) }
-                        .forUpdate()
-                        .firstOrNull() ?: shipmentId.throwNotFound("Shipment")
+                val shipment = findShipmentForUpdate(shipmentId) ?: shipmentId.throwNotFound("Shipment")
                 when (shipment.status) {
                     ShipmentStatus.PENDING -> {
                         val order =
@@ -243,10 +264,7 @@ internal class ShipmentLabelService(
         if (!label.success) {
             if (label.definitive) {
                 query {
-                    val shipment =
-                        ShipmentDAO.find { ShipmentTable.id eq context.shipmentId.entityID(ShipmentTable) }
-                            .forUpdate()
-                            .firstOrNull()
+                    val shipment = findShipmentForUpdate(context.shipmentId)
                     if (shipment?.status == ShipmentStatus.PENDING) {
                         shipment.status = ShipmentStatus.FAILED
                     }
@@ -261,10 +279,7 @@ internal class ShipmentLabelService(
         }
 
         return query {
-            val shipment =
-                ShipmentDAO.find { ShipmentTable.id eq context.shipmentId.entityID(ShipmentTable) }
-                    .forUpdate()
-                    .firstOrNull() ?: context.shipmentId.throwNotFound("Shipment")
+            val shipment = findShipmentForUpdate(context.shipmentId) ?: context.shipmentId.throwNotFound("Shipment")
             if (shipment.status != ShipmentStatus.PENDING) {
                 if (shipment.status in SUCCESS_STATUSES) {
                     return@query shipment.toShipmentResponse()
@@ -308,10 +323,7 @@ internal class ShipmentLabelService(
         val trackingNumber = request.trackingNumber.trim()
         if (trackingNumber.isBlank()) throw ValidationException("trackingNumber is required")
         if (trackingNumber.length > 100) throw ValidationException("trackingNumber cannot exceed 100 characters")
-        val idempotencyKey = request.idempotencyKey?.takeIf { it.isNotBlank() }?.trim()
-        if (idempotencyKey != null && idempotencyKey.length > 100) {
-            throw ValidationException("idempotencyKey cannot exceed 100 characters")
-        }
+        val idempotencyKey = normalizeIdempotencyKey(request.idempotencyKey)
         if (idempotencyKey != null) {
             val replay =
                 query {
@@ -358,16 +370,8 @@ internal class ShipmentLabelService(
                         currency = order.currency
                         shippedAt = now
                     }
-                allocation.forEach { line ->
-                    ShipmentItemDAO.new {
-                        this.shipmentId = shipment.id
-                        this.orderItemId = line.orderItemId.entityID(OrderItemTable)
-                        this.quantity = line.quantity
-                    }
-                }
-                val offlineEligible =
-                    order.status == OrderStatus.CONFIRMED &&
-                        order.paymentMethod in listOf(PaymentMethod.COD, PaymentMethod.BANK_TRANSFER)
+                createShipmentItems(shipment, allocation)
+                val offlineEligible = order.isOfflineShipmentEligible()
                 if (ShipmentAllocation.allUnitsShipped(order)) {
                     if (order.status == OrderStatus.PAID || offlineEligible) {
                         val from = order.status
@@ -405,22 +409,13 @@ internal class ShipmentLabelService(
     ): ShipmentResponse {
         val context =
             query {
-                val shipment =
-                    ShipmentDAO.find { ShipmentTable.id eq shipmentId.entityID(ShipmentTable) }
-                        .forUpdate()
-                        .firstOrNull() ?: shipmentId.throwNotFound("Shipment")
+                val shipment = findShipmentForUpdate(shipmentId) ?: shipmentId.throwNotFound("Shipment")
                 val order =
                     OrderDAO.findById(shipment.orderId.value)
                         ?: shipment.orderId.value.throwNotFound("Order")
                 requireShippingActor(order, userId)
                 if (shipment.status == ShipmentStatus.CANCELED) {
-                    return@query CancelContext(
-                        shipment.id.value,
-                        shipment.status,
-                        shipment.providerReference,
-                        shipment.trackingNumber,
-                        shipment.carrier,
-                    )
+                    return@query shipment.toCancelContext()
                 }
                 val isManualShipment = shipment.providerReference == null
                 val allowed =
@@ -429,13 +424,7 @@ internal class ShipmentLabelService(
                 if (!allowed) {
                     throw ValidationException("Shipment cannot be canceled in status ${shipment.status}")
                 }
-                CancelContext(
-                    shipment.id.value,
-                    shipment.status,
-                    shipment.providerReference,
-                    shipment.trackingNumber,
-                    shipment.carrier,
-                )
+                shipment.toCancelContext()
             }
         if (context.status == ShipmentStatus.CANCELED) {
             return query {
@@ -462,10 +451,7 @@ internal class ShipmentLabelService(
             }
         }
         return query {
-            val shipment =
-                ShipmentDAO.find { ShipmentTable.id eq shipmentId.entityID(ShipmentTable) }
-                    .forUpdate()
-                    .firstOrNull() ?: shipmentId.throwNotFound("Shipment")
+            val shipment = findShipmentForUpdate(shipmentId) ?: shipmentId.throwNotFound("Shipment")
             if (shipment.status == ShipmentStatus.CANCELED) return@query shipment.toShipmentResponse()
             if (shipment.status != context.status) {
                 throw ConflictException("Shipment status changed concurrently; retry cancellation")

@@ -4,6 +4,7 @@ import com.piashcse.constants.AppConstants
 import com.piashcse.constants.WalletEntryType
 import com.piashcse.database.entities.GiftCardDAO
 import com.piashcse.database.entities.GiftCardTable
+import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.WalletLedgerDAO
 import com.piashcse.database.entities.WalletLedgerTable
 import com.piashcse.utils.extension.entityID
@@ -65,7 +66,7 @@ internal object WalletRedemption {
                 .divide(BigDecimal(AppConstants.LOYALTY_POINTS_PER_USD_REDEEM), 2, RoundingMode.HALF_UP)
         account.pointsBalance -= points
         WalletLedgerDAO.new {
-            this.userId = userId.entityID(com.piashcse.database.entities.UserTable)
+            this.userId = userId.entityID(UserTable)
             this.type = WalletEntryType.POINTS_REDEEM
             this.pointsDelta = -points
             this.referenceType = WalletReferenceType.ORDER
@@ -89,7 +90,7 @@ internal object WalletRedemption {
         if (alreadyRedeemed(userId, WalletEntryType.CREDIT_REDEEM, referenceId)) return BigDecimal.ZERO
         account.creditBalance = account.creditBalance.subtract(amountUsd).setScale(2, RoundingMode.HALF_UP)
         WalletLedgerDAO.new {
-            this.userId = userId.entityID(com.piashcse.database.entities.UserTable)
+            this.userId = userId.entityID(UserTable)
             this.type = WalletEntryType.CREDIT_REDEEM
             this.creditDelta = amountUsd.negate()
             this.referenceType = WalletReferenceType.ORDER
@@ -115,7 +116,7 @@ internal object WalletRedemption {
             val account = LoyaltyAccounts.accountFor(userId)
             account.creditBalance = account.creditBalance.add(request.amount).setScale(2, RoundingMode.HALF_UP)
             WalletLedgerDAO.new {
-                this.userId = userId.entityID(com.piashcse.database.entities.UserTable)
+                this.userId = userId.entityID(UserTable)
                 this.type = WalletEntryType.ADMIN_ADJUSTMENT
                 this.creditDelta = request.amount
                 this.note = request.note ?: "Admin store-credit adjustment by $actorUserId"
@@ -136,7 +137,7 @@ internal object WalletRedemption {
         referenceId: String,
     ): Boolean =
         WalletLedgerDAO.find {
-            (WalletLedgerTable.userId eq userId.entityID(com.piashcse.database.entities.UserTable)) and
+            (WalletLedgerTable.userId eq userId.entityID(UserTable)) and
                 (WalletLedgerTable.type eq type) and
                 (WalletLedgerTable.referenceType eq WalletReferenceType.ORDER) and
                 (WalletLedgerTable.referenceId eq referenceId)

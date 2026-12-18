@@ -14,29 +14,35 @@ import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
 
 class ShippingAddressRepositoryImpl : ShippingAddressRepository {
+    private fun clearDefaultAddresses(userId: String) {
+        ShippingAddressDAO.find {
+            ShippingAddressTable.userId eq userId.entityID(UserTable) and (ShippingAddressTable.isDefault eq true)
+        }.forEach { it.isDefault = false }
+    }
+
+    private fun ShippingAddressDAO.applyRequest(request: ShippingAddressRequest) {
+        firstName = request.firstName
+        lastName = request.lastName
+        email = request.email
+        phoneNumber = request.phoneNumber
+        streetAddress = request.streetAddress
+        city = request.city
+        state = request.state
+        country = request.country
+        zipCode = request.zipCode
+        isDefault = request.isDefault
+    }
+
     override suspend fun createShippingAddress(
         userId: String,
         request: ShippingAddressRequest,
     ): ShippingAddressResponse =
         query {
-            if (request.isDefault) {
-                ShippingAddressDAO.find {
-                    ShippingAddressTable.userId eq userId.entityID(UserTable) and (ShippingAddressTable.isDefault eq true)
-                }.forEach { it.isDefault = false }
-            }
+            if (request.isDefault) clearDefaultAddresses(userId)
 
             ShippingAddressDAO.new {
                 this.userId = userId.entityID(UserTable)
-                firstName = request.firstName
-                lastName = request.lastName
-                email = request.email
-                phoneNumber = request.phoneNumber
-                streetAddress = request.streetAddress
-                city = request.city
-                state = request.state
-                country = request.country
-                zipCode = request.zipCode
-                isDefault = request.isDefault
+                this.applyRequest(request)
             }.toShippingAddressResponse()
         }
 
@@ -61,24 +67,9 @@ class ShippingAddressRepositoryImpl : ShippingAddressRepository {
 
             address.verifyOwnership(userId, "shipping address") { it.userId.value }
 
-            if (request.isDefault && !address.isDefault) {
-                ShippingAddressDAO.find {
-                    ShippingAddressTable.userId eq userId.entityID(UserTable) and (ShippingAddressTable.isDefault eq true)
-                }.forEach { it.isDefault = false }
-            }
+            if (request.isDefault && !address.isDefault) clearDefaultAddresses(userId)
 
-            address.apply {
-                firstName = request.firstName
-                lastName = request.lastName
-                email = request.email
-                phoneNumber = request.phoneNumber
-                streetAddress = request.streetAddress
-                city = request.city
-                state = request.state
-                country = request.country
-                zipCode = request.zipCode
-                isDefault = request.isDefault
-            }.toShippingAddressResponse()
+            address.apply { applyRequest(request) }.toShippingAddressResponse()
         }
 
     override suspend fun deleteShippingAddress(

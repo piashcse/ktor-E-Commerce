@@ -51,6 +51,28 @@ private fun ApplicationCall.boundedAction(
 private fun ApplicationCall.auditUserAgent(): String? =
     request.headers[HttpHeaders.UserAgent]?.trim()?.takeIf { it.isNotBlank() }?.take(512)
 
+private fun ApplicationCall.isAuditedMutation(): Boolean =
+    request.httpMethod != HttpMethod.Get && request.path().startsWith("/api/v1/admin/")
+
+private fun ApplicationCall.publishAdminAudit(
+    principal: JwtTokenRequest,
+    target: RouteAuditTarget,
+    action: String,
+    details: String?,
+    outcome: String,
+) {
+    AdminAudit.publish(
+        actorUserId = principal.userId,
+        action = action,
+        resourceType = target.resourceType,
+        resourceId = target.resourceId,
+        details = details,
+        outcome = outcome,
+        ipAddress = runCatching { clientIp }.getOrNull(),
+        userAgent = auditUserAgent(),
+    )
+}
+
 /**
  * Captures every admin mutation response (success and failure) so each module
  * gets a tamper-evident audit trail with actor, resource id, outcome, IP and
@@ -60,40 +82,31 @@ private fun ApplicationCall.auditUserAgent(): String? =
 val AdminAuditPlugin =
     createApplicationPlugin("AdminAudit") {
         on(ResponseSent) { call ->
-            if (call.request.httpMethod == HttpMethod.Get) return@on
-            val path = call.request.path()
-            if (!path.startsWith("/api/v1/admin/")) return@on
+            if (!call.isAuditedMutation()) return@on
             if (call.attributes.getOrNull(AdminAuditFailureLogged) == true) return@on
             val principal = call.principal<JwtTokenRequest>() ?: return@on
             val status = call.response.status()
             val success = status?.isSuccess() == true
             val target = call.routeAuditTarget()
-            AdminAudit.publish(
-                actorUserId = principal.userId,
+            call.publishAdminAudit(
+                principal = principal,
+                target = target,
                 action = call.boundedAction(call.request.httpMethod, failed = !success),
-                resourceType = target.resourceType,
-                resourceId = target.resourceId,
                 details = if (success) null else "HTTP ${status?.value ?: 500}",
                 outcome = if (success) "SUCCESS" else "FAILURE",
-                ipAddress = runCatching { call.clientIp }.getOrNull(),
-                userAgent = call.auditUserAgent(),
             )
         }
         on(CallFailed) { call, cause ->
-            if (call.request.httpMethod == HttpMethod.Get) return@on
-            if (!call.request.path().startsWith("/api/v1/admin/")) return@on
+            if (!call.isAuditedMutation()) return@on
             val principal = call.principal<JwtTokenRequest>() ?: return@on
             val target = call.routeAuditTarget()
             call.attributes.put(AdminAuditFailureLogged, true)
-            AdminAudit.publish(
-                actorUserId = principal.userId,
+            call.publishAdminAudit(
+                principal = principal,
+                target = target,
                 action = call.boundedAction(call.request.httpMethod, failed = true),
-                resourceType = target.resourceType,
-                resourceId = target.resourceId,
                 details = cause.message?.take(1000),
                 outcome = "FAILURE",
-                ipAddress = runCatching { call.clientIp }.getOrNull(),
-                userAgent = call.auditUserAgent(),
             )
         }
     }

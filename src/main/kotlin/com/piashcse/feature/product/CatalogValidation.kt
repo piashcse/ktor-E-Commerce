@@ -12,6 +12,7 @@ object CatalogValidation {
     const val MAX_IMAGE_URL_LENGTH = 500
 
     private val SAFE_RELATIVE_NAME = Regex("^[A-Za-z0-9._/-]+$")
+    private val SLUG_NON_ALNUM = Regex("[^a-z0-9]+")
 
     fun validateImageUrl(
         url: String,
@@ -21,7 +22,9 @@ object CatalogValidation {
         if (url.length > MAX_IMAGE_URL_LENGTH) {
             throw ValidationException("$fieldName must be at most $MAX_IMAGE_URL_LENGTH characters")
         }
-        if (url.any { it.code < 0x20 || it.code == 0x7f } || url.any { it.isWhitespace() } || url.contains("..")) {
+        val hasUnsafeChar =
+            url.any { it.code < 0x20 || it.code == 0x7f || it.isWhitespace() } || url.contains("..")
+        if (hasUnsafeChar) {
             throw ValidationException("$fieldName is not a valid image URL")
         }
         val lower = url.lowercase()
@@ -54,7 +57,7 @@ object CatalogValidation {
         val base =
             name.lowercase()
                 .trim()
-                .replace(Regex("[^a-z0-9]+"), "-")
+                .replace(SLUG_NON_ALNUM, "-")
                 .trim('-')
                 .ifBlank { "item" }
         return "$base-$id"

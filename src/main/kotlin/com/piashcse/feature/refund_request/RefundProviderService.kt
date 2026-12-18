@@ -181,10 +181,9 @@ class RefundProviderService(
                 val onlinePayments =
                     completedPayments.filter { it.provider != PaymentProvider.MANUAL }
                 val eligible =
-                    completedPayments.firstOrNull { payment ->
+                    onlinePayments.firstOrNull { payment ->
                         val reference = payment.providerReference
-                        payment.provider != PaymentProvider.MANUAL &&
-                            payment.provider == gateway.provider &&
+                        payment.provider == gateway.provider &&
                             reference != null &&
                             gateway.ownsProviderReference(reference)
                     }
@@ -319,9 +318,10 @@ class RefundProviderService(
         }
     }
 
+    private fun requireUser(userId: String): UserDAO = UserDAO.findById(userId) ?: throw ValidationException(Message.Errors.NOT_FOUND)
+
     fun requireMoneyAuthority(userId: String) {
-        val user = UserDAO.findById(userId) ?: throw ValidationException(Message.Errors.NOT_FOUND)
-        if (user.userType == UserType.SELLER) {
+        if (requireUser(userId).userType == UserType.SELLER) {
             throw ForbiddenException("Only an administrator can mark a refund as paid")
         }
     }
@@ -330,8 +330,8 @@ class RefundProviderService(
         refund: RefundRequestDAO,
         userId: String,
     ) {
-        val user = UserDAO.findById(userId) ?: throw ValidationException(Message.Errors.NOT_FOUND)
-        val isAdmin = user.userType in listOf(UserType.ADMIN, UserType.SUPER_ADMIN)
+        val user = requireUser(userId)
+        val isAdmin = user.userType == UserType.ADMIN || user.userType == UserType.SUPER_ADMIN
         val seller = findSellerByUserId(userId)
         if (!isAdmin && seller == null) {
             throw ForbiddenException(Message.Errors.FORBIDDEN)
@@ -358,23 +358,16 @@ class RefundProviderService(
         request.refundShippingAmount?.let { amount ->
             // Reserve shipping refunds across every live status (and REFUNDED), not
             // just already-paid rows, so concurrent approvals cannot overspend it.
-            val reservedStatuses =
-                listOf(
-                    RefundStatus.PENDING,
-                    RefundStatus.APPROVED,
-                    RefundStatus.SHIPPED,
-                    RefundStatus.REFUNDED,
-                )
             val reservedShippingRows =
                 if (excludeRefundId == null) {
                     RefundRequestDAO.find {
                         (RefundRequestTable.orderId eq order.id) and
-                            (RefundRequestTable.status inList reservedStatuses)
+                            (RefundRequestTable.status inList RESERVED_STATUSES)
                     }
                 } else {
                     RefundRequestDAO.find {
                         (RefundRequestTable.orderId eq order.id) and
-                            (RefundRequestTable.status inList reservedStatuses) and
+                            (RefundRequestTable.status inList RESERVED_STATUSES) and
                             (RefundRequestTable.id neq excludeRefundId.entityID(RefundRequestTable))
                     }
                 }
@@ -398,18 +391,16 @@ class RefundProviderService(
                         .multiply(BigDecimal(refundQuantity))
                         .divide(BigDecimal(orderItem.quantity), 2, RoundingMode.HALF_UP)
                 }
-            val reservedTaxStatuses =
-                listOf(RefundStatus.PENDING, RefundStatus.APPROVED, RefundStatus.SHIPPED, RefundStatus.REFUNDED)
             val reservedTaxRows =
                 if (excludeRefundId == null) {
                     RefundRequestDAO.find {
                         (RefundRequestTable.orderItemId eq orderItem.id) and
-                            (RefundRequestTable.status inList reservedTaxStatuses)
+                            (RefundRequestTable.status inList RESERVED_STATUSES)
                     }
                 } else {
                     RefundRequestDAO.find {
                         (RefundRequestTable.orderItemId eq orderItem.id) and
-                            (RefundRequestTable.status inList reservedTaxStatuses) and
+                            (RefundRequestTable.status inList RESERVED_STATUSES) and
                             (RefundRequestTable.id neq excludeRefundId.entityID(RefundRequestTable))
                     }
                 }
@@ -538,5 +529,10 @@ class RefundProviderService(
         if (locked.providerRefundId != null) return null
         locked.providerRefundId = providerRefundId
         return locked
+    }
+
+    private companion object {
+        val RESERVED_STATUSES =
+            listOf(RefundStatus.PENDING, RefundStatus.APPROVED, RefundStatus.SHIPPED, RefundStatus.REFUNDED)
     }
 }

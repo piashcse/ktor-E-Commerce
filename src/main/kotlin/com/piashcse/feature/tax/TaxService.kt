@@ -18,6 +18,11 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 
 class TaxService {
+    private val rulePrecedence =
+        compareByDescending<TaxRuleDAO> { specificity(it) }
+            .thenByDescending { it.priority }
+            .thenBy { it.createdAt }
+
     /**
      * Exemptions are verified against admin-created rows, never against the
      * client-supplied ID alone:
@@ -77,11 +82,10 @@ class TaxService {
             }.filter { it.region == null || it.region.equals(region, ignoreCase = true) }
         // A region-specific zone outranks a country-wide fallback regardless of
         // priority; priority only breaks ties within the same specificity.
+        val (regionalZones, countryZones) = matchingZones.partition { it.region != null }
         val zone =
-            (
-                matchingZones.filter { it.region != null }.maxByOrNull { it.priority }
-                    ?: matchingZones.filter { it.region == null }.maxByOrNull { it.priority }
-            )
+            regionalZones.maxByOrNull { it.priority }
+                ?: countryZones.maxByOrNull { it.priority }
 
         if (zone != null && !zone.isNexus) {
             return TaxQuote(rate = BigDecimal.ZERO, inclusive = false, taxClassId = taxClassId)
@@ -98,12 +102,7 @@ class TaxService {
                 val categoryOk = rule.categoryId == null || rule.categoryId?.value == category
                 zoneOk && classOk && categoryOk
             }
-        val best =
-            candidates.sortedWith(
-                compareByDescending<TaxRuleDAO> { specificity(it) }
-                    .thenByDescending { it.priority }
-                    .thenBy { it.createdAt },
-            ).firstOrNull()
+        val best = candidates.minWithOrNull(rulePrecedence)
         if (best != null) {
             return TaxQuote(best.rate, best.isInclusive, best.taxClassId?.value ?: classId)
         }

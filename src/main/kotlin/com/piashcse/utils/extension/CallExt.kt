@@ -49,6 +49,8 @@ val ApplicationCall.clientIp: String
         return request.local.remoteHost
     }
 
+private val WHITESPACE_REGEX = Regex("\\s+")
+
 /**
  * Extracts a Bearer credential exactly the way Ktor's auth providers do:
  * scheme comparison is case-insensitive and extra whitespace is ignored.
@@ -57,16 +59,26 @@ val ApplicationCall.clientIp: String
  */
 fun ApplicationCall.bearerToken(): String? {
     val header = request.headers[HttpHeaders.Authorization]?.trim() ?: return null
-    val parts = header.split(Regex("\\s+"), limit = 2)
+    val parts = header.split(WHITESPACE_REGEX, limit = 2)
     if (parts.size != 2 || !parts[0].equals("Bearer", ignoreCase = true)) return null
     return parts[1].trim().takeIf { it.isNotEmpty() }
 }
 
-/** Typed query accessors: centralize parsing so routes stay one-liners. */
-fun ApplicationCall.queryBooleanOrNull(name: String): Boolean? =
-    request.queryParameters[name]?.let { raw ->
+private fun Parameters.booleanOrNull(name: String): Boolean? =
+    this[name]?.let { raw ->
         raw.toBooleanStrictOrNull() ?: throw ValidationException(Message.Errors.invalidParameter(name, raw))
     }
+
+private fun Parameters.intParam(
+    name: String,
+    default: Int,
+): Int =
+    this[name]?.let { raw ->
+        raw.toIntOrNull() ?: throw ValidationException(Message.Errors.invalidParameter(name, raw))
+    } ?: default
+
+/** Typed query accessors: centralize parsing so routes stay one-liners. */
+fun ApplicationCall.queryBooleanOrNull(name: String): Boolean? = request.queryParameters.booleanOrNull(name)
 
 /** ISO-8601 instant query param; malformed values surface as a validation error. */
 fun ApplicationCall.queryInstant(name: String): Instant? =
@@ -100,20 +112,27 @@ fun ApplicationCall.pageRequest(
     defaultPerPage: Int = AppConstants.Pagination.DEFAULT_LIMIT,
     defaultPage: Int = 1,
     maxPerPage: Int = AppConstants.Pagination.MAX_LIMIT,
+): PageRequest = pageRequest(request.queryParameters, defaultPerPage, defaultPage, maxPerPage)
+
+private fun pageRequest(
+    query: Parameters,
+    defaultPerPage: Int,
+    defaultPage: Int,
+    maxPerPage: Int,
 ): PageRequest {
-    val hasPageParams = request.queryParameters["page"] != null || request.queryParameters["perPage"] != null
+    val hasPageParams = query["page"] != null || query["perPage"] != null
     if (hasPageParams) {
-        val perPage = intParam("perPage", defaultPerPage).coerceIn(1, maxPerPage)
-        val page = intParam("page", defaultPage).coerceAtLeast(1)
+        val perPage = query.intParam("perPage", defaultPerPage).coerceIn(1, maxPerPage)
+        val page = query.intParam("page", defaultPage).coerceAtLeast(1)
         return PageRequest(
             limit = perPage,
             offset = (((page.toLong() - 1) * perPage).coerceIn(0, AppConstants.Pagination.MAX_OFFSET.toLong())).toInt(),
         )
     }
     return PageRequest(
-        limit = intParam("limit", defaultPerPage).coerceIn(1, maxPerPage),
+        limit = query.intParam("limit", defaultPerPage).coerceIn(1, maxPerPage),
         offset =
-            intParam("offset", AppConstants.Pagination.DEFAULT_OFFSET)
+            query.intParam("offset", AppConstants.Pagination.DEFAULT_OFFSET)
                 .coerceIn(0, AppConstants.Pagination.MAX_OFFSET),
     )
 }
@@ -122,26 +141,20 @@ fun ApplicationCall.pageRequest(
 fun ApplicationCall.cursorRequest(
     defaultLimit: Int = AppConstants.Pagination.DEFAULT_LIMIT,
     maxLimit: Int = AppConstants.Pagination.MAX_LIMIT,
-): CursorRequest =
-    CursorRequest(
-        limit = pageRequest(defaultPerPage = defaultLimit, maxPerPage = maxLimit).limit,
-        cursor = request.queryParameters["cursor"]?.takeIf { it.isNotBlank() },
+): CursorRequest {
+    val query = request.queryParameters
+    return CursorRequest(
+        limit = pageRequest(query, defaultLimit, 1, maxLimit).limit,
+        cursor = query["cursor"]?.takeIf { it.isNotBlank() },
     )
+}
 
 /** Validated, clamped `limit` for non-paginated top-N endpoints. */
 fun ApplicationCall.queryLimit(
     name: String = "limit",
     default: Int = AppConstants.Pagination.DEFAULT_LIMIT,
     max: Int = AppConstants.Pagination.MAX_LIMIT,
-): Int = intParam(name, default).coerceIn(1, max)
-
-private fun ApplicationCall.intParam(
-    name: String,
-    default: Int,
-): Int =
-    request.queryParameters[name]?.let { raw ->
-        raw.toIntOrNull() ?: throw ValidationException(Message.Errors.invalidParameter(name, raw))
-    } ?: default
+): Int = request.queryParameters.intParam(name, default).coerceIn(1, max)
 
 /**
  * Stripe-style idempotency key: `Idempotency-Key` header wins, body field is fallback.
@@ -160,23 +173,24 @@ suspend fun ApplicationCall.nameFromBodyOrQuery(): String =
         ?: throw ValidationException("name is required")
 
 fun ApplicationCall.productWithFilterRequest(defaultPerPage: Int = AppConstants.Pagination.DEFAULT_LIMIT): ProductWithFilterRequest {
-    val page = pageRequest(defaultPerPage)
+    val query = request.queryParameters
+    val page = pageRequest(query, defaultPerPage, 1, AppConstants.Pagination.MAX_LIMIT)
     return ProductWithFilterRequest(
         limit = page.limit,
         offset = page.offset,
-        maxPrice = request.queryParameters["maxPrice"]?.toDoubleOrNull(),
-        minPrice = request.queryParameters["minPrice"]?.toDoubleOrNull(),
-        categoryId = request.queryParameters["categoryId"],
-        subCategoryId = request.queryParameters["subCategoryId"],
-        brandId = request.queryParameters["brandId"],
-        shopId = request.queryParameters["shopId"],
-        minRating = request.queryParameters["minRating"]?.toDoubleOrNull(),
-        inStockOnly = queryBooleanOrNull("inStockOnly"),
-        freeShipping = queryBooleanOrNull("freeShipping"),
-        onSale = queryBooleanOrNull("onSale"),
-        hotDeal = queryBooleanOrNull("hotDeal"),
-        featured = queryBooleanOrNull("featured"),
-        sortBy = request.queryParameters["sortBy"],
-        sortOrder = request.queryParameters["sortOrder"],
+        maxPrice = query["maxPrice"]?.toDoubleOrNull(),
+        minPrice = query["minPrice"]?.toDoubleOrNull(),
+        categoryId = query["categoryId"],
+        subCategoryId = query["subCategoryId"],
+        brandId = query["brandId"],
+        shopId = query["shopId"],
+        minRating = query["minRating"]?.toDoubleOrNull(),
+        inStockOnly = query.booleanOrNull("inStockOnly"),
+        freeShipping = query.booleanOrNull("freeShipping"),
+        onSale = query.booleanOrNull("onSale"),
+        hotDeal = query.booleanOrNull("hotDeal"),
+        featured = query.booleanOrNull("featured"),
+        sortBy = query["sortBy"],
+        sortOrder = query["sortOrder"],
     )
 }

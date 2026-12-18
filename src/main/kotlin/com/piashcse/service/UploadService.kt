@@ -47,6 +47,9 @@ object UploadService {
     const val ROUTE_IMAGE_MAX_BYTES = 5L * 1024 * 1024 // 5 MB
 
     private val INVALID_FILENAME_REGEX = Regex("""[^\w.\-]""")
+    private val INVALID_PATH_CHARS_REGEX = Regex("""[\x00/\\:]""")
+    private val CONTROL_CHARS_REGEX = Regex("""\p{Cntrl}""")
+    private val ALLOWED_EXTENSIONS_LABEL = ALLOWED_EXTENSIONS.joinToString(", ")
 
     private val allowedDirectories = UploadPurpose.entries.map { it.directory }.toSet()
 
@@ -159,8 +162,8 @@ object UploadService {
             val sanitizedName =
                 originalName
                     .replace(INVALID_FILENAME_REGEX, "_")
-                    .replace(Regex("""[\x00/\\:]"""), "_")
-                    .replace(Regex("""\p{Cntrl}"""), "")
+                    .replace(INVALID_PATH_CHARS_REGEX, "_")
+                    .replace(CONTROL_CHARS_REGEX, "")
                     .trim()
                     .take(255)
                     .ifEmpty { throw ValidationException(Message.Upload.fileNameRequired(purpose)) }
@@ -168,7 +171,7 @@ object UploadService {
             // Extract and validate extension
             val extension = sanitizedName.substringAfterLast('.', "").lowercase()
             if (extension !in ALLOWED_EXTENSIONS) {
-                throw ValidationException(Message.Upload.invalidFileType(purpose, ALLOWED_EXTENSIONS.joinToString(", ")))
+                throw ValidationException(Message.Upload.invalidFileType(purpose, ALLOWED_EXTENSIONS_LABEL))
             }
 
             // Validate MIME type (if present)
@@ -204,7 +207,7 @@ object UploadService {
             // exactly (not a string prefix) prevents sibling-directory escapes.
             val targetDir = getDirectory(directory)
             val targetDirPath = targetDir.toPath()
-            ensureDirectoryExists(directory)
+            ensureDirectoryExists(targetDir)
             val targetPath = targetDirPath.resolve(fileName).normalize()
             val targetFile = targetPath.toFile()
             if (targetPath.parent != targetDirPath || !targetPath.startsWith(targetDirPath) || Files.isSymbolicLink(targetPath)) {
@@ -294,7 +297,10 @@ object UploadService {
      * Ensures an upload directory exists.
      */
     private fun ensureDirectoryExists(subDirectory: String) {
-        val dir = getDirectory(subDirectory)
+        ensureDirectoryExists(getDirectory(subDirectory))
+    }
+
+    private fun ensureDirectoryExists(dir: File) {
         if (dir.exists()) {
             if (!dir.isDirectory) throw ValidationException(Message.Upload.INVALID_DIR_CONFIG)
             return

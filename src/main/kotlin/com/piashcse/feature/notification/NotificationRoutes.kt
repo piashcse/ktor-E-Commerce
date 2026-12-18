@@ -17,6 +17,7 @@ import com.piashcse.utils.extension.pageRequest
 import com.piashcse.utils.extension.queryBoolean
 import com.piashcse.utils.extension.respondCreated
 import com.piashcse.utils.extension.respondOk
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.*
 import io.ktor.server.routing.*
 import io.ktor.server.routing.openapi.describe
@@ -69,17 +70,7 @@ fun Route.notificationRoutes() {
         writeRateLimit {
             post("send") {
                 val body = call.receive<SendNotificationRequest>()
-                call.respondCreated(
-                    repo.send(
-                        actorUserId = call.currentUserId,
-                        actorType = call.getCurrentUserType(),
-                        userId = body.userId,
-                        title = body.title,
-                        body = body.body,
-                        channel = body.channel,
-                        type = body.type,
-                    ),
-                )
+                call.respondCreated(call.respondSend(repo, body))
             }.describe {
                 summary = "Send notification"
                 description = "Admins may target anyone; sellers only their own customers"
@@ -130,20 +121,24 @@ fun Route.sellerNotificationRoutes() {
     writeRateLimit {
         post("send") {
             val body = call.receive<SendNotificationRequest>()
-            call.respondCreated(
-                repo.send(
-                    actorUserId = call.currentUserId,
-                    actorType = call.getCurrentUserType(),
-                    userId = body.userId,
-                    title = body.title,
-                    body = body.body,
-                    channel = body.channel,
-                    type = body.type,
-                ),
-            )
+            call.respondCreated(call.respondSend(repo, body))
         }.describe {
             summary = "Seller: notify one of my customers"
             requestBody { jsonBody<SendNotificationRequest>() }
         }
     }
 }
+
+private suspend fun ApplicationCall.respondSend(
+    repo: NotificationRepository,
+    body: SendNotificationRequest,
+): NotificationResponse =
+    repo.send(
+        actorUserId = currentUserId,
+        actorType = getCurrentUserType(),
+        userId = body.userId,
+        title = body.title,
+        body = body.body,
+        channel = body.channel,
+        type = body.type,
+    )

@@ -23,6 +23,8 @@ import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
 
 val appMicrometerRegistry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
 
+private val LOOPBACK_HOSTS = setOf("localhost", "127.0.0.1", "0:0:0:0:0:0:0:1", "::1")
+
 fun Application.configureMetrics() {
     install(MicrometerMetrics) {
         registry = appMicrometerRegistry
@@ -41,7 +43,7 @@ fun Application.configureMetrics() {
             // Internal endpoint: token auth when METRICS_TOKEN is set, loopback-only otherwise.
             val expected = DotEnvConfig.metricsToken
             val provided = call.request.headers["X-Metrics-Token"]
-            val loopback = call.request.local.remoteHost in listOf("localhost", "127.0.0.1", "0:0:0:0:0:0:0:1", "::1")
+            val loopback = call.request.local.remoteHost in LOOPBACK_HOSTS
             // Behind a proxy the socket peer can be loopback for every client;
             // never allow the unauthenticated fallback when proxy headers are trusted.
             val loopbackAllowed = !DotEnvConfig.forceHttps && !DotEnv.getBoolean("TRUST_PROXY", false)

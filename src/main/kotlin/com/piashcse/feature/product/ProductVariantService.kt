@@ -1,7 +1,9 @@
 package com.piashcse.feature.product
 
+import com.piashcse.constants.InventoryStatus
 import com.piashcse.constants.Message
 import com.piashcse.constants.ProductStatus
+import com.piashcse.constants.ShopStatus
 import com.piashcse.database.entities.InventoryDAO
 import com.piashcse.database.entities.ProductDAO
 import com.piashcse.database.entities.ProductOptionDAO
@@ -12,6 +14,7 @@ import com.piashcse.database.entities.ProductVariantDAO
 import com.piashcse.database.entities.ProductVariantOptionDAO
 import com.piashcse.database.entities.ProductVariantOptionTable
 import com.piashcse.database.entities.ProductVariantTable
+import com.piashcse.database.entities.ShopDAO
 import com.piashcse.database.entities.WarehouseDAO
 import com.piashcse.database.entities.WarehouseTable
 import com.piashcse.database.entities.optionResponses
@@ -39,6 +42,15 @@ import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import java.math.BigDecimal
+import java.math.RoundingMode
+
+private fun validateVariantTextLengths(
+    sku: String?,
+    name: String?,
+) {
+    if (sku != null && sku.length > 100) throw ValidationException("SKU must be at most 100 characters")
+    if (name != null && name.length > 150) throw ValidationException("Variant name must be at most 150 characters")
+}
 
 @Serializable
 data class ProductVariantUpdateRequest(
@@ -60,8 +72,7 @@ data class ProductVariantUpdateRequest(
         validateDiscountPrice(price, discountPrice)
         if (sku != null && sku.isBlank()) throw ValidationException("SKU cannot be blank")
         if (name != null && name.isBlank()) throw ValidationException("Variant name cannot be blank")
-        if (sku != null && sku.length > 100) throw ValidationException("SKU must be at most 100 characters")
-        if (name != null && name.length > 150) throw ValidationException("Variant name must be at most 150 characters")
+        validateVariantTextLengths(sku, name)
         imageUrl?.let { CatalogValidation.validateImageUrl(it, "imageUrl") }
     }
 }
@@ -83,8 +94,7 @@ data class ProductVariantRequest(
     init {
         if (sku.isBlank()) throw ValidationException("SKU is required")
         if (name.isBlank()) throw ValidationException("Variant name is required")
-        if (sku.length > 100) throw ValidationException("SKU must be at most 100 characters")
-        if (name.length > 150) throw ValidationException("Variant name must be at most 150 characters")
+        validateVariantTextLengths(sku, name)
         price.requirePositivePrice("Variant price")
         validateDiscountPrice(price, discountPrice)
         imageUrl?.let { CatalogValidation.validateImageUrl(it, "imageUrl") }
@@ -174,7 +184,7 @@ class ProductVariantService(
                         stockQuantity = 0
                         minimumStockLevel = 10
                         maximumStockLevel = 1000
-                        status = com.piashcse.constants.InventoryStatus.OUT_OF_STOCK
+                        status = InventoryStatus.OUT_OF_STOCK
                     }
                 }
             }
@@ -295,9 +305,7 @@ class ProductVariantService(
     ) {
         query {
             val product = requireOwnedProduct(actorUserId, productId)
-            val option = ProductOptionDAO.findById(optionId) ?: optionId.throwNotFound("Option")
-            if (option.productId.value != product.id.value) throw ValidationException("Option does not belong to this product")
-            option.delete()
+            requireOwnedOption(product.id.value, optionId).delete()
         }
         invalidateCatalog()
     }
@@ -310,8 +318,7 @@ class ProductVariantService(
     ): ProductOptionValueResponse =
         query {
             val product = requireOwnedProduct(actorUserId, productId)
-            val option = ProductOptionDAO.findById(optionId) ?: optionId.throwNotFound("Option")
-            if (option.productId.value != product.id.value) throw ValidationException("Option does not belong to this product")
+            val option = requireOwnedOption(product.id.value, optionId)
             ProductOptionValueDAO.new {
                 this.optionId = option.id
                 value = request.value
@@ -344,14 +351,19 @@ class ProductVariantService(
             ProductDAO.findById(productId)?.takeIf { it.deletedAt == null }
                 ?: productId.throwNotFound("Product")
         product.shopId?.value?.let { shopId ->
-            val shop =
-                com.piashcse.database.entities.ShopDAO.findById(shopId)
-                    ?: productId.throwNotFound("Product")
-            if (shop.status != com.piashcse.constants.ShopStatus.APPROVED) {
-                productId.throwNotFound("Product")
-            }
+            val shop = ShopDAO.findById(shopId) ?: productId.throwNotFound("Product")
+            if (shop.status != ShopStatus.APPROVED) productId.throwNotFound("Product")
         }
         return product
+    }
+
+    private fun requireOwnedOption(
+        productId: String,
+        optionId: String,
+    ): ProductOptionDAO {
+        val option = ProductOptionDAO.findById(optionId) ?: optionId.throwNotFound("Option")
+        if (option.productId.value != productId) throw ValidationException("Option does not belong to this product")
+        return option
     }
 
     private fun requireOwnedProduct(
@@ -411,8 +423,8 @@ class ProductVariantService(
     ): BigDecimal? =
         discountPrice?.let {
             price.subtract(it)
-                .divide(price, 4, java.math.RoundingMode.HALF_UP)
+                .divide(price, 4, RoundingMode.HALF_UP)
                 .multiply(BigDecimal(100))
-                .setScale(2, java.math.RoundingMode.HALF_UP)
+                .setScale(2, RoundingMode.HALF_UP)
         }
 }

@@ -30,6 +30,7 @@ import com.piashcse.model.response.RatingBucket
 import com.piashcse.model.response.ReviewRatingResponse
 import com.piashcse.model.response.ReviewSummaryResponse
 import com.piashcse.utils.common.PaginatedResponse
+import com.piashcse.utils.common.PaginationMetadata
 import com.piashcse.utils.extension.*
 import com.piashcse.utils.validator.ForbiddenException
 import com.piashcse.utils.validator.ValidationException
@@ -43,23 +44,22 @@ import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 class ReviewRatingRepositoryImpl : ReviewRatingRepository {
+    // Single SQL aggregate instead of five per-star count queries.
+    private fun activeRatingCounts(productId: String): Map<Int, Int> =
+        ReviewRatingTable
+            .select(ReviewRatingTable.rating, ReviewRatingTable.id.count())
+            .where {
+                (ReviewRatingTable.productId eq productId) and
+                    (ReviewRatingTable.status eq ReviewStatus.ACTIVE)
+            }.groupBy(ReviewRatingTable.rating)
+            .associate { row -> row[ReviewRatingTable.rating] to row[ReviewRatingTable.id.count()].toInt() }
+
     private fun recalculateProductRating(productId: String) {
         val product = ProductDAO.findById(productId) ?: return
-        // Single SQL aggregate instead of five per-star count queries.
-        val rows =
-            ReviewRatingTable
-                .select(ReviewRatingTable.rating, ReviewRatingTable.id.count())
-                .where {
-                    (ReviewRatingTable.productId eq productId) and
-                        (ReviewRatingTable.status eq ReviewStatus.ACTIVE)
-                }.groupBy(ReviewRatingTable.rating)
-                .toList()
-        val counts =
-            rows.associate { row ->
-                row[ReviewRatingTable.rating] to row[ReviewRatingTable.id.count()].toInt()
-            }
+        val counts = activeRatingCounts(productId)
         val totalReviews = counts.values.sum()
         if (totalReviews == 0) {
             product.rating = BigDecimal.ZERO
@@ -68,8 +68,32 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
             val weighted = counts.entries.sumOf { (rating, count) -> rating * count }
             product.rating =
                 BigDecimal(weighted)
-                    .divide(BigDecimal(totalReviews), 2, java.math.RoundingMode.HALF_UP)
+                    .divide(BigDecimal(totalReviews), 2, RoundingMode.HALF_UP)
             product.totalReviews = totalReviews
+        }
+    }
+
+    private fun requireValidRating(rating: Int) {
+        if (rating < 1 || rating > 5) throw ValidationException(Message.Validation.RATING_OUT_OF_RANGE)
+    }
+
+    private fun saveImages(
+        reviewId: EntityID<String>,
+        images: List<String>,
+    ) {
+        images.forEachIndexed { index, url ->
+            ReviewImageDAO.new {
+                this.reviewId = reviewId
+                imageUrl = url
+                sortOrder = index
+            }
+        }
+    }
+
+    private fun ReviewRatingDAO.requireOwnedActive(userId: String) {
+        verifyOwnership(userId, "review") { r -> r.userId.value }
+        if (status != ReviewStatus.ACTIVE) {
+            throw ValidationException("Only active reviews can be edited")
         }
     }
 
@@ -91,16 +115,7 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
 
     override suspend fun getReviewSummary(productId: String): ReviewSummaryResponse =
         query {
-            val counts = (1..5).associateWith { 0 }.toMutableMap()
-            ReviewRatingTable
-                .select(ReviewRatingTable.rating, ReviewRatingTable.id.count())
-                .where {
-                    (ReviewRatingTable.productId eq productId) and
-                        (ReviewRatingTable.status eq ReviewStatus.ACTIVE)
-                }.groupBy(ReviewRatingTable.rating)
-                .forEach { row ->
-                    counts[row[ReviewRatingTable.rating]] = row[ReviewRatingTable.id.count()].toInt()
-                }
+            val counts = activeRatingCounts(productId)
             val total = counts.values.sum()
             val weighted = counts.entries.sumOf { (rating, count) -> rating * count }
             val average =
@@ -108,7 +123,7 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
                     0.0
                 } else {
                     BigDecimal(weighted)
-                        .divide(BigDecimal(total), 2, java.math.RoundingMode.HALF_UP)
+                        .divide(BigDecimal(total), 2, RoundingMode.HALF_UP)
                         .toDouble()
                 }
             ReviewSummaryResponse(
@@ -144,7 +159,7 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
             val images = imagesFor(rows.map { it.id })
             PaginatedResponse(
                 rows.map { it.toReviewRatingResponse(images[it.id.value].orEmpty(), includeUserId = false) },
-                com.piashcse.utils.common.PaginationMetadata(totalCount, limit, offset),
+                PaginationMetadata(totalCount, limit, offset),
             )
         }
 
@@ -162,7 +177,7 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
             val images = imagesFor(rows.map { it.id })
             PaginatedResponse(
                 rows.map { it.toReviewRatingResponse(images[it.id.value].orEmpty(), includeModeration = true) },
-                com.piashcse.utils.common.PaginationMetadata(totalCount, limit, offset),
+                PaginationMetadata(totalCount, limit, offset),
             )
         }
 
@@ -172,9 +187,7 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
     ): ReviewRatingResponse {
         val response =
             query {
-                if (reviewRating.rating < 1 || reviewRating.rating > 5) {
-                    throw ValidationException(Message.Validation.RATING_OUT_OF_RANGE)
-                }
+                requireValidRating(reviewRating.rating)
                 validateContent(reviewRating.reviewText, reviewRating.title)
                 CatalogValidation.validateImageUrls(
                     reviewRating.images,
@@ -218,13 +231,7 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
                             isVerifiedPurchase = verified
                             status = ReviewStatus.ACTIVE
                         }
-                    reviewRating.images.forEachIndexed { index, url ->
-                        ReviewImageDAO.new {
-                            this.reviewId = review.id
-                            imageUrl = url
-                            sortOrder = index
-                        }
-                    }
+                    saveImages(review.id, reviewRating.images)
                     recalculateProductRating(reviewRating.productId)
                     val created = review.toResponseWithImages()
                     OutboxPublisher.enqueueTx(
@@ -252,16 +259,11 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
         title: String?,
     ): ReviewRatingResponse =
         query {
-            if (rating < 1 || rating > 5) {
-                throw ValidationException(Message.Validation.RATING_OUT_OF_RANGE)
-            }
+            requireValidRating(rating)
             validateContent(review, title)
             ReviewRatingDAO.find { ReviewRatingTable.id eq reviewId }
                 .singleOrNull()?.let {
-                    it.verifyOwnership(userId, "review") { r -> r.userId.value }
-                    if (it.status != ReviewStatus.ACTIVE) {
-                        throw ValidationException("Only active reviews can be edited")
-                    }
+                    it.requireOwnedActive(userId)
                     it.reviewText = review.trim()
                     it.rating = rating
                     if (title != null) it.title = title.trim()
@@ -322,19 +324,10 @@ class ReviewRatingRepositoryImpl : ReviewRatingRepository {
     ): ReviewRatingResponse =
         query {
             val review = ReviewRatingDAO.findById(reviewId) ?: reviewId.throwNotFound("Review")
-            review.verifyOwnership(userId, "review") { r -> r.userId.value }
-            if (review.status != ReviewStatus.ACTIVE) {
-                throw ValidationException("Only active reviews can be edited")
-            }
+            review.requireOwnedActive(userId)
             CatalogValidation.validateImageUrls(images, maxCount = ReviewRatingRequest.MAX_IMAGES)
             ReviewImageDAO.find { ReviewImageTable.reviewId eq review.id }.forEach { it.delete() }
-            images.forEachIndexed { index, url ->
-                ReviewImageDAO.new {
-                    this.reviewId = review.id
-                    imageUrl = url
-                    sortOrder = index
-                }
-            }
+            saveImages(review.id, images)
             review.toResponseWithImages()
         }
 

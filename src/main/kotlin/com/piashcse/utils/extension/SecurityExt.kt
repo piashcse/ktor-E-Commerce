@@ -10,6 +10,7 @@ import com.piashcse.database.entities.ShopMemberTable
 import com.piashcse.database.entities.ShopTable
 import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.base.BaseEntity
+import com.piashcse.feature.rbac.resolveShopPermissions
 import com.piashcse.utils.validator.ForbiddenException
 import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.and
@@ -60,8 +61,7 @@ suspend fun requireShopPermission(
     shopId: String,
     permission: Permission,
 ) {
-    val permissions =
-        com.piashcse.feature.rbac.resolveShopPermissions(userId, shopId)
+    val permissions = resolveShopPermissions(userId, shopId)
     if (permission.code !in permissions && permission.name !in permissions) {
         throw ForbiddenException("Permission Denied: missing ${permission.code}")
     }
@@ -99,7 +99,7 @@ fun requireOrderAccess(
 ) {
     // Cheap checks first — seller lookup hits the DB, so admins/owners skip it.
     if (orderUserId == callerUserId) return
-    if (callerType in listOf(UserType.ADMIN, UserType.SUPER_ADMIN)) return
+    if (callerType == UserType.ADMIN || callerType == UserType.SUPER_ADMIN) return
     val isSeller = orderShopId?.let { sellerOwnsShop(callerUserId, it) } == true
     if (!isSeller) throw ForbiddenException(Message.Orders.UNAUTHORIZED)
 }

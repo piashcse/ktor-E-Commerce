@@ -35,8 +35,12 @@ class InventoryRepositoryImpl : InventoryRepository {
     private fun requireOwnedProduct(
         actorUserId: String,
         productId: String,
+    ): ProductDAO = requireProductForShop(requireSellerShopId(actorUserId), productId)
+
+    private fun requireProductForShop(
+        shopId: String,
+        productId: String,
     ): ProductDAO {
-        val shopId = requireSellerShopId(actorUserId)
         val product = ProductDAO.findById(productId) ?: productId.throwNotFound("Product")
         if (product.shopId?.value != shopId) throw ForbiddenException(Message.Errors.FORBIDDEN)
         return product
@@ -134,37 +138,40 @@ class InventoryRepositoryImpl : InventoryRepository {
             throw error
         }
 
+    private fun validateUpsertRequest(inventoryRequest: InventoryRequest) {
+        inventoryRequest.productId.requireNotBlank("Product ID")
+        inventoryRequest.shopId.requireNotBlank("Shop ID")
+        if (inventoryRequest.stockQuantity < 0) throw ValidationException(Message.Inventory.NEGATIVE_STOCK)
+        if (inventoryRequest.reservedQuantity < 0) {
+            throw ValidationException(Message.Validation.negativeValue("Reserved quantity"))
+        }
+        if (inventoryRequest.reservedQuantity > inventoryRequest.stockQuantity) {
+            throw ValidationException("Reserved quantity cannot exceed stock quantity")
+        }
+        if (inventoryRequest.minimumStockLevel != null && inventoryRequest.minimumStockLevel < 0) {
+            throw ValidationException(Message.Validation.negativeValue("Minimum stock level"))
+        }
+        if (inventoryRequest.maximumStockLevel != null && inventoryRequest.maximumStockLevel < 0) {
+            throw ValidationException(Message.Validation.negativeValue("Maximum stock level"))
+        }
+        if (inventoryRequest.maximumStockLevel != null &&
+            inventoryRequest.maximumStockLevel < inventoryRequest.stockQuantity
+        ) {
+            throw ValidationException("Maximum stock level cannot be below the current stock quantity")
+        }
+    }
+
     override suspend fun createOrUpdateInventory(
         inventoryRequest: InventoryRequest,
         actorUserId: String,
     ): InventoryResponse =
         inventoryWrite {
-            inventoryRequest.productId.requireNotBlank("Product ID")
-            inventoryRequest.shopId.requireNotBlank("Shop ID")
-            if (inventoryRequest.stockQuantity < 0) throw ValidationException(Message.Inventory.NEGATIVE_STOCK)
-            if (inventoryRequest.reservedQuantity < 0) {
-                throw ValidationException(Message.Validation.negativeValue("Reserved quantity"))
-            }
-            if (inventoryRequest.reservedQuantity > inventoryRequest.stockQuantity) {
-                throw ValidationException("Reserved quantity cannot exceed stock quantity")
-            }
-            if (inventoryRequest.minimumStockLevel != null && inventoryRequest.minimumStockLevel < 0) {
-                throw ValidationException(Message.Validation.negativeValue("Minimum stock level"))
-            }
-            if (inventoryRequest.maximumStockLevel != null && inventoryRequest.maximumStockLevel < 0) {
-                throw ValidationException(Message.Validation.negativeValue("Maximum stock level"))
-            }
-            if (inventoryRequest.maximumStockLevel != null &&
-                inventoryRequest.maximumStockLevel < inventoryRequest.stockQuantity
-            ) {
-                throw ValidationException("Maximum stock level cannot be below the current stock quantity")
-            }
+            validateUpsertRequest(inventoryRequest)
 
             val sellerShopId = requireSellerShopId(actorUserId)
             if (inventoryRequest.shopId != sellerShopId) throw ForbiddenException(Message.Errors.FORBIDDEN)
 
-            val product = ProductDAO.findById(inventoryRequest.productId) ?: inventoryRequest.productId.throwNotFound("Product")
-            if (product.shopId?.value != sellerShopId) throw ForbiddenException(Message.Errors.FORBIDDEN)
+            val product = requireProductForShop(sellerShopId, inventoryRequest.productId)
             val variant = requireVariant(product.id.value, inventoryRequest.variantId)
             val warehouse = resolveWarehouse(sellerShopId, inventoryRequest.warehouseId)
 

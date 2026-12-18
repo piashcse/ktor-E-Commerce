@@ -8,7 +8,6 @@ import com.piashcse.event.OrderPlacedEvent
 import com.piashcse.event.OutboxAggregate
 import com.piashcse.event.OutboxPublisher
 import com.piashcse.feature.config.StorefrontSettings
-import com.piashcse.feature.coupon.CouponLine
 import com.piashcse.feature.coupon.CouponRules
 import com.piashcse.feature.coupon.toSnapshot
 import com.piashcse.feature.loyalty.LoyaltyService
@@ -30,12 +29,16 @@ import com.piashcse.utils.validator.ConflictException
 import com.piashcse.utils.validator.ValidationException
 import kotlinx.coroutines.CancellationException
 import org.jetbrains.exposed.v1.core.*
+import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.*
+
+internal val offlinePaymentMethods = setOf(PaymentMethod.COD, PaymentMethod.BANK_TRANSFER)
 
 /** Order placement / checkout write-side use case. */
 class OrderPlacementService(
@@ -232,19 +235,21 @@ class OrderPlacementService(
         fingerprint: String,
     ): CheckoutQuote {
         val today = LocalDate.now(ZoneOffset.UTC).format(DateTimeFormatter.BASIC_ISO_DATE)
+        val pickupWarehouseId = context.pickupWarehouse?.id?.value
+        val offline = checkoutRequest.paymentMethod in offlinePaymentMethods
         val orders = mutableListOf<OrderDAO>()
         val itemsByKey = mutableMapOf<String, OrderItemDAO>()
         val shopSubtotalsUsd = linkedMapOf<String, BigDecimal>()
         context.itemsByShop.entries.forEachIndexed { index, (shopIdValue, items) ->
             val order = createOrderShell(context, shopIdValue, index, userId, checkoutRequest, currency, fxRate, today, fingerprint)
             orders.add(order)
+            val shopEntityId = shopIdValue.entityID(ShopTable)
             var shopUsdSubTotal = BigDecimal.ZERO
             items.forEach { cartItem ->
                 val product =
                     context.productsMap[cartItem.productId.value]
                         ?: cartItem.productId.value.throwNotFound("Product")
                 val variant = resolveCheckoutVariant(product, cartItem, context.variantsMap)
-                val pickupWarehouseId = context.pickupWarehouse?.id?.value
                 if (!product.isDigital) {
                     val available =
                         if (pickupWarehouseId != null) {
@@ -269,7 +274,7 @@ class OrderPlacementService(
                         orderId = order.id
                         productId = product.id
                         variantId = variant?.id
-                        this.shopId = shopIdValue.entityID(ShopTable)
+                        shopId = shopEntityId
                         quantity = cartItem.quantity
                         price = unitPrice
                         total = itemTotal
@@ -298,46 +303,63 @@ class OrderPlacementService(
                     }
                 product.addSales(cartItem.quantity)
 
-                val offline =
-                    checkoutRequest.paymentMethod in
-                        listOf(PaymentMethod.COD, PaymentMethod.BANK_TRANSFER)
                 val expiresAt = currentUtc().plusHours(if (offline) 24L * 30 else 24)
                 if (product.isDigital) {
                     // Digital lines have no inventory row, but still get a
                     // reservation window so the cleanup job can auto-cancel
                     // unpaid digital checkouts like physical ones.
-                    StockReservationDAO.new {
-                        this.orderId = order.id
-                        this.orderItemId = orderItem.id
-                        this.productId = product.id
-                        this.variantId = variant?.id
-                        this.shopId = shopIdValue.entityID(ShopTable)
-                        this.warehouseId = null
-                        this.quantity = cartItem.quantity
-                        this.restoredQuantity = 0
-                        this.status = ReservationStatus.ACTIVE
-                        this.expiresAt = expiresAt
-                    }
+                    createStockReservation(
+                        order,
+                        orderItem,
+                        product,
+                        variant,
+                        shopEntityId,
+                        cartItem.quantity,
+                        null,
+                        expiresAt,
+                    )
                 } else {
                     allocations.forEach { allocation ->
-                        StockReservationDAO.new {
-                            this.orderId = order.id
-                            this.orderItemId = orderItem.id
-                            this.productId = product.id
-                            this.variantId = variant?.id
-                            this.shopId = shopIdValue.entityID(ShopTable)
-                            this.warehouseId = allocation.warehouseId.entityID(WarehouseTable)
-                            this.quantity = allocation.quantity
-                            this.restoredQuantity = 0
-                            this.status = ReservationStatus.ACTIVE
-                            this.expiresAt = expiresAt
-                        }
+                        createStockReservation(
+                            order,
+                            orderItem,
+                            product,
+                            variant,
+                            shopEntityId,
+                            allocation.quantity,
+                            allocation.warehouseId,
+                            expiresAt,
+                        )
                     }
                 }
             }
             shopSubtotalsUsd[shopIdValue] = Money.scale2(shopUsdSubTotal)
         }
         return CheckoutQuote(orders, itemsByKey, shopSubtotalsUsd)
+    }
+
+    private fun createStockReservation(
+        order: OrderDAO,
+        orderItem: OrderItemDAO,
+        product: ProductDAO,
+        variant: ProductVariantDAO?,
+        shopEntityId: EntityID<String>,
+        quantity: Int,
+        warehouseId: String?,
+        expiresAt: LocalDateTime,
+    ) {
+        StockReservationDAO.new {
+            this.orderId = order.id
+            this.orderItemId = orderItem.id
+            this.productId = product.id
+            this.variantId = variant?.id
+            this.shopId = shopEntityId
+            this.warehouseId = warehouseId?.entityID(WarehouseTable)
+            this.quantity = quantity
+            this.restoredQuantity = 0
+            this.status = ReservationStatus.ACTIVE
+            this.expiresAt = expiresAt
+        }
     }
 
     private fun createOrderShell(
@@ -432,44 +454,9 @@ class OrderPlacementService(
         checkoutReference: String,
     ) {
         val pricingLines =
-            context.cartItems.map { cartItem ->
-                val product =
-                    context.productsMap[cartItem.productId.value]
-                        ?: throw ValidationException(Message.Orders.PRODUCT_NOT_FOUND)
-                val variant = cartItem.variantId?.value?.let { context.variantsMap[it] }
-                val shopId =
-                    product.shopId?.value
-                        ?: throw ValidationException(Message.Orders.productDoesNotBelongToShop(product.id.value))
-                val taxQuote =
-                    taxService.resolve(
-                        country = context.taxCountry,
-                        region = context.taxRegion,
-                        categoryId = product.categoryId.value,
-                        taxClassId = product.taxClassId?.value,
-                        userId = userId,
-                        businessTaxId = checkoutRequest.businessTaxId,
-                    )
-                PricingLineInput(
-                    key = cartItem.id.value,
-                    shopId = shopId,
-                    productId = product.id.value,
-                    categoryId = product.categoryId.value,
-                    taxQuote = taxQuote,
-                    unitPriceUsd = PricingService.unitPriceUsd(product, variant),
-                    quantity = cartItem.quantity,
-                    isDigital = product.isDigital,
-                    freeShipping = product.freeShipping,
-                )
-            }
+            CheckoutPricing.pricingLines(context, taxService, userId, checkoutRequest.businessTaxId)
         val shippingTaxQuote =
-            taxService.resolve(
-                country = context.taxCountry,
-                region = context.taxRegion,
-                categoryId = null,
-                taxClassId = null,
-                userId = userId,
-                businessTaxId = checkoutRequest.businessTaxId,
-            )
+            CheckoutPricing.shippingTaxQuote(context, taxService, userId, checkoutRequest.businessTaxId)
         val rawCoupon = checkoutRequest.couponCode?.trim()?.takeIf { it.isNotBlank() }
         val normalizedCoupon = rawCoupon?.let { CouponRules.normalize(it) }
         var couponDao: CouponDAO? = null
@@ -482,16 +469,7 @@ class OrderPlacementService(
             couponDao = loadedCoupon
             val snapshot = loadedCoupon.toSnapshot()
             couponSnapshot = snapshot
-            val couponLines =
-                pricingLines.map {
-                    CouponLine(
-                        productShopId = it.shopId,
-                        productCategoryId = it.categoryId,
-                        unitPriceUsd = it.unitPriceUsd,
-                        quantity = it.quantity,
-                    )
-                }
-            val eligibleUsd = CouponRules.eligibleSubtotalUsd(snapshot, couponLines)
+            val eligibleUsd = CouponCheckoutSupport.eligibleSubtotalUsd(snapshot, pricingLines)
             CouponRules.eligibilityError(snapshot, eligibleUsd)?.let { throw ValidationException(it) }
             couponDiscountUsd = CouponRules.discountUsd(snapshot, eligibleUsd)
         } else {
@@ -709,8 +687,7 @@ class OrderPlacementService(
     private fun createOfflinePayments(orders: List<OrderDAO>) {
         val payable =
             orders.filter {
-                it.total > BigDecimal.ZERO &&
-                    it.paymentMethod in listOf(PaymentMethod.COD, PaymentMethod.BANK_TRANSFER)
+                it.total > BigDecimal.ZERO && it.paymentMethod in offlinePaymentMethods
             }
         if (payable.isEmpty()) return
         val existing =

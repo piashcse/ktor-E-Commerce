@@ -47,11 +47,12 @@ internal fun requireQuoteAccess(
     throw ForbiddenException("Quote belongs to another account")
 }
 
-internal fun generatePoNumber(): String =
-    "PO-${currentUtc().toLocalDate().toString().replace("-", "")}-${UUID.randomUUID().toString().take(6).uppercase()}"
+internal fun generateDocumentNumber(prefix: String): String =
+    "$prefix-${currentUtc().toLocalDate().toString().replace("-", "")}-${UUID.randomUUID().toString().take(6).uppercase()}"
 
-internal fun generateInvoiceNumber(): String =
-    "INV-${currentUtc().toLocalDate().toString().replace("-", "")}-${UUID.randomUUID().toString().take(6).uppercase()}"
+internal fun generatePoNumber(): String = generateDocumentNumber("PO")
+
+internal fun generateInvoiceNumber(): String = generateDocumentNumber("INV")
 
 internal fun B2bQuoteDAO.toResponse() =
     QuoteResponse(

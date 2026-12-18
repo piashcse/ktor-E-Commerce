@@ -1,25 +1,23 @@
 package com.piashcse.feature.order
 
 import com.piashcse.constants.Message
-import com.piashcse.database.entities.CartItemDAO
 import com.piashcse.database.entities.CouponDAO
 import com.piashcse.database.entities.CouponTable
 import com.piashcse.database.entities.CouponUsageDAO
 import com.piashcse.database.entities.CouponUsageTable
-import com.piashcse.database.entities.ProductDAO
-import com.piashcse.database.entities.ProductVariantDAO
 import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.base.currentUtc
 import com.piashcse.feature.coupon.CouponLine
 import com.piashcse.feature.coupon.CouponRules
+import com.piashcse.feature.coupon.CouponSnapshot
 import com.piashcse.feature.coupon.toSnapshot
-import com.piashcse.service.PricingService
 import com.piashcse.utils.extension.entityID
 import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import java.math.BigDecimal
 
-/** Coupon lookup and line construction shared by placement and checkout preview. */
+/** Coupon lookup and pricing helpers shared by placement and checkout preview. */
 internal object CouponCheckoutSupport {
     /**
      * Loads and validates a coupon for the current pricing path. User/usage
@@ -48,19 +46,36 @@ internal object CouponCheckoutSupport {
         return coupon
     }
 
-    fun lines(
-        items: List<CartItemDAO>,
-        products: Map<String, ProductDAO>,
-        variants: Map<String, ProductVariantDAO>,
-    ): List<CouponLine> =
-        items.mapNotNull { item ->
-            products[item.productId.value]?.let { product ->
-                CouponLine(
-                    productShopId = product.shopId?.value,
-                    productCategoryId = product.categoryId.value,
-                    unitPriceUsd = PricingService.unitPriceUsd(product, item.variantId?.value?.let(variants::get)),
-                    quantity = item.quantity,
-                )
-            }
+    private fun couponLines(lines: List<PricingLineInput>): List<CouponLine> =
+        lines.map {
+            CouponLine(
+                productShopId = it.shopId,
+                productCategoryId = it.categoryId,
+                unitPriceUsd = it.unitPriceUsd,
+                quantity = it.quantity,
+            )
         }
+
+    fun eligibleSubtotalUsd(
+        coupon: CouponSnapshot,
+        lines: List<PricingLineInput>,
+    ): BigDecimal = CouponRules.eligibleSubtotalUsd(coupon, couponLines(lines))
+
+    /** Validates coupon eligibility/usage for a quote and returns its USD discount. */
+    fun quoteDiscount(
+        coupon: CouponSnapshot,
+        lines: List<PricingLineInput>,
+    ): BigDecimal {
+        val eligibleUsd = eligibleSubtotalUsd(coupon, lines)
+        CouponRules.eligibilityError(coupon, eligibleUsd)?.let { throw ValidationException(it) }
+        val eligibleShopCount =
+            lines.filter { CouponRules.matches(coupon, it.shopId, it.categoryId) }
+                .map { it.shopId }
+                .distinct()
+                .size
+        if (coupon.usageLimit != null && coupon.usageCount + eligibleShopCount > coupon.usageLimit) {
+            throw ValidationException(Message.Orders.COUPON_LIMIT_REACHED)
+        }
+        return CouponRules.discountUsd(coupon, eligibleUsd)
+    }
 }

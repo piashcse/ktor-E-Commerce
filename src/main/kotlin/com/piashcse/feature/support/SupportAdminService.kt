@@ -49,14 +49,7 @@ class SupportAdminService {
     suspend fun adminTicket(ticketId: String): TicketResponse =
         readQuery {
             val ticket = SupportTicketDAO.findById(ticketId) ?: ticketId.throwNotFound("Ticket")
-            TicketResponse(
-                ticket = ticket.toSummary(),
-                messages =
-                    SupportMessageDAO.find { SupportMessageTable.ticketId eq ticket.id }
-                        .orderBy(SupportMessageTable.createdAt to SortOrder.ASC)
-                        .map { it.toResponse() },
-                attachments = ticketAttachments(ticket.id.value),
-            )
+            adminTicketTx(ticket)
         }
 
     suspend fun adminReply(

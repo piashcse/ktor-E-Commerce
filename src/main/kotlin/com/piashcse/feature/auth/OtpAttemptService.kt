@@ -12,29 +12,24 @@ import java.util.*
 
 /** Registration/reset OTP attempt tracking and lockouts. */
 class OtpAttemptService {
+    private fun findAttempt(
+        userId: EntityID<String>,
+        purpose: String,
+        forUpdate: Boolean,
+    ): OtpAttemptDAO? {
+        val query = OtpAttemptDAO.find { (OtpAttemptTable.userId eq userId) and (OtpAttemptTable.purpose eq purpose) }
+        return (if (forUpdate) query.forUpdate() else query).singleOrNull()
+    }
+
     fun registrationAttempt(
         userId: EntityID<String>,
         forUpdate: Boolean = false,
-    ) = (
-        if (forUpdate) {
-            OtpAttemptDAO.find {
-                (OtpAttemptTable.userId eq userId) and (OtpAttemptTable.purpose eq "GENERAL")
-            }.forUpdate()
-        } else {
-            OtpAttemptDAO.find { (OtpAttemptTable.userId eq userId) and (OtpAttemptTable.purpose eq "GENERAL") }
-        }
-    ).singleOrNull()
+    ) = findAttempt(userId, "GENERAL", forUpdate)
 
     fun resetAttempt(
         userId: EntityID<String>,
         forUpdate: Boolean = false,
-    ) = (
-        if (forUpdate) {
-            OtpAttemptDAO.find { (OtpAttemptTable.userId eq userId) and (OtpAttemptTable.purpose eq "RESET") }.forUpdate()
-        } else {
-            OtpAttemptDAO.find { (OtpAttemptTable.userId eq userId) and (OtpAttemptTable.purpose eq "RESET") }
-        }
-    ).singleOrNull()
+    ) = findAttempt(userId, "RESET", forUpdate)
 
     fun recordLockedOtpFailure(
         user: UserDAO,

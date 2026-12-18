@@ -65,15 +65,14 @@ class NotificationSubscriber(
                         Money.str(event.total),
                         StorefrontLinks.orderTracking(event.orderNumber, event.email),
                     )
-                NotificationMessage(
-                    userId = event.userId,
-                    email = event.email,
-                    eventType = "ORDER_PLACED",
-                    title = content.title,
-                    body = content.body,
-                    resourceType = "ORDER",
-                    resourceId = event.orderId,
-                    dedupeKey = "ORDER_PLACED:${event.orderId}:${event.userId}",
+                buildMessage(
+                    event.userId,
+                    event.email,
+                    "ORDER_PLACED",
+                    content,
+                    "ORDER",
+                    event.orderId,
+                    "ORDER_PLACED:${event.orderId}:${event.userId}",
                 )
             }
             is OrderStatusChangedEvent -> {
@@ -84,42 +83,39 @@ class NotificationSubscriber(
                         event.trackingNumber,
                         StorefrontLinks.orderTracking(event.orderNumber, event.email),
                     )
-                NotificationMessage(
-                    userId = event.userId,
-                    email = event.email,
-                    eventType = "ORDER_${event.toStatus}",
-                    title = content.title,
-                    body = content.body,
-                    resourceType = "ORDER",
-                    resourceId = event.orderId,
-                    dedupeKey = "ORDER_${event.toStatus}:${event.orderId}:${event.userId}",
+                buildMessage(
+                    event.userId,
+                    event.email,
+                    "ORDER_${event.toStatus}",
+                    content,
+                    "ORDER",
+                    event.orderId,
+                    "ORDER_${event.toStatus}:${event.orderId}:${event.userId}",
                 )
             }
             is PaymentCompletedEvent -> {
                 val content = NotificationTemplates.paymentCompleted(Money.str(event.amount), event.orderId)
-                NotificationMessage(
-                    userId = event.userId,
-                    email = event.email,
-                    eventType = "PAYMENT_COMPLETED",
-                    title = content.title,
-                    body = content.body,
-                    resourceType = "PAYMENT",
-                    resourceId = event.paymentId,
-                    dedupeKey = "PAYMENT_COMPLETED:${event.paymentId}:${event.userId}",
+                buildMessage(
+                    event.userId,
+                    event.email,
+                    "PAYMENT_COMPLETED",
+                    content,
+                    "PAYMENT",
+                    event.paymentId,
+                    "PAYMENT_COMPLETED:${event.paymentId}:${event.userId}",
                 )
             }
             is RefundStatusChangedEvent -> {
                 val content =
                     NotificationTemplates.refundStatusChanged(event.refundId, event.fromStatus, event.toStatus, event.reason)
-                NotificationMessage(
-                    userId = event.userId,
-                    email = event.email,
-                    eventType = "REFUND_${event.toStatus}",
-                    title = content.title,
-                    body = content.body,
-                    resourceType = "REFUND",
-                    resourceId = event.refundId,
-                    dedupeKey = "REFUND_${event.toStatus}:${event.refundId}:${event.userId}",
+                buildMessage(
+                    event.userId,
+                    event.email,
+                    "REFUND_${event.toStatus}",
+                    content,
+                    "REFUND",
+                    event.refundId,
+                    "REFUND_${event.toStatus}:${event.refundId}:${event.userId}",
                 )
             }
             is RmaStatusChangedEvent -> {
@@ -130,28 +126,26 @@ class NotificationSubscriber(
                         event.toStatus,
                         event.note,
                     )
-                NotificationMessage(
-                    userId = event.userId,
-                    email = event.email,
-                    eventType = "RMA_${event.toStatus}",
-                    title = content.title,
-                    body = content.body,
-                    resourceType = "RMA",
-                    resourceId = event.rmaId,
-                    dedupeKey = "RMA_${event.toStatus}:${event.rmaId}:${event.userId}",
+                buildMessage(
+                    event.userId,
+                    event.email,
+                    "RMA_${event.toStatus}",
+                    content,
+                    "RMA",
+                    event.rmaId,
+                    "RMA_${event.toStatus}:${event.rmaId}:${event.userId}",
                 )
             }
             is UserRegisteredEvent -> {
                 val content = NotificationTemplates.welcome(event.userType)
-                NotificationMessage(
-                    userId = event.userId,
-                    email = event.email,
-                    eventType = "USER_REGISTERED",
-                    title = content.title,
-                    body = content.body,
-                    resourceType = "USER",
-                    resourceId = event.userId,
-                    dedupeKey = "USER_REGISTERED:${event.userId}",
+                buildMessage(
+                    event.userId,
+                    event.email,
+                    "USER_REGISTERED",
+                    content,
+                    "USER",
+                    event.userId,
+                    "USER_REGISTERED:${event.userId}",
                 )
             }
             is SendEmailEvent, is AdminActionEvent -> null
@@ -175,6 +169,25 @@ class NotificationSubscriber(
         messages += adminAlertMessagesFor(event)
         return messages
     }
+
+    private fun buildMessage(
+        userId: String,
+        email: String?,
+        eventType: String,
+        content: NotificationTemplates.Content,
+        resourceType: String,
+        resourceId: String?,
+        dedupeKey: String,
+    ) = NotificationMessage(
+        userId = userId,
+        email = email,
+        eventType = eventType,
+        title = content.title,
+        body = content.body,
+        resourceType = resourceType,
+        resourceId = resourceId,
+        dedupeKey = dedupeKey,
+    )
 
     private fun NotificationTemplates.Content.toMessage(
         userId: String,
@@ -374,7 +387,7 @@ class NotificationSubscriber(
     ): List<NotificationMessage> =
         query {
             UserDAO.find {
-                (UserTable.userType inList listOf(UserType.ADMIN, UserType.SUPER_ADMIN)) and (UserTable.isActive eq true)
+                (UserTable.userType inList ADMIN_USER_TYPES) and (UserTable.isActive eq true)
             }.map { user ->
                 NotificationMessage(
                     user.id.value,
@@ -389,6 +402,19 @@ class NotificationSubscriber(
             }
         }
 
+    private suspend fun dispatchMessages(messages: List<NotificationMessage>): List<Throwable> {
+        val failures = mutableListOf<Throwable>()
+        messages.forEach { message ->
+            runCatching {
+                val outcome = dispatcher.dispatch(message)
+                if (outcome.status == NotificationDeliveryOutcome.FAILED) {
+                    throw outcome.cause ?: IllegalStateException(outcome.message ?: "Notification dispatch failed")
+                }
+            }.onFailure { failures += it }
+        }
+        return failures
+    }
+
     override suspend fun onEvent(event: DomainEvent) {
         if (event is BackInStockEvent) {
             notifyStockAlerts(event)
@@ -397,28 +423,12 @@ class NotificationSubscriber(
         // Payout capture must propagate (see captureSellerPayout), so it runs outside
         // the non-fatal notification try/catch below.
         if (event is PaymentCompletedEvent) {
-            val failures = mutableListOf<Throwable>()
-            messagesFor(event).forEach { message ->
-                runCatching {
-                    val outcome = dispatcher.dispatch(message)
-                    if (outcome.status == NotificationDeliveryOutcome.FAILED) {
-                        throw outcome.cause ?: IllegalStateException(outcome.message ?: "Notification dispatch failed")
-                    }
-                }.onFailure { failures += it }
-            }
+            val failures = dispatchMessages(messagesFor(event))
             captureSellerPayout(event)
             failures.firstOrNull()?.let { throw it }
             return
         }
-        val failures = mutableListOf<Throwable>()
-        messagesFor(event).forEach { message ->
-            runCatching {
-                val outcome = dispatcher.dispatch(message)
-                if (outcome.status == NotificationDeliveryOutcome.FAILED) {
-                    throw outcome.cause ?: IllegalStateException(outcome.message ?: "Notification dispatch failed")
-                }
-            }.onFailure { failures += it }
-        }
+        val failures = dispatchMessages(messagesFor(event))
         // A failed email/SMS must reach the outbox ack policy so it is retried
         // instead of being marked delivered.
         failures.firstOrNull()?.let {
@@ -443,6 +453,7 @@ class NotificationSubscriber(
                         }
                 }.toList()
             }
+        if (alerts.isEmpty()) return
         val content =
             NotificationTemplates.backInStock(
                 product.name,
@@ -513,5 +524,9 @@ class NotificationSubscriber(
             log.error("Payout capture failed for order ${event.orderId}", e)
             throw e
         }
+    }
+
+    private companion object {
+        val ADMIN_USER_TYPES = listOf(UserType.ADMIN, UserType.SUPER_ADMIN)
     }
 }

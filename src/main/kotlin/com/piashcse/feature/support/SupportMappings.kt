@@ -31,9 +31,11 @@ internal fun sanitizeAttachmentFileName(raw: String): String {
     return cleaned.ifBlank { "attachment" }
 }
 
+internal fun normalizeAttachmentContentType(raw: String?): String? =
+    raw?.substringBefore(';')?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+
 internal fun sanitizeAttachmentContentType(raw: String?): String? {
-    val normalized = raw?.substringBefore(';')?.trim()?.lowercase()
-    if (normalized.isNullOrBlank()) return null
+    val normalized = normalizeAttachmentContentType(raw) ?: return null
     if (normalized !in SUPPORT_ATTACHMENT_TYPES) {
         throw ValidationException("Unsupported attachment content type: $normalized")
     }

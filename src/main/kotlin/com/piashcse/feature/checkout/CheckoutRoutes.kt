@@ -63,6 +63,12 @@ fun Route.checkoutRoutes() {
     suspend fun consentRequired(): Boolean =
         DotEnv.getBoolean("REQUIRE_POLICY_CONSENT", false) || featureFlags.isEnabled("require_policy_consent")
 
+    suspend fun requireGuestCheckoutEnabled() {
+        if (!featureFlags.isEnabled("guest_checkout")) {
+            throw ValidationException("Guest checkout is disabled")
+        }
+    }
+
     suspend fun requireConfiguredConsents(userId: String) {
         if (!consentRequired()) return
         PolicyType.values().filter { it.requiresConsent }.forEach { type ->
@@ -80,9 +86,7 @@ fun Route.checkoutRoutes() {
          * Place an order without an account (feature-flagged)
          */
         post("guest") {
-            if (!featureFlags.isEnabled("guest_checkout")) {
-                throw ValidationException("Guest checkout is disabled")
-            }
+            requireGuestCheckoutEnabled()
             val received = call.receive<GuestCheckoutRequest>()
             val body = received.copy(idempotencyKey = call.idempotencyKey(received.idempotencyKey))
             if (consentRequired() && !body.consentAccepted) {
@@ -103,9 +107,7 @@ fun Route.checkoutRoutes() {
          * Server-side quote for the guest checkout page (tax, shipping, coupon).
          */
         post("guest/summary") {
-            if (!featureFlags.isEnabled("guest_checkout")) {
-                throw ValidationException("Guest checkout is disabled")
-            }
+            requireGuestCheckoutEnabled()
             call.respondOk(guestCheckoutService.quote(call.receive<GuestCheckoutRequest>()))
         }.describe {
             summary = "Guest checkout quote"

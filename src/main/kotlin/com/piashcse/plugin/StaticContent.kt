@@ -9,6 +9,15 @@ import io.ktor.server.routing.openapi.*
 import io.ktor.utils.io.*
 import java.io.File
 
+private val STATIC_CACHE_CONTROL =
+    listOf(
+        CacheControl.MaxAge(
+            maxAgeSeconds = 3600,
+            visibility = CacheControl.Visibility.Public,
+            mustRevalidate = true,
+        ),
+    )
+
 /**
  * Serves public catalog/profile imagery. Refund evidence is deliberately NOT
  * mounted here: it is private and served through an authorization-checked route
@@ -27,15 +36,7 @@ fun Application.configureStaticContent() {
             if (!dir.exists()) dir.mkdirs()
             @OptIn(ExperimentalKtorApi::class)
             staticFiles("/uploads/$directory", dir) {
-                cacheControl { _ ->
-                    listOf(
-                        CacheControl.MaxAge(
-                            maxAgeSeconds = 3600,
-                            visibility = CacheControl.Visibility.Public,
-                            mustRevalidate = true,
-                        ),
-                    )
-                }
+                cacheControl { _ -> STATIC_CACHE_CONTROL }
             }.hide()
         }
     }

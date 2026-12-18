@@ -1,10 +1,14 @@
 package com.piashcse.feature.loyalty
 
 import com.piashcse.constants.AppConstants
+import com.piashcse.constants.PaymentStatus
 import com.piashcse.constants.ReferralStatus
 import com.piashcse.constants.WalletEntryType
+import com.piashcse.database.entities.OrderDAO
+import com.piashcse.database.entities.OrderTable
 import com.piashcse.database.entities.ReferralDAO
 import com.piashcse.database.entities.ReferralTable
+import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.WalletAccountDAO
 import com.piashcse.database.entities.WalletAccountTable
 import com.piashcse.database.entities.WalletLedgerDAO
@@ -32,22 +36,23 @@ class ReferralService {
     ): ReferralResponse {
         if (code.isBlank()) throw ValidationException("Referral code is required")
         val normalized = code.trim().uppercase()
+        val userEntity = userId.entityID(UserTable)
         val referrer =
             WalletAccountDAO.find { WalletAccountTable.referralCode eq normalized }.firstOrNull()
                 ?: throw ValidationException("Referral code not found")
         if (referrer.userId.value == userId) throw ValidationException("You cannot refer yourself")
         val alreadyPurchased =
-            com.piashcse.database.entities.OrderDAO.find {
-                (com.piashcse.database.entities.OrderTable.userId eq userId.entityID(com.piashcse.database.entities.UserTable)) and
-                    (com.piashcse.database.entities.OrderTable.paymentStatus eq com.piashcse.constants.PaymentStatus.COMPLETED)
+            OrderDAO.find {
+                (OrderTable.userId eq userEntity) and
+                    (OrderTable.paymentStatus eq PaymentStatus.COMPLETED)
             }.any()
         if (alreadyPurchased) throw ValidationException("Referral codes are only for new customers")
-        if (ReferralDAO.find { ReferralTable.refereeUserId eq userId.entityID(com.piashcse.database.entities.UserTable) }.any()) {
+        if (ReferralDAO.find { ReferralTable.refereeUserId eq userEntity }.any()) {
             throw ValidationException("A referral has already been claimed")
         }
         return ReferralDAO.new {
             this.referrerUserId = referrer.userId
-            this.refereeUserId = userId.entityID(com.piashcse.database.entities.UserTable)
+            this.refereeUserId = userEntity
             this.code = normalized
             this.status = ReferralStatus.PENDING
             this.rewardPoints = AppConstants.REFERRAL_REWARD_POINTS
@@ -57,16 +62,17 @@ class ReferralService {
 
     suspend fun listReferrals(userId: String): List<ReferralResponse> =
         query {
+            val userEntity = userId.entityID(UserTable)
             ReferralDAO.find {
-                (ReferralTable.referrerUserId eq userId.entityID(com.piashcse.database.entities.UserTable)) or
-                    (ReferralTable.refereeUserId eq userId.entityID(com.piashcse.database.entities.UserTable))
+                (ReferralTable.referrerUserId eq userEntity) or
+                    (ReferralTable.refereeUserId eq userEntity)
             }.map { it.toReferralResponse() }
         }
 
     fun completeReferralTx(refereeUserId: String) {
         val referral =
             ReferralDAO.find {
-                (ReferralTable.refereeUserId eq refereeUserId.entityID(com.piashcse.database.entities.UserTable)) and
+                (ReferralTable.refereeUserId eq refereeUserId.entityID(UserTable)) and
                     (ReferralTable.status eq ReferralStatus.PENDING)
             }.firstOrNull() ?: return
         val referrer = LoyaltyAccounts.accountFor(referral.referrerUserId.value)

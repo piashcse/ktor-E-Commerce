@@ -77,14 +77,7 @@ class RecommendationService(
             val candidates = validProducts(repository.findByIds(counts.keys))
             val ranked =
                 RecommendationRanking.rank(
-                    candidates.map {
-                        RecommendationCandidate(
-                            productId = it.id,
-                            score = counts[it.id] ?: 0,
-                            totalSales = it.totalSales,
-                            rating = it.rating,
-                        )
-                    },
+                    candidates.map { it.toCandidate(counts[it.id] ?: 0) },
                     capped,
                 )
             val products = repository.loadResponses(ranked)
@@ -152,12 +145,7 @@ class RecommendationService(
                                 } else {
                                     0
                                 }
-                            RecommendationCandidate(
-                                productId = candidate.id,
-                                score = categoryScore + brandScore + priceScore,
-                                totalSales = candidate.totalSales,
-                                rating = candidate.rating,
-                            )
+                            candidate.toCandidate(categoryScore + brandScore + priceScore)
                         },
                         capped,
                     )
@@ -207,15 +195,16 @@ class RecommendationService(
         limit: Int,
     ): List<String> =
         RecommendationRanking.rank(
-            candidates.map {
-                RecommendationCandidate(
-                    productId = it.id,
-                    score = if (it.subCategoryId == target.subCategoryId) 2 else 1,
-                    totalSales = it.totalSales,
-                    rating = it.rating,
-                )
-            },
+            candidates.map { it.toCandidate(if (it.subCategoryId == target.subCategoryId) 2 else 1) },
             limit,
+        )
+
+    private fun RecommendationProduct.toCandidate(score: Int) =
+        RecommendationCandidate(
+            productId = id,
+            score = score,
+            totalSales = totalSales,
+            rating = rating,
         )
 
     private suspend fun fallbackResponse(

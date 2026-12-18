@@ -23,10 +23,7 @@ import java.math.BigDecimal
 class B2bAccountService {
     suspend fun account(userId: String): B2bAccountResponse =
         query {
-            val account =
-                B2bAccountDAO.find { B2bAccountTable.userId eq userId.entityID(UserTable) }
-                    .firstOrNull() ?: throw ValidationException("B2B account not found")
-            account.toAccountResponse()
+            accountFor(userId).toAccountResponse()
         }
 
     suspend fun apply(
@@ -75,9 +72,7 @@ class B2bAccountService {
         request: B2bAccountUpdateRequest,
     ): B2bAccountResponse =
         query {
-            val account =
-                B2bAccountDAO.find { B2bAccountTable.userId eq userId.entityID(UserTable) }
-                    .firstOrNull() ?: throw ValidationException("B2B account not found")
+            val account = accountFor(userId)
             request.creditLimit?.let {
                 if (it < BigDecimal.ZERO) throw ValidationException("Credit limit cannot be negative")
                 account.creditLimit = it
@@ -102,6 +97,10 @@ class B2bAccountService {
             )
             account.toAccountResponse()
         }
+
+    private fun accountFor(userId: String): B2bAccountDAO =
+        B2bAccountDAO.find { B2bAccountTable.userId eq userId.entityID(UserTable) }
+            .firstOrNull() ?: throw ValidationException("B2B account not found")
 
     private fun B2bAccountDAO.toAccountResponse() =
         B2bAccountResponse(

@@ -24,10 +24,15 @@ import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.neq
 
 class RmaService {
-    private fun activeStatuses() =
-        listOf(RmaStatus.REQUESTED, RmaStatus.APPROVED, RmaStatus.IN_TRANSIT, RmaStatus.RECEIVED, RmaStatus.COMPLETED)
+    private fun lockRmaOrderItem(rma: RmaDAO): OrderItemDAO =
+        OrderItemDAO.find { OrderItemTable.id eq rma.orderItemId }
+            .forUpdate()
+            .firstOrNull() ?: throw ValidationException(Message.Refunds.ITEM_NOT_FOUND)
 
-    private fun liveRefundStatuses() = listOf(RefundStatus.PENDING, RefundStatus.APPROVED, RefundStatus.SHIPPED)
+    private fun lockRmaOrder(rma: RmaDAO): OrderDAO =
+        OrderDAO.find { OrderTable.id eq rma.orderId }
+            .forUpdate()
+            .firstOrNull() ?: throw ValidationException(Message.Orders.NOT_FOUND)
 
     suspend fun create(
         userId: String,
@@ -57,7 +62,7 @@ class RmaService {
             // standalone refunds not linked to an RMA against the ordered qty.
             val activeRmaQuantity =
                 RmaDAO.find {
-                    (RmaTable.orderItemId eq item.id) and (RmaTable.status inList activeStatuses())
+                    (RmaTable.orderItemId eq item.id) and (RmaTable.status inList ACTIVE_RMA_STATUSES)
                 }.sumOf { it.quantity }
             val linkedRefundIds =
                 RmaDAO.find {
@@ -66,12 +71,7 @@ class RmaService {
             val standaloneRefundQuantity =
                 RefundRequestDAO.find {
                     (RefundRequestTable.orderItemId eq item.id) and
-                        (
-                            RefundRequestTable.status inList
-                                (
-                                    liveRefundStatuses() + RefundStatus.REFUNDED
-                                )
-                        )
+                        (RefundRequestTable.status inList REFUNDED_OR_LIVE_REFUND_STATUSES)
                 }.filter { it.id.value !in linkedRefundIds }
                     .sumOf { it.quantity }
             val remainingReturnable =
@@ -201,14 +201,8 @@ class RmaService {
         rma: RmaDAO,
         fromStatus: RmaStatus,
     ): RmaResponse? {
-        val item =
-            OrderItemDAO.find { OrderItemTable.id eq rma.orderItemId }
-                .forUpdate()
-                .firstOrNull() ?: throw ValidationException(Message.Refunds.ITEM_NOT_FOUND)
-        val order =
-            OrderDAO.find { OrderTable.id eq rma.orderId }
-                .forUpdate()
-                .firstOrNull() ?: throw ValidationException(Message.Orders.NOT_FOUND)
+        val item = lockRmaOrderItem(rma)
+        val order = lockRmaOrder(rma)
         val linkedId = rma.refundRequestId?.value
         if (linkedId != null) {
             val linkedRefund =
@@ -239,7 +233,7 @@ class RmaService {
         val liveRefund =
             RefundRequestDAO.find {
                 (RefundRequestTable.orderItemId eq item.id) and
-                    (RefundRequestTable.status inList liveRefundStatuses())
+                    (RefundRequestTable.status inList LIVE_REFUND_STATUSES)
             }.forUpdate().firstOrNull()
         if (liveRefund != null) {
             throw ValidationException(
@@ -286,14 +280,8 @@ class RmaService {
         val replacementId =
             request.replacementOrderId
                 ?: throw ValidationException("replacementOrderId is required for a replacement")
-        val item =
-            OrderItemDAO.find { OrderItemTable.id eq rma.orderItemId }
-                .forUpdate()
-                .firstOrNull() ?: throw ValidationException(Message.Refunds.ITEM_NOT_FOUND)
-        val originalOrder =
-            OrderDAO.find { OrderTable.id eq rma.orderId }
-                .forUpdate()
-                .firstOrNull() ?: throw ValidationException(Message.Orders.NOT_FOUND)
+        val item = lockRmaOrderItem(rma)
+        val originalOrder = lockRmaOrder(rma)
         val replacement =
             OrderDAO.find { OrderTable.id eq replacementId.entityID(OrderTable) }
                 .forUpdate()
@@ -392,5 +380,12 @@ class RmaService {
         val result = SellerLedger.applyRefund(order, item, quantity) ?: return
         val seller = SellerDAO.find { SellerTable.shopId eq order.shopId }.firstOrNull() ?: return
         SellerLedger.reversePartial(seller, result.sellerRefundAmount, result.commissionReversed)
+    }
+
+    companion object {
+        private val ACTIVE_RMA_STATUSES =
+            listOf(RmaStatus.REQUESTED, RmaStatus.APPROVED, RmaStatus.IN_TRANSIT, RmaStatus.RECEIVED, RmaStatus.COMPLETED)
+        private val LIVE_REFUND_STATUSES = listOf(RefundStatus.PENDING, RefundStatus.APPROVED, RefundStatus.SHIPPED)
+        private val REFUNDED_OR_LIVE_REFUND_STATUSES = LIVE_REFUND_STATUSES + RefundStatus.REFUNDED
     }
 }

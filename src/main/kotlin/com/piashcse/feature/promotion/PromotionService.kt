@@ -22,7 +22,9 @@ import com.piashcse.utils.validator.FieldViolation
 import com.piashcse.utils.validator.ValidationException
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
+import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.isNull
@@ -31,6 +33,7 @@ import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.math.BigDecimal
+import java.time.LocalDateTime
 
 @Serializable
 data class PromotionRequest(
@@ -121,9 +124,9 @@ class PromotionService {
                     (PromotionTable.minOrderAmount lessEq amountUsd) and
                     scopeCondition
             }.forUpdate()
-                .orderBy(PromotionTable.priority to org.jetbrains.exposed.v1.core.SortOrder.DESC)
-                .orderBy(PromotionTable.createdAt to org.jetbrains.exposed.v1.core.SortOrder.ASC)
-                .firstOrNull { it.usageLimit?.let { limit -> it.usageCount < limit } ?: true }
+                .orderBy(PromotionTable.priority to SortOrder.DESC)
+                .orderBy(PromotionTable.createdAt to SortOrder.ASC)
+                .firstOrNull { promotion -> promotion.usageLimit?.let { limit -> promotion.usageCount < limit } ?: true }
                 ?: return null
 
         val discount =
@@ -160,6 +163,19 @@ class PromotionService {
                     evaluateTx(amountUsd, setOf(shopId))?.let { shopId to it }
                 }
             }.toMap()
+
+    /**
+     * Preview-safe variant of [evaluateForShopsTx]: suppresses a promotion when
+     * its remaining usage cannot cover every matched split order.
+     */
+    fun evaluatePreviewForShopsTx(shopSubtotalsUsd: Map<String, BigDecimal>): Map<String, PromotionMatch> =
+        evaluateForShopsTx(shopSubtotalsUsd).entries
+            .groupBy { it.value.id }
+            .flatMap { (_, entries) ->
+                val limit = entries.first().value.usageLimit
+                val used = entries.first().value.usageCount
+                if (limit == null || used + entries.size <= limit) entries else emptyList()
+            }.associate { it.key to it.value }
 
     suspend fun evaluate(amountUsd: BigDecimal): PromotionMatch? = query { evaluateTx(amountUsd) }
 
@@ -241,31 +257,18 @@ class PromotionService {
         active: Boolean?,
         limit: Int,
         offset: Int,
-    ): PaginatedResponse<PromotionResponse> =
-        query {
-            val query = PromotionTable.selectAll()
-            active?.let { query.andWhere { PromotionTable.isActive eq it } }
-            query.orderBy(PromotionTable.priority to org.jetbrains.exposed.v1.core.SortOrder.DESC)
-                .toPaginatedResponse(limit, offset) { PromotionDAO.wrapRow(it).toResponse() }
-        }
+    ): PaginatedResponse<PromotionResponse> = query { listPage(active, limit, offset) }
 
     suspend fun create(request: PromotionRequest): PromotionResponse =
         query {
-            val startsAt = DateTimes.parseFlexible(request.startsAt, "startsAt")
-            val endsAt = DateTimes.parseFlexible(request.endsAt, "endsAt", endOfDay = true)
-            if (startsAt.isAfter(endsAt)) throw ValidationException("startsAt must be before endsAt")
+            val (startsAt, endsAt) = parseWindow(request)
             PromotionDAO.new {
-                name = request.name
-                type = request.type
-                value = request.value
-                minOrderAmount = request.minOrderAmount
-                maxDiscountAmount = request.maxDiscountAmount
-                this.startsAt = startsAt
-                this.endsAt = endsAt
-                isActive = request.isActive
-                priority = request.priority
-                usageLimit = request.usageLimit
-                shopId = request.shopId?.takeIf { it.isNotBlank() }?.entityID(ShopTable)
+                applyRequest(
+                    request,
+                    startsAt,
+                    endsAt,
+                    request.shopId?.takeIf { it.isNotBlank() }?.entityID(ShopTable),
+                )
             }.toResponse()
         }
 
@@ -279,22 +282,10 @@ class PromotionService {
             if (requiredShopId != null && promotion.shopId?.value != requiredShopId) {
                 throw com.piashcse.utils.validator.ForbiddenException("Promotion belongs to another shop")
             }
-            val startsAt = DateTimes.parseFlexible(request.startsAt, "startsAt")
-            val endsAt = DateTimes.parseFlexible(request.endsAt, "endsAt", endOfDay = true)
-            if (startsAt.isAfter(endsAt)) throw ValidationException("startsAt must be before endsAt")
-            promotion.apply {
-                name = request.name
-                type = request.type
-                value = request.value
-                minOrderAmount = request.minOrderAmount
-                maxDiscountAmount = request.maxDiscountAmount
-                this.startsAt = startsAt
-                this.endsAt = endsAt
-                isActive = request.isActive
-                priority = request.priority
-                usageLimit = request.usageLimit
-                shopId = request.shopId?.takeIf { it.isNotBlank() }?.entityID(ShopTable) ?: shopId
-            }.toResponse()
+            val (startsAt, endsAt) = parseWindow(request)
+            val resolvedShopId =
+                request.shopId?.takeIf { it.isNotBlank() }?.entityID(ShopTable) ?: promotion.shopId
+            promotion.apply { applyRequest(request, startsAt, endsAt, resolvedShopId) }.toResponse()
         }
 
     suspend fun delete(
@@ -316,13 +307,7 @@ class PromotionService {
         active: Boolean?,
         limit: Int,
         offset: Int,
-    ): PaginatedResponse<PromotionResponse> =
-        query {
-            val q = PromotionTable.selectAll().andWhere { PromotionTable.shopId eq shopId.entityID(ShopTable) }
-            active?.let { q.andWhere { PromotionTable.isActive eq it } }
-            q.orderBy(PromotionTable.priority to org.jetbrains.exposed.v1.core.SortOrder.DESC)
-                .toPaginatedResponse(limit, offset) { PromotionDAO.wrapRow(it).toResponse() }
-        }
+    ): PaginatedResponse<PromotionResponse> = query { listPage(active, limit, offset, shopId) }
 
     suspend fun createForShop(
         shopId: String,
@@ -339,6 +324,47 @@ class PromotionService {
         shopId: String,
         id: String,
     ): Boolean = delete(id, requiredShopId = shopId)
+
+    private fun listPage(
+        active: Boolean?,
+        limit: Int,
+        offset: Int,
+        shopId: String? = null,
+    ): PaginatedResponse<PromotionResponse> {
+        val query = PromotionTable.selectAll()
+        shopId?.let { value ->
+            query.andWhere { PromotionTable.shopId eq value.entityID(ShopTable) }
+        }
+        active?.let { query.andWhere { PromotionTable.isActive eq it } }
+        return query.orderBy(PromotionTable.priority to SortOrder.DESC)
+            .toPaginatedResponse(limit, offset) { PromotionDAO.wrapRow(it).toResponse() }
+    }
+
+    private fun parseWindow(request: PromotionRequest): Pair<LocalDateTime, LocalDateTime> {
+        val startsAt = DateTimes.parseFlexible(request.startsAt, "startsAt")
+        val endsAt = DateTimes.parseFlexible(request.endsAt, "endsAt", endOfDay = true)
+        if (startsAt.isAfter(endsAt)) throw ValidationException("startsAt must be before endsAt")
+        return startsAt to endsAt
+    }
+
+    private fun PromotionDAO.applyRequest(
+        request: PromotionRequest,
+        startsAt: LocalDateTime,
+        endsAt: LocalDateTime,
+        shopId: EntityID<String>?,
+    ) {
+        name = request.name
+        type = request.type
+        value = request.value
+        minOrderAmount = request.minOrderAmount
+        maxDiscountAmount = request.maxDiscountAmount
+        this.startsAt = startsAt
+        this.endsAt = endsAt
+        isActive = request.isActive
+        priority = request.priority
+        usageLimit = request.usageLimit
+        this.shopId = shopId
+    }
 
     private fun PromotionDAO.toResponse() =
         PromotionResponse(

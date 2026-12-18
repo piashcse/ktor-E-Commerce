@@ -1,9 +1,7 @@
 package com.piashcse.service
 
 import com.piashcse.config.DotEnv
-import com.piashcse.plugin.BigDecimalSerializer
-import com.piashcse.plugin.LocalDateSerializer
-import com.piashcse.plugin.LocalDateTimeSerializer
+import com.piashcse.plugin.appSerializersModule
 import com.piashcse.utils.common.AppClock
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
@@ -13,8 +11,6 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.modules.SerializersModule
-import kotlinx.serialization.modules.contextual
 import kotlinx.serialization.serializer
 import org.slf4j.LoggerFactory
 import java.lang.reflect.Modifier
@@ -176,12 +172,7 @@ internal object CacheCodec {
         Json {
             ignoreUnknownKeys = true
             encodeDefaults = true
-            serializersModule =
-                SerializersModule {
-                    contextual(LocalDateTimeSerializer)
-                    contextual(BigDecimalSerializer)
-                    contextual(LocalDateSerializer)
-                }
+            serializersModule = appSerializersModule
         }
 
     private const val V2_PREFIX = "v2|"
@@ -196,6 +187,7 @@ internal object CacheCodec {
     private fun KSerializer<*>.asAnySerializer(): KSerializer<Any> = this as KSerializer<Any>
 
     private val descriptorCache = ConcurrentHashMap<String, KSerializer<*>>()
+    private val classSerializerCache = ConcurrentHashMap<Class<*>, KSerializer<*>>()
 
     @Suppress("UNCHECKED_CAST")
     fun <T> encode(
@@ -337,14 +329,18 @@ internal object CacheCodec {
                 val clazz = value.javaClass
                 if (clazz.typeParameters.isNotEmpty()) {
                     val args = inferGenericArguments(clazz, value) ?: return null
-                    val serializer = companionSerializer(clazz, args.map { it.serializer ?: return null }) ?: return null
-                    ResolvedType("${clazz.name}<${args.joinToString(",") { it.descriptor }}>", serializer)
+                    val descriptor = "${clazz.name}<${args.joinToString(",") { it.descriptor }}>"
+                    val serializer =
+                        descriptorCache[descriptor] ?: companionSerializer(clazz, args.map { it.serializer ?: return null })
+                            ?.also { descriptorCache[descriptor] = it }
+                            ?: return null
+                    ResolvedType(descriptor, serializer)
                 } else {
                     val serializer =
-                        runCatching { serializer(value::class.starProjectedType) }.getOrElse {
+                        classSerializerCache[clazz] ?: runCatching { serializer(value::class.starProjectedType) }.getOrElse {
                             log.warn("No kotlinx serializer for cached class ${clazz.name}: ${it.message}")
                             return null
-                        }
+                        }.also { classSerializerCache[clazz] = it }
                     ResolvedType(clazz.name, serializer)
                 }
             }

@@ -7,7 +7,6 @@ import com.piashcse.constants.RefundStatus
 import com.piashcse.constants.ReviewStatus
 import com.piashcse.constants.RmaStatus
 import com.piashcse.constants.ShopStatus
-import com.piashcse.database.entities.InventoryDAO
 import com.piashcse.database.entities.InventoryTable
 import com.piashcse.database.entities.OrderDAO
 import com.piashcse.database.entities.OrderTable
@@ -173,28 +172,7 @@ class SellerDashboardService {
                     (ProductTable.status eq ProductStatus.ACTIVE) and
                     ProductTable.deletedAt.isNull()
             }.orderBy(ProductTable.totalSales to SortOrder.DESC).limit(5).toList()
-        val productIds = rows.map { it.id }
-        val revenue = DashboardRevenue.productRevenueByProduct(productIds, sellerShopIds)
-        val stock =
-            if (productIds.isEmpty()) {
-                emptyMap()
-            } else {
-                InventoryDAO.find { InventoryTable.productId inList productIds }
-                    .groupBy { it.productId.value }
-                    .mapValues { (_, inventory) -> inventory.sumOf { it.stockQuantity } }
-            }
-        return rows.map { product ->
-            TopProductResponse(
-                product.id.value,
-                product.name,
-                product.sku,
-                product.totalSales,
-                Money.str(revenue[product.id.value] ?: BigDecimal.ZERO),
-                stock[product.id.value] ?: 0,
-                Money.str(product.rating),
-                product.status.name.lowercase(),
-            )
-        }
+        return DashboardRevenue.topProductResponses(rows, sellerShopIds)
     }
 
     private fun orderCounts(

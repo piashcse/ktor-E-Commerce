@@ -217,20 +217,24 @@ class AnalyticsService(
     ): ProductFunnelResponse {
         val (start, end) = range(startDate, endDate)
         val events = repository.productEvents(start, end)
-        val views =
-            events.filter { it.eventType == AnalyticsEventType.PRODUCT_VIEW }
-                .groupBy({ it.productId }, { it.sessionId })
-                .mapValues { (_, sessions) -> sessions.toSet().size.toLong() }
-        val carts =
-            events.filter { it.eventType == AnalyticsEventType.ADD_TO_CART }
-                .groupBy({ it.productId }, { it.sessionId })
-                .mapValues { (_, sessions) -> sessions.toSet().size.toLong() }
+        val views = mutableMapOf<String, MutableSet<String>>()
+        val carts = mutableMapOf<String, MutableSet<String>>()
+        events.forEach { event ->
+            when (event.eventType) {
+                AnalyticsEventType.PRODUCT_VIEW ->
+                    views.getOrPut(event.productId) { mutableSetOf() }.add(event.sessionId)
+                AnalyticsEventType.ADD_TO_CART ->
+                    carts.getOrPut(event.productId) { mutableSetOf() }.add(event.sessionId)
+                else -> Unit
+            }
+        }
 
         val orders = repository.completedOrders(start, end)
+        val orderIds = orders.map { it.id }
         val fxByOrder = orders.associate { it.id to it.fxRate }
         val sessionByOrder = orders.associate { it.id to it.attributionSessionId }
-        val items = repository.orderItems(orders.map { it.id })
-        val refundsByItem = repository.refundedByOrderItem(orders.map { it.id })
+        val items = repository.orderItems(orderIds)
+        val refundsByItem = repository.refundedByOrderItem(orderIds)
         val purchases = mutableMapOf<String, Long>()
         val purchaseSessions = mutableMapOf<String, MutableSet<String>>()
         val revenue = mutableMapOf<String, BigDecimal>()
@@ -250,8 +254,8 @@ class AnalyticsService(
         val names = repository.productNames(productIds)
         val rows =
             productIds.map { productId ->
-                val viewCount = views[productId] ?: 0L
-                val cartCount = carts[productId] ?: 0L
+                val viewCount = (views[productId]?.size ?: 0).toLong()
+                val cartCount = (carts[productId]?.size ?: 0).toLong()
                 val purchaseCount = purchases[productId] ?: 0L
                 val purchaseSessionCount = (purchaseSessions[productId]?.size ?: 0).toLong()
                 ProductFunnelRow(

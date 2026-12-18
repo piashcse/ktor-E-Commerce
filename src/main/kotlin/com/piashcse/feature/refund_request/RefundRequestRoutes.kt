@@ -147,12 +147,8 @@ fun Route.refundRequestRoutes() {
                     call.requirePathParameter("id"),
                     call.currentUserId,
                     call.requireUserType(),
-                )
-            if (refundRequest != null) {
-                call.respondOk(refundRequest)
-            } else {
-                throw NotFoundException(Message.Refunds.NOT_FOUND)
-            }
+                ) ?: throw NotFoundException(Message.Refunds.NOT_FOUND)
+            call.respondOk(refundRequest)
         }.describe { summary = "Get refund request details" }
     }
 }

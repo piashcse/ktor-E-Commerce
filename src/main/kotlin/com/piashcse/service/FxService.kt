@@ -14,6 +14,7 @@ import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import java.math.BigDecimal
+import java.time.Duration
 
 /** Converts base-USD amounts to checkout currency using fx_rate (fail-closed when missing/stale). */
 class FxService {
@@ -22,14 +23,15 @@ class FxService {
     suspend fun rateTo(targetCurrency: String): BigDecimal =
         query {
             SupportedCurrencies.requireValid(targetCurrency)
-            if (targetCurrency.uppercase() == AppConstants.DEFAULT_CURRENCY) return@query BigDecimal.ONE
+            val target = targetCurrency.uppercase()
+            if (target == AppConstants.DEFAULT_CURRENCY) return@query BigDecimal.ONE
             val rate =
-                FxRateDAO.find { FxRateTable.targetCurrency eq targetCurrency.uppercase() }
-                    .firstOrNull() ?: throw ValidationException("FX rate unavailable for ${targetCurrency.uppercase()}")
-            val ageHours = java.time.Duration.between(rate.effectiveAt, currentUtc()).toHours()
+                FxRateDAO.find { FxRateTable.targetCurrency eq target }
+                    .firstOrNull() ?: throw ValidationException("FX rate unavailable for $target")
+            val ageHours = Duration.between(rate.effectiveAt, currentUtc()).toHours()
             if (maxAgeHours > 0 && ageHours > maxAgeHours) {
                 throw ValidationException(
-                    "FX rate for ${targetCurrency.uppercase()} is stale (${ageHours}h old, max ${maxAgeHours}h)",
+                    "FX rate for $target is stale (${ageHours}h old, max ${maxAgeHours}h)",
                 )
             }
             rate.rate

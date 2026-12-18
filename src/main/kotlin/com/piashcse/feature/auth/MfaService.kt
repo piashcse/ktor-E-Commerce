@@ -57,6 +57,10 @@ class MfaService(
 ) {
     private val random = SecureRandom()
 
+    private fun lockedUser(userId: String): UserDAO =
+        UserDAO.find { UserTable.id eq userId.entityID(UserTable) }.forUpdate().singleOrNull()
+            ?: userId.throwNotFound("User")
+
     suspend fun setup(userId: String): MfaSetupResponse {
         val response =
             query {
@@ -80,9 +84,7 @@ class MfaService(
         var enabledNow = false
         val result =
             query {
-                val user =
-                    UserDAO.find { UserTable.id eq userId.entityID(UserTable) }.forUpdate().singleOrNull()
-                        ?: userId.throwNotFound("User")
+                val user = lockedUser(userId)
                 if (user.mfaEnabled) return@query true
                 val secret = user.mfaSecret ?: throw ValidationException("Start MFA setup first")
                 if (!verify(cipher.decrypt(secret), code)) throw ValidationException("Invalid MFA code")
@@ -101,9 +103,7 @@ class MfaService(
         var disabledNow = false
         val result =
             query {
-                val user =
-                    UserDAO.find { UserTable.id eq userId.entityID(UserTable) }.forUpdate().singleOrNull()
-                        ?: userId.throwNotFound("User")
+                val user = lockedUser(userId)
                 if (!user.mfaEnabled) return@query true
                 val secret = user.mfaSecret ?: throw ValidationException("MFA is not configured")
                 if (!verify(cipher.decrypt(secret), code)) throw ValidationException("Invalid MFA code")
@@ -125,9 +125,7 @@ class MfaService(
                 generateRecoveryCode()
             }
         query {
-            val user =
-                UserDAO.find { UserTable.id eq userId.entityID(UserTable) }.forUpdate().singleOrNull()
-                    ?: userId.throwNotFound("User")
+            val user = lockedUser(userId)
             if (!user.mfaEnabled) throw ValidationException("MFA must be enabled before issuing recovery codes")
             user.mfaRecoveryCodes = codes.joinToString(",") { sha256Hex(normalizeRecoveryCode(it)) }
         }
@@ -186,9 +184,7 @@ class MfaService(
         code: String?,
     ): Boolean =
         query {
-            val user =
-                UserDAO.find { UserTable.id eq userId.entityID(UserTable) }.forUpdate().singleOrNull()
-                    ?: userId.throwNotFound("User")
+            val user = lockedUser(userId)
             if (!user.mfaEnabled) return@query true
             val secret = user.mfaSecret ?: return@query false
             val decrypted = cipher.decrypt(secret)
@@ -223,7 +219,7 @@ class MfaService(
         code: String,
         nowMillis: Long = AppClock.now().toEpochMilli(),
     ): Long? {
-        if (!code.matches(Regex("\\d{6}"))) return null
+        if (!code.matches(TOTP_CODE_PATTERN)) return null
         val current = nowMillis / 1000 / 30
         return (-1L..1L).firstOrNull { offset ->
             generateCode(secret, current + offset) == code
@@ -259,7 +255,7 @@ class MfaService(
 
     private fun normalizeRecoveryCode(code: String): String = code.trim().uppercase().replace("-", "")
 
-    private fun looksLikeRecoveryCode(code: String): Boolean = code.trim().matches(Regex("^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$"))
+    private fun looksLikeRecoveryCode(code: String): Boolean = code.trim().matches(RECOVERY_CODE_PATTERN)
 
     private fun otpauthUrl(
         account: String,
@@ -273,6 +269,8 @@ class MfaService(
     private companion object {
         const val RECOVERY_CODE_COUNT = 8
         const val RECOVERY_CODE_LENGTH = 8
+        val TOTP_CODE_PATTERN = Regex("\\d{6}")
+        val RECOVERY_CODE_PATTERN = Regex("^[A-Za-z0-9]{4}-[A-Za-z0-9]{4}$")
     }
 }
 
