@@ -111,11 +111,12 @@ class RecommendationRepositoryImpl : RecommendationRepository {
         excludeProductId: String,
     ): List<RecommendationProduct> =
         query {
-            ProductDAO.find {
-                (ProductTable.categoryId eq categoryId.entityID(ProductCategoryTable)) and
-                    (ProductTable.id neq excludeProductId.entityID(ProductTable)) and
-                    activeProductCondition()
-            }.map { it.toRecommendationProduct() }
+            ProductDAO
+                .find {
+                    (ProductTable.categoryId eq categoryId.entityID(ProductCategoryTable)) and
+                        (ProductTable.id neq excludeProductId.entityID(ProductTable)) and
+                        activeProductCondition()
+                }.map { it.toRecommendationProduct() }
         }
 
     override suspend fun findByIds(ids: Collection<String>): List<RecommendationProduct> =
@@ -123,7 +124,8 @@ class RecommendationRepositoryImpl : RecommendationRepository {
             if (ids.isEmpty()) {
                 emptyList()
             } else {
-                ProductDAO.find { ProductTable.id inList ids.map { it.entityID(ProductTable) } }
+                ProductDAO
+                    .find { ProductTable.id inList ids.map { it.entityID(ProductTable) } }
                     .map { it.toRecommendationProduct() }
             }
         }
@@ -133,10 +135,11 @@ class RecommendationRepositoryImpl : RecommendationRepository {
             if (categoryIds.isEmpty()) {
                 emptyList()
             } else {
-                ProductDAO.find {
-                    (ProductTable.categoryId inList categoryIds.map { it.entityID(ProductCategoryTable) }) and
-                        activeProductCondition()
-                }.map { it.toRecommendationProduct() }
+                ProductDAO
+                    .find {
+                        (ProductTable.categoryId inList categoryIds.map { it.entityID(ProductCategoryTable) }) and
+                            activeProductCondition()
+                    }.map { it.toRecommendationProduct() }
             }
         }
 
@@ -159,12 +162,13 @@ class RecommendationRepositoryImpl : RecommendationRepository {
                         baseCondition and (ProductTable.id notInList excludeIds.map { it.entityID(ProductTable) })
                     }
                 }
-            query.orderBy(
-                ProductTable.bestSeller to SortOrder.DESC,
-                ProductTable.totalSales to SortOrder.DESC,
-                ProductTable.rating to SortOrder.DESC,
-                ProductTable.id to SortOrder.ASC,
-            ).limit(limit.coerceIn(1, 50))
+            query
+                .orderBy(
+                    ProductTable.bestSeller to SortOrder.DESC,
+                    ProductTable.totalSales to SortOrder.DESC,
+                    ProductTable.rating to SortOrder.DESC,
+                    ProductTable.id to SortOrder.ASC,
+                ).limit(limit.coerceIn(1, 50))
                 .map { it.toRecommendationProduct() }
         }
 
@@ -173,16 +177,19 @@ class RecommendationRepositoryImpl : RecommendationRepository {
             if (shopIds.isEmpty()) {
                 emptySet()
             } else {
-                ShopDAO.find {
-                    (ShopTable.id inList shopIds.map { it.entityID(ShopTable) }) and
-                        (ShopTable.status eq ShopStatus.APPROVED)
-                }.map { it.id.value }.toSet()
+                ShopDAO
+                    .find {
+                        (ShopTable.id inList shopIds.map { it.entityID(ShopTable) }) and
+                            (ShopTable.status eq ShopStatus.APPROVED)
+                    }.map { it.id.value }
+                    .toSet()
             }
         }
 
     override suspend fun orderIdsForProduct(productId: String): List<String> =
         query {
-            OrderItemDAO.find { OrderItemTable.productId eq productId.entityID(ProductTable) }
+            OrderItemDAO
+                .find { OrderItemTable.productId eq productId.entityID(ProductTable) }
                 .map { it.orderId.value }
                 .distinct()
         }
@@ -192,11 +199,12 @@ class RecommendationRepositoryImpl : RecommendationRepository {
             if (orderIds.isEmpty()) {
                 emptyList()
             } else {
-                OrderDAO.find {
-                    (OrderTable.id inList orderIds.map { it.entityID(OrderTable) }) and
-                        (OrderTable.paymentStatus eq PaymentStatus.COMPLETED) and
-                        (OrderTable.status neq OrderStatus.CANCELED)
-                }.map { it.id.value }
+                OrderDAO
+                    .find {
+                        (OrderTable.id inList orderIds.map { it.entityID(OrderTable) }) and
+                            (OrderTable.paymentStatus eq PaymentStatus.COMPLETED) and
+                            (OrderTable.status neq OrderStatus.CANCELED)
+                    }.map { it.id.value }
             }
         }
 
@@ -208,10 +216,12 @@ class RecommendationRepositoryImpl : RecommendationRepository {
             if (orderIds.isEmpty()) {
                 emptyMap()
             } else {
-                OrderItemDAO.find {
-                    (OrderItemTable.orderId inList orderIds.map { it.entityID(OrderTable) }) and
-                        (OrderItemTable.productId neq excludeProductId.entityID(ProductTable))
-                }.groupingBy { it.productId.value }.eachCount()
+                OrderItemDAO
+                    .find {
+                        (OrderItemTable.orderId inList orderIds.map { it.entityID(OrderTable) }) and
+                            (OrderItemTable.productId neq excludeProductId.entityID(ProductTable))
+                    }.groupingBy { it.productId.value }
+                    .eachCount()
             }
         }
 
@@ -220,15 +230,17 @@ class RecommendationRepositoryImpl : RecommendationRepository {
             // Paid, non-canceled orders only — pending/failed/refunded carts must not
             // poison personalization signals.
             val paidOrderIds =
-                OrderDAO.find {
-                    (OrderTable.userId eq userId.entityID(UserTable)) and
-                        (OrderTable.paymentStatus eq PaymentStatus.COMPLETED) and
-                        (OrderTable.status neq OrderStatus.CANCELED)
-                }.map { it.id }
+                OrderDAO
+                    .find {
+                        (OrderTable.userId eq userId.entityID(UserTable)) and
+                            (OrderTable.paymentStatus eq PaymentStatus.COMPLETED) and
+                            (OrderTable.status neq OrderStatus.CANCELED)
+                    }.map { it.id }
             if (paidOrderIds.isEmpty()) {
                 emptySet()
             } else {
-                OrderItemDAO.find { OrderItemTable.orderId inList paidOrderIds }
+                OrderItemDAO
+                    .find { OrderItemTable.orderId inList paidOrderIds }
                     .map { it.productId.value }
                     .toSet()
             }
@@ -236,14 +248,16 @@ class RecommendationRepositoryImpl : RecommendationRepository {
 
     override suspend fun cartProductIds(userId: String): Set<String> =
         query {
-            CartItemDAO.find { CartItemTable.userId eq userId.entityID(UserTable) }
+            CartItemDAO
+                .find { CartItemTable.userId eq userId.entityID(UserTable) }
                 .map { it.productId.value }
                 .toSet()
         }
 
     override suspend fun wishlistProductIds(userId: String): Set<String> =
         query {
-            WishlistDAO.find { WishlistTable.userId eq userId.entityID(UserTable) }
+            WishlistDAO
+                .find { WishlistTable.userId eq userId.entityID(UserTable) }
                 .map { it.productId.value }
                 .toSet()
         }
@@ -252,7 +266,8 @@ class RecommendationRepositoryImpl : RecommendationRepository {
         query {
             if (ids.isEmpty()) return@query emptyList()
             val products =
-                ProductDAO.find { ProductTable.id inList ids.map { it.entityID(ProductTable) } }
+                ProductDAO
+                    .find { ProductTable.id inList ids.map { it.entityID(ProductTable) } }
                     .associateBy { it.id.value }
             val ordered = ids.mapNotNull { products[it] }
             val images = ProductImageDAO.imagesForProducts(ordered.map { it.id })

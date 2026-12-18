@@ -17,10 +17,48 @@ import java.util.ArrayDeque
 internal object HtmlSanitizer {
     private val allowedTags =
         setOf(
-            "p", "br", "hr", "strong", "b", "em", "i", "u", "s", "blockquote",
-            "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6", "a", "img",
-            "code", "pre", "span", "div", "table", "thead", "tbody", "tfoot", "tr", "th", "td",
-            "figure", "figcaption", "small", "sub", "sup", "mark", "abbr", "dl", "dt", "dd",
+            "p",
+            "br",
+            "hr",
+            "strong",
+            "b",
+            "em",
+            "i",
+            "u",
+            "s",
+            "blockquote",
+            "ul",
+            "ol",
+            "li",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "a",
+            "img",
+            "code",
+            "pre",
+            "span",
+            "div",
+            "table",
+            "thead",
+            "tbody",
+            "tfoot",
+            "tr",
+            "th",
+            "td",
+            "figure",
+            "figcaption",
+            "small",
+            "sub",
+            "sup",
+            "mark",
+            "abbr",
+            "dl",
+            "dt",
+            "dd",
         )
 
     private val voidTags = setOf("br", "hr", "img")
@@ -28,8 +66,22 @@ internal object HtmlSanitizer {
     /** Foreign/raw-text elements are dropped with everything until their closing tag. */
     private val rawDropTags =
         setOf(
-            "script", "style", "iframe", "object", "embed", "template", "noscript",
-            "svg", "math", "form", "textarea", "title", "xmp", "noembed", "noframes", "plaintext",
+            "script",
+            "style",
+            "iframe",
+            "object",
+            "embed",
+            "template",
+            "noscript",
+            "svg",
+            "math",
+            "form",
+            "textarea",
+            "title",
+            "xmp",
+            "noembed",
+            "noframes",
+            "plaintext",
         )
 
     private val globalAttributes = setOf("title", "lang", "dir", "class")
@@ -159,14 +211,24 @@ internal object HtmlSanitizer {
                         val tag = parsed.name
                         val attributes = sanitizeAttributes(tag, parsed.attributes)
                         if (tag == "a" && attributes["target"] == "_blank") {
-                            val rel = attributes["rel"].orEmpty().split(' ').filter { it.isNotBlank() }.toMutableSet()
+                            val rel =
+                                attributes["rel"]
+                                    .orEmpty()
+                                    .split(' ')
+                                    .filter { it.isNotBlank() }
+                                    .toMutableSet()
                             rel += "noopener"
                             rel += "noreferrer"
                             attributes["rel"] = rel.joinToString(" ")
                         }
                         out.append('<').append(tag)
                         attributes.forEach { (name, value) ->
-                            out.append(' ').append(name).append("=\"").append(escapeAttribute(value)).append('"')
+                            out
+                                .append(' ')
+                                .append(name)
+                                .append("=\"")
+                                .append(escapeAttribute(value))
+                                .append('"')
                         }
                         out.append('>')
                         if (tag !in voidTags) {
@@ -190,7 +252,10 @@ internal object HtmlSanitizer {
         return out.toString()
     }
 
-    private data class ClosingTag(val name: String, val nextIndex: Int)
+    private data class ClosingTag(
+        val name: String,
+        val nextIndex: Int,
+    )
 
     private data class OpeningTag(
         val name: String,
@@ -317,7 +382,13 @@ internal object HtmlSanitizer {
                         "href" -> validateUrl(tag, name, decoded, hrefSchemes)
                         "src" -> validateUrl(tag, name, decoded, srcSchemes)
                         "target" -> decoded.trim().lowercase().takeIf { it == "_blank" || it == "_self" }
-                        "rel" -> decoded.lowercase().split(relSeparator).filter { it in relTokens }.distinct().joinToString(" ")
+                        "rel" ->
+                            decoded
+                                .lowercase()
+                                .split(relSeparator)
+                                .filter { it in relTokens }
+                                .distinct()
+                                .joinToString(" ")
                         "width", "height" -> decoded.trim().takeIf { dimensionPattern.matches(it) }
                         "colspan", "rowspan" -> decoded.trim().takeIf { spanPattern.matches(it) }
                         "scope" -> decoded.trim().lowercase().takeIf { it in scopeTokens }

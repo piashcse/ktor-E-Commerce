@@ -54,10 +54,11 @@ object PayoutLedger {
             SellerDAO.find { SellerTable.shopId eq shopId.entityID(ShopTable) }.firstOrNull()
                 ?: return null
         val exists =
-            SellerPayoutDAO.find {
-                (SellerPayoutTable.sellerId eq seller.id) and
-                    (SellerPayoutTable.orderId eq order.id)
-            }.firstOrNull() != null
+            SellerPayoutDAO
+                .find {
+                    (SellerPayoutTable.sellerId eq seller.id) and
+                        (SellerPayoutTable.orderId eq order.id)
+                }.firstOrNull() != null
         if (exists) return null
 
         val items = OrderItemDAO.itemsForOrder(order.id)
@@ -138,7 +139,8 @@ object PayoutLedger {
             SellerDAO.find { SellerTable.shopId eq order.shopId }.firstOrNull()
                 ?: return null
         val payout =
-            SellerPayoutDAO.find { SellerPayoutTable.orderId eq order.id }
+            SellerPayoutDAO
+                .find { SellerPayoutTable.orderId eq order.id }
                 .forUpdate()
                 .firstOrNull()
                 ?: return null
@@ -195,10 +197,11 @@ object PayoutLedger {
         val orderItemId = orderItem.id.value
         val dbLine =
             if (SellerSchemaSupport.tableExists("seller_payout_line")) {
-                SellerPayoutLineDAO.find {
-                    (SellerPayoutLineTable.payoutId eq payout.id) and
-                        (SellerPayoutLineTable.orderItemId eq orderItem.id)
-                }.firstOrNull()
+                SellerPayoutLineDAO
+                    .find {
+                        (SellerPayoutLineTable.payoutId eq payout.id) and
+                            (SellerPayoutLineTable.orderItemId eq orderItem.id)
+                    }.firstOrNull()
             } else {
                 null
             }
@@ -236,7 +239,10 @@ object PayoutLedger {
         // Legacy rows created before per-line snapshots: fall back to the stored
         // order-level rate, never the current commission rules.
         val categoryId =
-            com.piashcse.database.entities.ProductDAO.findById(orderItem.productId.value)?.categoryId?.value
+            com.piashcse.database.entities.ProductDAO
+                .findById(orderItem.productId.value)
+                ?.categoryId
+                ?.value
         val fallbackRate =
             payout.commissionRate
                 ?: SellerDAO.findById(payout.sellerId.value)?.let { CommissionService().resolveRateTx(it, categoryId) }
@@ -269,7 +275,8 @@ object PayoutLedger {
      */
     fun voidForCanceledOrderTx(order: OrderDAO): SellerPayoutDAO? {
         val payout =
-            SellerPayoutDAO.find { SellerPayoutTable.orderId eq order.id }
+            SellerPayoutDAO
+                .find { SellerPayoutTable.orderId eq order.id }
                 .forUpdate()
                 .firstOrNull() ?: return null
         if (payout.status == PayoutStatus.PAID.name) {
@@ -299,11 +306,12 @@ object PayoutLedger {
         payout.rejectedAt = null
         val request = PayoutRequestDAO.findById(requestId.value) ?: return
         val remaining =
-            SellerPayoutDAO.find {
-                (SellerPayoutTable.payoutRequestId eq requestId) and
-                    (SellerPayoutTable.id neq payout.id) and
-                    (SellerPayoutTable.status neq PayoutStatus.REFUNDED.name)
-            }.toList()
+            SellerPayoutDAO
+                .find {
+                    (SellerPayoutTable.payoutRequestId eq requestId) and
+                        (SellerPayoutTable.id neq payout.id) and
+                        (SellerPayoutTable.status neq PayoutStatus.REFUNDED.name)
+                }.toList()
         reconcileRequestTotalTx(request, remaining)
     }
 
@@ -312,10 +320,11 @@ object PayoutLedger {
         val requestId = payout.payoutRequestId ?: return
         val request = PayoutRequestDAO.findById(requestId.value) ?: return
         val rows =
-            SellerPayoutDAO.find {
-                (SellerPayoutTable.payoutRequestId eq requestId) and
-                    (SellerPayoutTable.status neq PayoutStatus.REFUNDED.name)
-            }.toList()
+            SellerPayoutDAO
+                .find {
+                    (SellerPayoutTable.payoutRequestId eq requestId) and
+                        (SellerPayoutTable.status neq PayoutStatus.REFUNDED.name)
+                }.toList()
         reconcileRequestTotalTx(request, rows)
     }
 

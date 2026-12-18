@@ -35,7 +35,8 @@ class SupportAdminService {
         offset: Int,
     ): PaginatedResponse<TicketSummaryResponse> =
         readQuery {
-            SupportTicketTable.selectAll()
+            SupportTicketTable
+                .selectAll()
                 .also { query ->
                     status?.let { query.andWhere { SupportTicketTable.status eq it } }
                     priority?.let { query.andWhere { SupportTicketTable.priority eq it } }
@@ -148,7 +149,8 @@ class SupportAdminService {
         TicketResponse(
             ticket = ticket.toSummary(),
             messages =
-                SupportMessageDAO.find { SupportMessageTable.ticketId eq ticket.id }
+                SupportMessageDAO
+                    .find { SupportMessageTable.ticketId eq ticket.id }
                     .orderBy(SupportMessageTable.createdAt to SortOrder.ASC)
                     .map { it.toResponse() },
             attachments = ticketAttachments(ticket.id.value),

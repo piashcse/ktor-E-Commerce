@@ -135,7 +135,11 @@ class CmsService(
             throw ValidationException("entityId is required for ${request.entityType}")
         }
         val requestedLocale =
-            request.locale.trim().lowercase().substringBefore('-').substringBefore('_')
+            request.locale
+                .trim()
+                .lowercase()
+                .substringBefore('-')
+                .substringBefore('_')
         if (requestedLocale !in Localization.CODES) {
             throw ValidationException("Unsupported locale: ${request.locale}")
         }
@@ -148,11 +152,14 @@ class CmsService(
             append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
             append("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n")
             appendUrl(baseUrl, "/", null)
-            data.products.filterNot { it.id in data.noIndex }
+            data.products
+                .filterNot { it.id in data.noIndex }
                 .forEach { appendUrl(baseUrl, "/products/${it.id}", it.updatedAt) }
-            data.categoryIds.filterNot { it in data.noIndex }
+            data.categoryIds
+                .filterNot { it in data.noIndex }
                 .forEach { appendUrl(baseUrl, "/product-categories/$it", null) }
-            data.pages.filterNot { it.id in data.noIndex || it.slug in data.noIndex }
+            data.pages
+                .filterNot { it.id in data.noIndex || it.slug in data.noIndex }
                 .forEach { appendUrl(baseUrl, "/pages/${it.slug}", it.updatedAt) }
             append("</urlset>\n")
         }
@@ -174,7 +181,11 @@ class CmsService(
     }
 
     private fun escapeXml(value: String): String =
-        value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+        value
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
 
     private fun validateSlug(slug: String) {
         if (!slugPattern.matches(slug)) {

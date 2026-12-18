@@ -58,9 +58,10 @@ class WarehouseRepository {
     suspend fun list(sellerUserId: String): List<WarehouseResponse> =
         query {
             val shopId = requireSellerShopId(sellerUserId)
-            WarehouseDAO.find {
-                (WarehouseTable.shopId eq shopId) and (WarehouseTable.isActive eq true)
-            }.orderBy(WarehouseTable.createdAt to SortOrder.ASC)
+            WarehouseDAO
+                .find {
+                    (WarehouseTable.shopId eq shopId) and (WarehouseTable.isActive eq true)
+                }.orderBy(WarehouseTable.createdAt to SortOrder.ASC)
                 .map { it.toResponse() }
         }
 
@@ -73,14 +74,16 @@ class WarehouseRepository {
             query {
                 val shopId = requireSellerShopId(sellerUserId)
                 val duplicate =
-                    WarehouseDAO.find {
-                        (WarehouseTable.shopId eq shopId) and (WarehouseTable.code eq validated.code)
-                    }.firstOrNull()
+                    WarehouseDAO
+                        .find {
+                            (WarehouseTable.shopId eq shopId) and (WarehouseTable.code eq validated.code)
+                        }.firstOrNull()
                 if (duplicate != null) throw ConflictException("Warehouse code already exists")
-                WarehouseDAO.new {
-                    this.shopId = shopId.entityID(ShopTable)
-                    applyValidated(validated, request)
-                }.toResponse()
+                WarehouseDAO
+                    .new {
+                        this.shopId = shopId.entityID(ShopTable)
+                        applyValidated(validated, request)
+                    }.toResponse()
             }
         } catch (error: Exception) {
             if (error.isUniqueViolation()) throw ConflictException("Warehouse code already exists")
@@ -99,11 +102,12 @@ class WarehouseRepository {
                 val shopId = requireSellerShopId(sellerUserId)
                 val warehouse = lockWarehouse(shopId, warehouseId)
                 val duplicate =
-                    WarehouseDAO.find {
-                        (WarehouseTable.shopId eq shopId) and
-                            (WarehouseTable.code eq validated.code) and
-                            (WarehouseTable.id neq warehouse.id)
-                    }.firstOrNull()
+                    WarehouseDAO
+                        .find {
+                            (WarehouseTable.shopId eq shopId) and
+                                (WarehouseTable.code eq validated.code) and
+                                (WarehouseTable.id neq warehouse.id)
+                        }.firstOrNull()
                 if (duplicate != null) throw ConflictException("Warehouse code already exists")
                 warehouse.applyValidated(validated, request)
                 warehouse.toResponse()
@@ -123,11 +127,12 @@ class WarehouseRepository {
             val warehouse = lockWarehouse(shopId, warehouseId)
             if (!warehouse.isActive) return@query true
             val others =
-                WarehouseDAO.find {
-                    (WarehouseTable.shopId eq shopId) and
-                        (WarehouseTable.id neq warehouse.id) and
-                        (WarehouseTable.isActive eq true)
-                }.count()
+                WarehouseDAO
+                    .find {
+                        (WarehouseTable.shopId eq shopId) and
+                            (WarehouseTable.id neq warehouse.id) and
+                            (WarehouseTable.isActive eq true)
+                    }.count()
             if (others == 0L) throw ValidationException("A shop must keep at least one active warehouse")
             warehouse.isActive = false
             true
@@ -137,22 +142,25 @@ class WarehouseRepository {
         shopId: String,
         warehouseId: String,
     ): WarehouseDAO =
-        WarehouseDAO.find {
-            (WarehouseTable.id eq warehouseId.entityID(WarehouseTable)) and
-                (WarehouseTable.shopId eq shopId)
-        }.forUpdate()
+        WarehouseDAO
+            .find {
+                (WarehouseTable.id eq warehouseId.entityID(WarehouseTable)) and
+                    (WarehouseTable.shopId eq shopId)
+            }.forUpdate()
             .firstOrNull() ?: warehouseId.throwNotFound("Warehouse")
 
     suspend fun ensureDefault(shopId: String): WarehouseDAO =
         query {
             val active =
-                WarehouseDAO.find {
-                    (WarehouseTable.shopId eq shopId.entityID(ShopTable)) and (WarehouseTable.isActive eq true)
-                }.orderBy(WarehouseTable.createdAt to SortOrder.ASC)
+                WarehouseDAO
+                    .find {
+                        (WarehouseTable.shopId eq shopId.entityID(ShopTable)) and (WarehouseTable.isActive eq true)
+                    }.orderBy(WarehouseTable.createdAt to SortOrder.ASC)
                     .firstOrNull()
             if (active != null) return@query active
             val existing =
-                WarehouseDAO.find { WarehouseTable.shopId eq shopId.entityID(ShopTable) }
+                WarehouseDAO
+                    .find { WarehouseTable.shopId eq shopId.entityID(ShopTable) }
                     .orderBy(WarehouseTable.createdAt to SortOrder.ASC)
                     .firstOrNull()
             if (existing != null) throw ValidationException("Shop has no active warehouse")
@@ -241,7 +249,11 @@ class WarehouseRepository {
         throw ValidationException("Invalid country code '$raw'; use an ISO 3166-1 alpha-2 code (e.g. US, GB, BD)")
     }
 
-    private data class IsoCountry(val iso2: String, val iso3: String, val name: String)
+    private data class IsoCountry(
+        val iso2: String,
+        val iso3: String,
+        val name: String,
+    )
 
     private val countryAliases =
         mapOf(
@@ -261,16 +273,23 @@ class WarehouseRepository {
         )
 
     private val isoCountryData: Map<String, IsoCountry> by lazy {
-        Locale.getISOCountries().mapNotNull { code ->
-            runCatching {
-                val locale = Locale.Builder().setRegion(code).setLanguage(Locale.ENGLISH.language).build()
-                IsoCountry(
-                    iso2 = code.uppercase(Locale.ROOT),
-                    iso3 = locale.getISO3Country().uppercase(Locale.ROOT),
-                    name = locale.displayCountry.uppercase(Locale.ROOT),
-                )
-            }.getOrNull()
-        }.associateBy { it.iso2 }
+        Locale
+            .getISOCountries()
+            .mapNotNull { code ->
+                runCatching {
+                    val locale =
+                        Locale
+                            .Builder()
+                            .setRegion(code)
+                            .setLanguage(Locale.ENGLISH.language)
+                            .build()
+                    IsoCountry(
+                        iso2 = code.uppercase(Locale.ROOT),
+                        iso3 = locale.getISO3Country().uppercase(Locale.ROOT),
+                        name = locale.displayCountry.uppercase(Locale.ROOT),
+                    )
+                }.getOrNull()
+            }.associateBy { it.iso2 }
     }
 
     private val isoCountriesByIso3: Map<String, String> by lazy {

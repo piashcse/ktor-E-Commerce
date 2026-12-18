@@ -146,11 +146,12 @@ class PosSaleService(
         key: String?,
     ): OrderDAO? =
         posIdempotencyKey(shopId, key)?.let { namespaced ->
-            OrderDAO.find {
-                (OrderTable.shopId eq shopId.entityID(ShopTable)) and
-                    (OrderTable.fulfillmentType eq FulfillmentType.POS) and
-                    (OrderTable.idempotencyKey eq namespaced)
-            }.firstOrNull()
+            OrderDAO
+                .find {
+                    (OrderTable.shopId eq shopId.entityID(ShopTable)) and
+                        (OrderTable.fulfillmentType eq FulfillmentType.POS) and
+                        (OrderTable.idempotencyKey eq namespaced)
+                }.firstOrNull()
         }
 
     private fun resolvePosSession(
@@ -160,16 +161,20 @@ class PosSaleService(
         val requestedId = sessionId?.takeIf { it.isNotBlank() }
         val row =
             if (requestedId != null) {
-                PosSessionDAO.find {
-                    (PosSessionTable.id eq requestedId.entityID(PosSessionTable)) and
-                        (PosSessionTable.shopId eq shopId.entityID(ShopTable))
-                }.forUpdate().firstOrNull() ?: throw ValidationException("POS session not found")
+                PosSessionDAO
+                    .find {
+                        (PosSessionTable.id eq requestedId.entityID(PosSessionTable)) and
+                            (PosSessionTable.shopId eq shopId.entityID(ShopTable))
+                    }.forUpdate()
+                    .firstOrNull() ?: throw ValidationException("POS session not found")
             } else {
                 // Auto-link the sale to the shop's open drawer session when one exists.
-                PosSessionDAO.find {
-                    (PosSessionTable.shopId eq shopId.entityID(ShopTable)) and
-                        (PosSessionTable.status eq PosSessionStatus.OPEN)
-                }.forUpdate().firstOrNull()
+                PosSessionDAO
+                    .find {
+                        (PosSessionTable.shopId eq shopId.entityID(ShopTable)) and
+                            (PosSessionTable.status eq PosSessionStatus.OPEN)
+                    }.forUpdate()
+                    .firstOrNull()
             }
         if (row != null && row.status != PosSessionStatus.OPEN) throw ValidationException("POS session is closed")
         return row
@@ -190,9 +195,10 @@ class PosSaleService(
     ): PosCatalog {
         val productIds = items.map { it.productId }.distinct()
         val products =
-            ProductDAO.find {
-                ProductTable.id.inList(productIds.map { it.entityID(ProductTable) })
-            }.associateBy { it.id.value }
+            ProductDAO
+                .find {
+                    ProductTable.id.inList(productIds.map { it.entityID(ProductTable) })
+                }.associateBy { it.id.value }
         if (products.size != productIds.size) {
             throw ValidationException("One or more products were not found")
         }
@@ -210,9 +216,10 @@ class PosSaleService(
             if (variantIds.isEmpty()) {
                 emptyMap()
             } else {
-                ProductVariantDAO.find {
-                    ProductVariantTable.id inList variantIds.map { it.entityID(ProductVariantTable) }
-                }.associateBy { it.id.value }
+                ProductVariantDAO
+                    .find {
+                        ProductVariantTable.id inList variantIds.map { it.entityID(ProductVariantTable) }
+                    }.associateBy { it.id.value }
             }
         items.forEach { item ->
             item.variantId?.let { id ->
@@ -231,9 +238,10 @@ class PosSaleService(
     private fun resolvePosCustomer(customerEmail: String?): UserDAO {
         val email = customerEmail?.takeIf { it.isNotBlank() }?.trim()?.lowercase()
         return email?.let {
-            UserDAO.find {
-                (UserTable.email eq it) and (UserTable.userType eq UserType.CUSTOMER)
-            }.firstOrNull()
+            UserDAO
+                .find {
+                    (UserTable.email eq it) and (UserTable.userType eq UserType.CUSTOMER)
+                }.firstOrNull()
         } ?: UserDAO.new {
             this.email = email ?: "pos-${UUID.randomUUID()}@local"
             userType = UserType.CUSTOMER
@@ -404,10 +412,11 @@ class PosSaleService(
         query {
             val shopId = requireSellerShop(sellerUserId)
             val order =
-                OrderDAO.find {
-                    (OrderTable.id eq orderId.entityID(OrderTable)) and
-                        (OrderTable.shopId eq shopId)
-                }.firstOrNull() ?: orderId.throwNotFound("POS order")
+                OrderDAO
+                    .find {
+                        (OrderTable.id eq orderId.entityID(OrderTable)) and
+                            (OrderTable.shopId eq shopId)
+                    }.firstOrNull() ?: orderId.throwNotFound("POS order")
             if (order.fulfillmentType != FulfillmentType.POS) throw ValidationException("Order is not a POS sale")
             val items = OrderItemDAO.find { OrderItemTable.orderId eq order.id }.toList()
             val sessionId = order.posSessionId?.value
@@ -459,12 +468,12 @@ class PosSaleService(
     ): PaginatedResponse<OrderResponse> =
         readQuery {
             val shopId = requireSellerShop(sellerUserId)
-            OrderTable.selectAll()
+            OrderTable
+                .selectAll()
                 .andWhere {
                     (OrderTable.shopId eq shopId) and
                         (OrderTable.fulfillmentType eq FulfillmentType.POS)
-                }
-                .orderBy(OrderTable.createdAt to SortOrder.DESC)
+                }.orderBy(OrderTable.createdAt to SortOrder.DESC)
                 .toPosOrdersPaginated(limit, offset)
         }
 }

@@ -89,11 +89,13 @@ internal object PayoutSupport {
     fun outstandingDebtByCurrencyTx(sellerIds: List<EntityID<String>>): Map<String, BigDecimal> {
         if (sellerIds.isEmpty()) return emptyMap()
         val rows =
-            SellerBalanceAdjustmentDAO.find {
-                (SellerBalanceAdjustmentTable.sellerId inList sellerIds) and
-                    SellerBalanceAdjustmentTable.settledAt.isNull()
-            }.toList()
-        return rows.groupBy { it.currency.uppercase() }
+            SellerBalanceAdjustmentDAO
+                .find {
+                    (SellerBalanceAdjustmentTable.sellerId inList sellerIds) and
+                        SellerBalanceAdjustmentTable.settledAt.isNull()
+                }.toList()
+        return rows
+            .groupBy { it.currency.uppercase() }
             .mapValues { (_, currencyRows) ->
                 val net = currencyRows.fold(BigDecimal.ZERO) { acc, row -> acc.add(row.amount) }
                 if (net < BigDecimal.ZERO) net.negate() else BigDecimal.ZERO
@@ -106,31 +108,35 @@ internal object PayoutSupport {
             return SellerBalances(emptyMap(), emptyMap(), emptyMap())
         }
         val pendingRows =
-            SellerPayoutDAO.find {
-                (SellerPayoutTable.sellerId inList sellerIds) and
-                    (SellerPayoutTable.status eq PayoutStatus.PENDING.name) and
-                    SellerPayoutTable.requestedAt.isNull()
-            }.toList()
+            SellerPayoutDAO
+                .find {
+                    (SellerPayoutTable.sellerId inList sellerIds) and
+                        (SellerPayoutTable.status eq PayoutStatus.PENDING.name) and
+                        SellerPayoutTable.requestedAt.isNull()
+                }.toList()
         val requestedRows =
-            SellerPayoutDAO.find {
-                (SellerPayoutTable.sellerId inList sellerIds) and
-                    (
-                        SellerPayoutTable.status inList
-                            listOf(PayoutStatus.REQUESTED.name, PayoutStatus.APPROVED.name)
-                    )
-            }.toList()
+            SellerPayoutDAO
+                .find {
+                    (SellerPayoutTable.sellerId inList sellerIds) and
+                        (
+                            SellerPayoutTable.status inList
+                                listOf(PayoutStatus.REQUESTED.name, PayoutStatus.APPROVED.name)
+                        )
+                }.toList()
         val debt = outstandingDebtByCurrencyTx(sellerIds)
         val grossAvailable = sumByCurrency(pendingRows)
         val available =
-            grossAvailable.mapValues { (currency, amount) ->
-                amount.subtract(debt[currency] ?: BigDecimal.ZERO).max(BigDecimal.ZERO)
-            }.filterValues { it > BigDecimal.ZERO }
+            grossAvailable
+                .mapValues { (currency, amount) ->
+                    amount.subtract(debt[currency] ?: BigDecimal.ZERO).max(BigDecimal.ZERO)
+                }.filterValues { it > BigDecimal.ZERO }
         val pendingRequests = sumByCurrency(requestedRows)
         return SellerBalances(available, pendingRequests, debt)
     }
 
     private fun sumByCurrency(rows: List<SellerPayoutDAO>): Map<String, BigDecimal> =
-        rows.groupBy { it.currency.uppercase() }
+        rows
+            .groupBy { it.currency.uppercase() }
             .mapValues { (_, currencyRows) ->
                 currencyRows.fold(BigDecimal.ZERO) { acc, row -> acc.add(row.payoutAmount) }
             }

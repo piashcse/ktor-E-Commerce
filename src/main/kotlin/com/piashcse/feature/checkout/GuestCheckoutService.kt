@@ -104,17 +104,19 @@ class GuestCheckoutService(
         }
         val productIds = merged.keys.map { it.first }.distinct()
         val products =
-            ProductDAO.find {
-                ProductTable.id inList productIds.map { it.entityID(ProductTable) }
-            }.associateBy { it.id.value }
+            ProductDAO
+                .find {
+                    ProductTable.id inList productIds.map { it.entityID(ProductTable) }
+                }.associateBy { it.id.value }
         val variantIds = merged.keys.mapNotNull { it.second }.distinct()
         val variants =
             if (variantIds.isEmpty()) {
                 emptyMap()
             } else {
-                ProductVariantDAO.find {
-                    ProductVariantTable.id inList variantIds.map { it.entityID(ProductVariantTable) }
-                }.associateBy { it.id.value }
+                ProductVariantDAO
+                    .find {
+                        ProductVariantTable.id inList variantIds.map { it.entityID(ProductVariantTable) }
+                    }.associateBy { it.id.value }
             }
         return merged.entries.map { (key, quantity) ->
             val (productId, variantId) = key
@@ -159,7 +161,8 @@ class GuestCheckoutService(
         val distinct = shopIds.toSet()
         if (distinct.isEmpty()) throw ValidationException("Product does not belong to a shop")
         val shops =
-            ShopDAO.find { ShopTable.id inList distinct.map { it.entityID(ShopTable) } }
+            ShopDAO
+                .find { ShopTable.id inList distinct.map { it.entityID(ShopTable) } }
                 .associateBy { it.id.value }
         distinct.forEach { shopId ->
             val shop = shops[shopId] ?: throw ValidationException(Message.Orders.SHOP_NOT_FOUND)
@@ -197,10 +200,11 @@ class GuestCheckoutService(
         val lines = loadGuestLines(request)
         val shippingMethod = requireGuestShippingMethod(request.shippingMethodId)
         val shopIds =
-            lines.map { line ->
-                line.product.shopId?.value
-                    ?: throw ValidationException(Message.Orders.productDoesNotBelongToShop(line.product.id.value))
-            }.toSet()
+            lines
+                .map { line ->
+                    line.product.shopId?.value
+                        ?: throw ValidationException(Message.Orders.productDoesNotBelongToShop(line.product.id.value))
+                }.toSet()
         validateGuestShopsApproved(shopIds)
         validateGuestShippingScope(shippingMethod, shopIds)
         return GuestCart(lines, shippingMethod)
@@ -219,7 +223,11 @@ class GuestCheckoutService(
         if (request.items.isEmpty()) throw ValidationException(Message.Cart.EMPTY_CART)
         val currency = request.currency.uppercase()
         val fxRate = if (currency != AppConstants.DEFAULT_CURRENCY) fxService.rateTo(currency) else BigDecimal.ONE
-        val normalizedCoupon = request.couponCode?.trim()?.takeIf { it.isNotBlank() }?.let { CouponRules.normalize(it) }
+        val normalizedCoupon =
+            request.couponCode
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { CouponRules.normalize(it) }
         val normalizedEmail = request.email.trim().lowercase()
 
         return query {
@@ -310,9 +318,10 @@ class GuestCheckoutService(
             val giftError = CheckoutPricing.giftCardPreviewError(rawGiftCode)
             if (giftError == null && rawGiftCode != null) {
                 val card =
-                    GiftCardDAO.find {
-                        GiftCardTable.code eq rawGiftCode.uppercase()
-                    }.firstOrNull()
+                    GiftCardDAO
+                        .find {
+                            GiftCardTable.code eq rawGiftCode.uppercase()
+                        }.firstOrNull()
                 if (card != null) {
                     val remainingUsd = total.divide(fxRate, 2, RoundingMode.HALF_UP)
                     val giftUsd = card.balance.min(remainingUsd).max(BigDecimal.ZERO)
@@ -472,7 +481,8 @@ class GuestCheckoutService(
                             ShippingAddressDAO.findById(address)?.delete()
                         }
                         if (createdGuest) {
-                            UserProfileDAO.find { UserProfileTable.userId eq guestUserId.entityID(UserTable) }
+                            UserProfileDAO
+                                .find { UserProfileTable.userId eq guestUserId.entityID(UserTable) }
                                 .forEach { it.delete() }
                             UserDAO.findById(guestUserId)?.delete()
                         }

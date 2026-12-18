@@ -79,14 +79,16 @@ class InventoryRepositoryImpl : InventoryRepository {
             return warehouse
         }
         val active =
-            WarehouseDAO.find {
-                (WarehouseTable.shopId eq shopId.entityID(ShopTable)) and (WarehouseTable.isActive eq true)
-            }.orderBy(WarehouseTable.createdAt to SortOrder.ASC)
+            WarehouseDAO
+                .find {
+                    (WarehouseTable.shopId eq shopId.entityID(ShopTable)) and (WarehouseTable.isActive eq true)
+                }.orderBy(WarehouseTable.createdAt to SortOrder.ASC)
                 .firstOrNull()
         if (active != null) return active
 
         val anyWarehouse =
-            WarehouseDAO.find { WarehouseTable.shopId eq shopId.entityID(ShopTable) }
+            WarehouseDAO
+                .find { WarehouseTable.shopId eq shopId.entityID(ShopTable) }
                 .orderBy(WarehouseTable.createdAt to SortOrder.ASC)
                 .firstOrNull()
         if (anyWarehouse != null) throw ValidationException("Shop has no active warehouse")
@@ -176,12 +178,14 @@ class InventoryRepositoryImpl : InventoryRepository {
             val warehouse = resolveWarehouse(sellerShopId, inventoryRequest.warehouseId)
 
             val existing =
-                InventoryDAO.find {
-                    (InventoryTable.productId eq product.id) and
-                        (InventoryTable.shopId eq sellerShopId.entityID(ShopTable)) and
-                        (InventoryTable.warehouseId eq warehouse.id) and
-                        variantOp(inventoryRequest.variantId)
-                }.forUpdate().firstOrNull()
+                InventoryDAO
+                    .find {
+                        (InventoryTable.productId eq product.id) and
+                            (InventoryTable.shopId eq sellerShopId.entityID(ShopTable)) and
+                            (InventoryTable.warehouseId eq warehouse.id) and
+                            variantOp(inventoryRequest.variantId)
+                    }.forUpdate()
+                    .firstOrNull()
 
             requireValidStockLevels(
                 inventoryRequest.stockQuantity,
@@ -225,9 +229,10 @@ class InventoryRepositoryImpl : InventoryRepository {
         query {
             val product = requireOwnedProduct(actorUserId, productId)
             requireVariant(product.id.value, variantId)
-            InventoryDAO.find {
-                (InventoryTable.productId eq product.id) and variantOp(variantId)
-            }.orderBy(InventoryTable.createdAt to SortOrder.ASC)
+            InventoryDAO
+                .find {
+                    (InventoryTable.productId eq product.id) and variantOp(variantId)
+                }.orderBy(InventoryTable.createdAt to SortOrder.ASC)
                 .firstOrNull()
                 ?.toInventoryResponse(product.name, product.sku)
         }
@@ -246,12 +251,13 @@ class InventoryRepositoryImpl : InventoryRepository {
             val shopId = product.shopId?.value ?: throw ForbiddenException(Message.Errors.FORBIDDEN)
             val warehouse = resolveWarehouse(shopId, warehouseId)
             val inventory =
-                InventoryDAO.find {
-                    (InventoryTable.productId eq product.id) and
-                        (InventoryTable.shopId eq shopId.entityID(ShopTable)) and
-                        (InventoryTable.warehouseId eq warehouse.id) and
-                        variantOp(variantId)
-                }.forUpdate()
+                InventoryDAO
+                    .find {
+                        (InventoryTable.productId eq product.id) and
+                            (InventoryTable.shopId eq shopId.entityID(ShopTable)) and
+                            (InventoryTable.warehouseId eq warehouse.id) and
+                            variantOp(variantId)
+                    }.forUpdate()
                     .orderBy(InventoryTable.createdAt to SortOrder.ASC)
                     .firstOrNull()
                     ?: productId.throwNotFound("Inventory")
@@ -307,7 +313,8 @@ class InventoryRepositoryImpl : InventoryRepository {
     ): PaginatedResponse<InventoryResponse> =
         query {
             val shopId = requireSellerShopId(actorUserId)
-            InventoryTable.selectAll()
+            InventoryTable
+                .selectAll()
                 .andWhere { InventoryTable.shopId eq shopId }
                 .andWhere { InventoryTable.stockQuantity lessEq InventoryTable.minimumStockLevel }
                 .orderBy(InventoryTable.stockQuantity to SortOrder.ASC)
@@ -326,13 +333,13 @@ class InventoryRepositoryImpl : InventoryRepository {
         query {
             if (requireSellerShopId(actorUserId) != shopId) throw ForbiddenException(Message.Errors.FORBIDDEN)
             val matchingProductIds = matchingProductIds(search)
-            InventoryTable.selectAll()
+            InventoryTable
+                .selectAll()
                 .andWhere { InventoryTable.shopId eq shopId }
                 .also { q ->
                     matchingProductIds?.let { q.andWhere { InventoryTable.productId inList it } }
                     if (lowStockOnly) q.andWhere { InventoryTable.stockQuantity lessEq InventoryTable.minimumStockLevel }
-                }
-                .orderBy(InventoryTable.stockQuantity to SortOrder.ASC)
+                }.orderBy(InventoryTable.stockQuantity to SortOrder.ASC)
                 .toPaginatedResponse(limit, offset) { InventoryDAO.wrapRow(it).toInventoryResponse() }
                 .let { enrichInventoryPage(it) }
         }
@@ -352,7 +359,8 @@ class InventoryRepositoryImpl : InventoryRepository {
             if (lowStockOnly) {
                 baseQuery.andWhere { InventoryTable.stockQuantity lessEq InventoryTable.minimumStockLevel }
             }
-            baseQuery.toPaginatedResponse(limit, offset) { InventoryDAO.wrapRow(it).toInventoryResponse() }
+            baseQuery
+                .toPaginatedResponse(limit, offset) { InventoryDAO.wrapRow(it).toInventoryResponse() }
                 .let { enrichInventoryPage(it) }
         }
 
@@ -360,17 +368,23 @@ class InventoryRepositoryImpl : InventoryRepository {
     private fun matchingProductIds(search: String?): List<org.jetbrains.exposed.v1.core.dao.id.EntityID<String>>? {
         val term = search?.trim()?.takeIf { it.isNotBlank() } ?: return null
         val pattern = "%${term.lowercase()}%"
-        return ProductDAO.find {
-            (ProductTable.name.lowerCase() like pattern) or (ProductTable.sku.lowerCase() like pattern)
-        }.map { it.id }
+        return ProductDAO
+            .find {
+                (ProductTable.name.lowerCase() like pattern) or (ProductTable.sku.lowerCase() like pattern)
+            }.map { it.id }
     }
 
     private fun enrichInventoryPage(page: PaginatedResponse<InventoryResponse>): PaginatedResponse<InventoryResponse> {
         if (page.data.isEmpty()) return page
         val products =
-            ProductDAO.find {
-                ProductTable.id inList page.data.map { it.productId }.distinct().map { it.entityID(ProductTable) }
-            }.associateBy { it.id.value }
+            ProductDAO
+                .find {
+                    ProductTable.id inList
+                        page.data
+                            .map { it.productId }
+                            .distinct()
+                            .map { it.entityID(ProductTable) }
+                }.associateBy { it.id.value }
         return page.copy(
             data =
                 page.data.map {

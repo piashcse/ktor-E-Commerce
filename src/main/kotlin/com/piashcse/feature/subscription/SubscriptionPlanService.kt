@@ -45,7 +45,8 @@ internal fun subscriptionPeriodEnd(
 internal class SubscriptionPlanService {
     suspend fun plans(productId: String?): List<SubscriptionPlanResponse> =
         query {
-            SubscriptionPlanTable.selectAll()
+            SubscriptionPlanTable
+                .selectAll()
                 .where { SubscriptionPlanTable.isActive eq true }
                 .also { query ->
                     productId?.let {
@@ -53,8 +54,7 @@ internal class SubscriptionPlanService {
                             SubscriptionPlanTable.productId eq it.entityID(ProductTable)
                         }
                     }
-                }
-                .map { SubscriptionPlanDAO.wrapRow(it).toPlanResponse() }
+                }.map { SubscriptionPlanDAO.wrapRow(it).toPlanResponse() }
         }
 
     suspend fun listPlans(
@@ -62,7 +62,8 @@ internal class SubscriptionPlanService {
         offset: Int,
     ): PaginatedResponse<SubscriptionPlanResponse> =
         query {
-            SubscriptionPlanTable.selectAll()
+            SubscriptionPlanTable
+                .selectAll()
                 .toPaginatedResponse(limit, offset) { SubscriptionPlanDAO.wrapRow(it).toPlanResponse() }
         }
 
@@ -72,13 +73,14 @@ internal class SubscriptionPlanService {
     ): SubscriptionPlanResponse =
         query {
             ProductDAO.findById(request.productId) ?: request.productId.throwNotFound("Product")
-            SubscriptionPlanDAO.new {
-                applyRequest(request)
-            }.also {
-                actorUserId?.let { actor ->
-                    AdminAudit.publish(actor, "SUBSCRIPTION_PLAN_CREATED", "SUBSCRIPTION_PLAN", it.id.value, it.name)
-                }
-            }.toPlanResponse()
+            SubscriptionPlanDAO
+                .new {
+                    applyRequest(request)
+                }.also {
+                    actorUserId?.let { actor ->
+                        AdminAudit.publish(actor, "SUBSCRIPTION_PLAN_CREATED", "SUBSCRIPTION_PLAN", it.id.value, it.name)
+                    }
+                }.toPlanResponse()
         }
 
     suspend fun updatePlan(
@@ -90,29 +92,31 @@ internal class SubscriptionPlanService {
             ProductDAO.findById(request.productId) ?: request.productId.throwNotFound("Product")
             val plan = SubscriptionPlanDAO.findById(id) ?: id.throwNotFound("Subscription plan")
             val hasLiveSubscribers =
-                SubscriptionDAO.find {
-                    (SubscriptionTable.planId eq plan.id) and
-                        (
-                            SubscriptionTable.status inList
-                                listOf(
-                                    SubscriptionStatus.PENDING,
-                                    SubscriptionStatus.ACTIVE,
-                                    SubscriptionStatus.PAST_DUE,
-                                )
-                        )
-                }.any()
+                SubscriptionDAO
+                    .find {
+                        (SubscriptionTable.planId eq plan.id) and
+                            (
+                                SubscriptionTable.status inList
+                                    listOf(
+                                        SubscriptionStatus.PENDING,
+                                        SubscriptionStatus.ACTIVE,
+                                        SubscriptionStatus.PAST_DUE,
+                                    )
+                            )
+                    }.any()
             if (hasLiveSubscribers) {
                 throw ValidationException(
                     "Plan terms cannot be changed while it has pending/active subscribers",
                 )
             }
-            plan.apply {
-                applyRequest(request)
-            }.also {
-                actorUserId?.let { actor ->
-                    AdminAudit.publish(actor, "SUBSCRIPTION_PLAN_UPDATED", "SUBSCRIPTION_PLAN", it.id.value, it.name)
-                }
-            }.toPlanResponse()
+            plan
+                .apply {
+                    applyRequest(request)
+                }.also {
+                    actorUserId?.let { actor ->
+                        AdminAudit.publish(actor, "SUBSCRIPTION_PLAN_UPDATED", "SUBSCRIPTION_PLAN", it.id.value, it.name)
+                    }
+                }.toPlanResponse()
         }
 
     suspend fun deletePlan(

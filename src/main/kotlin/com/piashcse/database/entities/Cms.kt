@@ -21,7 +21,9 @@ object CmsPageTable : BaseIdTable("cms_page") {
     val publishedAt = datetime("published_at").nullable()
 }
 
-class CmsPageDAO(id: EntityID<String>) : BaseEntity(id, CmsPageTable) {
+class CmsPageDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, CmsPageTable) {
     companion object : BaseEntityClass<CmsPageDAO>(CmsPageTable, CmsPageDAO::class.java)
 
     var slug by CmsPageTable.slug
@@ -48,7 +50,9 @@ object SeoMetadataTable : BaseIdTable("seo_metadata") {
     val noIndex = bool("no_index").default(false)
 }
 
-class SeoMetadataDAO(id: EntityID<String>) : BaseEntity(id, SeoMetadataTable) {
+class SeoMetadataDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, SeoMetadataTable) {
     companion object : BaseEntityClass<SeoMetadataDAO>(SeoMetadataTable, SeoMetadataDAO::class.java)
 
     var entityType by SeoMetadataTable.entityType

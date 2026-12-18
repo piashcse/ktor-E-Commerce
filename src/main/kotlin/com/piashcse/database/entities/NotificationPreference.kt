@@ -16,7 +16,9 @@ object NotificationPreferenceTable : BaseIdTable("notification_preference") {
     }
 }
 
-class NotificationPreferenceDAO(id: EntityID<String>) : BaseEntity(id, NotificationPreferenceTable) {
+class NotificationPreferenceDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, NotificationPreferenceTable) {
     companion object : BaseEntityClass<NotificationPreferenceDAO>(NotificationPreferenceTable, NotificationPreferenceDAO::class.java)
 
     var userId by NotificationPreferenceTable.userId

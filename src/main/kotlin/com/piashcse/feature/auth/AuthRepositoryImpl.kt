@@ -239,9 +239,10 @@ class AuthRepositoryImpl : AuthRepository {
             withUsers(currentUserId, targetUserId, "deactivate user") { currentUser, targetUser ->
                 if (targetUser.userType == UserType.SUPER_ADMIN) {
                     val activeSuperAdmins =
-                        UserDAO.find {
-                            (UserTable.userType eq UserType.SUPER_ADMIN) and (UserTable.isActive eq true)
-                        }.count()
+                        UserDAO
+                            .find {
+                                (UserTable.userType eq UserType.SUPER_ADMIN) and (UserTable.isActive eq true)
+                            }.count()
                     if (activeSuperAdmins <= 1) {
                         throw ValidationException("Cannot deactivate the last active super admin")
                     }

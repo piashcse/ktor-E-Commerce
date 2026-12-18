@@ -149,9 +149,10 @@ class PasskeyService(
         val challenge = createChallenge(user.id.value, "register")
         val existing =
             query {
-                PasskeyCredentialDAO.find {
-                    PasskeyCredentialTable.userId eq userId.entityID(UserTable)
-                }.map { it.toDescriptor() }
+                PasskeyCredentialDAO
+                    .find {
+                        PasskeyCredentialTable.userId eq userId.entityID(UserTable)
+                    }.map { it.toDescriptor() }
             }
         return PasskeyRegisterOptionsResponse(
             challenge = challenge,
@@ -175,20 +176,22 @@ class PasskeyService(
         val proof = validateRegistrationProof(request, clientDataBytes)
         val existing =
             query {
-                PasskeyCredentialDAO.find { PasskeyCredentialTable.credentialId eq request.credentialId }
+                PasskeyCredentialDAO
+                    .find { PasskeyCredentialTable.credentialId eq request.credentialId }
                     .firstOrNull()
             }
         if (existing != null) throw ValidationException("Passkey is already registered")
         val registered =
             query {
-                PasskeyCredentialDAO.new {
-                    this.userId = userId.entityID(UserTable)
-                    this.credentialId = request.credentialId
-                    this.publicKey = proof.publicKeyBase64
-                    this.signCount = proof.signCount
-                    this.transports = request.transports.joinToString(",").takeIf { it.isNotBlank() }
-                    this.name = request.name
-                }.toResponse()
+                PasskeyCredentialDAO
+                    .new {
+                        this.userId = userId.entityID(UserTable)
+                        this.credentialId = request.credentialId
+                        this.publicKey = proof.publicKeyBase64
+                        this.signCount = proof.signCount
+                        this.transports = request.transports.joinToString(",").takeIf { it.isNotBlank() }
+                        this.name = request.name
+                    }.toResponse()
             }
         auditAuth(userId, "PASSKEY_REGISTERED", "PASSKEY", registered.id)
         return registered
@@ -211,9 +214,10 @@ class PasskeyService(
         val challenge = createChallenge(user.id.value, "login")
         val credentials =
             query {
-                PasskeyCredentialDAO.find {
-                    PasskeyCredentialTable.userId eq user.id
-                }.map { it.toDescriptor() }
+                PasskeyCredentialDAO
+                    .find {
+                        PasskeyCredentialTable.userId eq user.id
+                    }.map { it.toDescriptor() }
             }
         return PasskeyLoginOptionsResponse(
             challenge = challenge,
@@ -242,10 +246,12 @@ class PasskeyService(
             val newSignCount = readSignCount(authenticatorData)
             query {
                 val credential =
-                    PasskeyCredentialDAO.find {
-                        (PasskeyCredentialTable.credentialId eq request.credentialId) and
-                            (PasskeyCredentialTable.userId eq user.id)
-                    }.forUpdate().firstOrNull()
+                    PasskeyCredentialDAO
+                        .find {
+                            (PasskeyCredentialTable.credentialId eq request.credentialId) and
+                                (PasskeyCredentialTable.userId eq user.id)
+                        }.forUpdate()
+                        .firstOrNull()
                         ?: throw ValidationException("Invalid passkey login")
                 if (!verifySignature(credential, request.clientDataJson, request.authenticatorData, request.signature)) {
                     throw ValidationException("Invalid passkey signature")
@@ -297,7 +303,8 @@ class PasskeyService(
 
     suspend fun list(userId: String): List<PasskeyCredentialResponse> =
         query {
-            PasskeyCredentialDAO.find { PasskeyCredentialTable.userId eq userId.entityID(UserTable) }
+            PasskeyCredentialDAO
+                .find { PasskeyCredentialTable.userId eq userId.entityID(UserTable) }
                 .map { it.toResponse() }
         }
 
@@ -310,10 +317,11 @@ class PasskeyService(
         val deleted =
             query {
                 val credential =
-                    PasskeyCredentialDAO.find {
-                        (PasskeyCredentialTable.id eq id.entityID(PasskeyCredentialTable)) and
-                            (PasskeyCredentialTable.userId eq userId.entityID(UserTable))
-                    }.firstOrNull() ?: return@query false
+                    PasskeyCredentialDAO
+                        .find {
+                            (PasskeyCredentialTable.id eq id.entityID(PasskeyCredentialTable)) and
+                                (PasskeyCredentialTable.userId eq userId.entityID(UserTable))
+                        }.firstOrNull() ?: return@query false
                 credential.delete()
                 true
             }
@@ -366,7 +374,8 @@ class PasskeyService(
         if (actualOrigin != origin) throw ValidationException("Invalid WebAuthn origin")
         query {
             val stored =
-                PasskeyChallengeDAO.find { PasskeyChallengeTable.challenge eq challenge }
+                PasskeyChallengeDAO
+                    .find { PasskeyChallengeTable.challenge eq challenge }
                     .forUpdate()
                     .firstOrNull() ?: throw ValidationException("WebAuthn challenge expired")
             if (stored.consumedAt != null ||
@@ -483,7 +492,12 @@ class PasskeyService(
         val p = (params.curve.field as java.security.spec.ECFieldFp).p
         if (xInt >= p || yInt >= p) throw ValidationException("Invalid P-256 key coordinates")
         val left = yInt.multiply(yInt).mod(p)
-        val right = xInt.pow(3).add(params.curve.a.multiply(xInt)).add(params.curve.b).mod(p)
+        val right =
+            xInt
+                .pow(3)
+                .add(params.curve.a.multiply(xInt))
+                .add(params.curve.b)
+                .mod(p)
         if (left != right) throw ValidationException("Passkey public key is not on P-256 curve")
         return runCatching {
             KeyFactory.getInstance("EC").generatePublic(
@@ -512,7 +526,8 @@ class PasskeyService(
                         val certBytes = x5c.first() as? ByteArray ?: throw ValidationException("Invalid attestation certificate")
                         val cert =
                             runCatching {
-                                CertificateFactory.getInstance("X.509")
+                                CertificateFactory
+                                    .getInstance("X.509")
                                     .generateCertificate(ByteArrayInputStream(certBytes))
                             }.getOrNull() ?: throw ValidationException("Invalid attestation certificate")
                         cert.publicKey

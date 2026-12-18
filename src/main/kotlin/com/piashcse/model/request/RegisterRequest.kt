@@ -11,7 +11,11 @@ import org.valiktor.functions.isNotNull
 import org.valiktor.validate
 
 @Serializable
-data class RegisterRequest(val email: String, val password: String, val userType: String) {
+data class RegisterRequest(
+    val email: String,
+    val password: String,
+    val userType: String,
+) {
     init {
         validate(this) {
             validate(RegisterRequest::email).isNotNull().isEmail()

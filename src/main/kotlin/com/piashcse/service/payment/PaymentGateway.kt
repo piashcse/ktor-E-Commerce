@@ -169,7 +169,8 @@ class JdkHttpTransport(
                     "${encode(key)}=${encode(value)}"
                 }
             val request =
-                HttpRequest.newBuilder(URI.create(url))
+                HttpRequest
+                    .newBuilder(URI.create(url))
                     .timeout(timeout)
                     .header("Content-Type", "application/x-www-form-urlencoded")
                     .apply { headers.forEach { (key, value) -> header(key, value) } }

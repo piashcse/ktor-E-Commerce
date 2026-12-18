@@ -121,7 +121,8 @@ internal object CheckoutPricing {
         val floorCents = rawCents.map { it.setScale(0, RoundingMode.FLOOR).longValueExact() }
         var remainder = targetCents - floorCents.sum()
         val byRemainder =
-            rawCents.mapIndexed { index, raw -> index to raw.subtract(BigDecimal(floorCents[index])) }
+            rawCents
+                .mapIndexed { index, raw -> index to raw.subtract(BigDecimal(floorCents[index])) }
                 .sortedWith(compareByDescending<Pair<Int, BigDecimal>> { it.second }.thenBy { it.first })
         val resultCents = floorCents.toMutableList()
         var cursor = 0
@@ -201,7 +202,8 @@ internal object CheckoutPricing {
         )
 
     fun shopSubtotalsUsd(lines: List<PricingLineInput>): Map<String, BigDecimal> =
-        lines.groupBy { it.shopId }
+        lines
+            .groupBy { it.shopId }
             .mapValues { (_, shopLines) ->
                 PricingService.subtotal(shopLines.map { it.unitPriceUsd to it.quantity })
             }
@@ -211,7 +213,8 @@ internal object CheckoutPricing {
         orders: List<PricedOrder>,
     ): List<TaxLineResponse> {
         val lineOrder = lines.mapIndexed { index, line -> line.key to index }.toMap()
-        return orders.flatMap { it.lines }
+        return orders
+            .flatMap { it.lines }
             .sortedBy { lineOrder[it.key] ?: Int.MAX_VALUE }
             .map { line ->
                 TaxLineResponse(
@@ -269,7 +272,11 @@ internal object CheckoutPricing {
             eligible.forEach { (line, _, _) -> couponEligibleKeys.add(line.key) }
             val eligibleTotal = eligible.fold(BigDecimal.ZERO) { acc, (_, _, gross) -> acc.add(gross) }
             val appliedDiscount =
-                PricingService.toCurrency(couponDiscountUsd, fxRate).max(BigDecimal.ZERO).min(eligibleTotal).max(BigDecimal.ZERO)
+                PricingService
+                    .toCurrency(couponDiscountUsd, fxRate)
+                    .max(BigDecimal.ZERO)
+                    .min(eligibleTotal)
+                    .max(BigDecimal.ZERO)
             val shares = allocate(appliedDiscount, eligible.map { (_, _, gross) -> gross })
             eligible.forEachIndexed { index, (line, _, _) -> couponShares[line.key] = shares[index] }
         }
@@ -282,7 +289,8 @@ internal object CheckoutPricing {
             val promotion = promotionByShop[shopId]
             val promoDiscountOrderCurrency =
                 if (coupon == null && promotion != null) {
-                    PricingService.toCurrency(promotion.discount, fxRate)
+                    PricingService
+                        .toCurrency(promotion.discount, fxRate)
                         .max(BigDecimal.ZERO)
                         .min(shopSubtotal)
                         .max(BigDecimal.ZERO)
@@ -296,7 +304,8 @@ internal object CheckoutPricing {
                 shopLines.map { line ->
                     val (_, unitPrice, gross) = pricedByKey.getValue(line.key)
                     val combinedDiscount =
-                        (couponShares[line.key] ?: ZERO).add(promotionShares[line.key] ?: ZERO)
+                        (couponShares[line.key] ?: ZERO)
+                            .add(promotionShares[line.key] ?: ZERO)
                             .min(gross)
                             .max(BigDecimal.ZERO)
                     val taxable = gross.subtract(combinedDiscount).max(BigDecimal.ZERO)
@@ -341,7 +350,9 @@ internal object CheckoutPricing {
             val couponApplied = coupon != null && shopLines.any { it.key in couponEligibleKeys }
             val orderTotal =
                 Money.scale2(
-                    orderSubTotal.subtract(orderDiscount).max(BigDecimal.ZERO)
+                    orderSubTotal
+                        .subtract(orderDiscount)
+                        .max(BigDecimal.ZERO)
                         .add(shippingCost)
                         .add(itemExclusiveTax)
                         .add(shippingExclusiveTax),

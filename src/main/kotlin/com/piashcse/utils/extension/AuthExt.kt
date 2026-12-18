@@ -16,17 +16,15 @@ private val UserIdKey = AttributeKey<String>("UserId")
 private val CurrentUserKey = AttributeKey<JwtTokenRequest>("CurrentUser")
 internal val ShopIdAttributeKey = AttributeKey<String>("CurrentShopId")
 
-fun ApplicationCall.currentUser(): JwtTokenRequest {
-    return attributes.getOrNull(CurrentUserKey)
+fun ApplicationCall.currentUser(): JwtTokenRequest =
+    attributes.getOrNull(CurrentUserKey)
         ?: principal<JwtTokenRequest>()?.also { attributes.put(CurrentUserKey, it) }
         ?: error("No authenticated user found")
-}
 
-fun ApplicationCall.currentUserOrNull(): JwtTokenRequest? {
-    return attributes.getOrNull(CurrentUserKey) ?: principal<JwtTokenRequest>()?.also {
+fun ApplicationCall.currentUserOrNull(): JwtTokenRequest? =
+    attributes.getOrNull(CurrentUserKey) ?: principal<JwtTokenRequest>()?.also {
         attributes.put(CurrentUserKey, it)
     }
-}
 
 val ApplicationCall.currentUserId: String
     get() =

@@ -76,7 +76,9 @@ object OrderTable : BaseIdTable("order") {
     }
 }
 
-class OrderDAO(id: EntityID<String>) : BaseEntity(id, OrderTable) {
+class OrderDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, OrderTable) {
     companion object : BaseEntityClass<OrderDAO>(OrderTable, OrderDAO::class.java)
 
     var userId by OrderTable.userId

@@ -28,7 +28,8 @@ class PaymentConfirmationService(
     ): PaymentResponse =
         retryQuery {
             val payment =
-                PaymentDAO.find { PaymentTable.id eq paymentId.entityID(PaymentTable) }
+                PaymentDAO
+                    .find { PaymentTable.id eq paymentId.entityID(PaymentTable) }
                     .forUpdate()
                     .firstOrNull()
                     ?: paymentId.throwNotFound("Payment")
@@ -38,7 +39,8 @@ class PaymentConfirmationService(
             payment.riskDecision = RiskDecision.ALLOW
             if (payment.status == PaymentStatus.COMPLETED) {
                 val order =
-                    OrderDAO.find { OrderTable.id eq payment.orderId }
+                    OrderDAO
+                        .find { OrderTable.id eq payment.orderId }
                         .forUpdate()
                         .firstOrNull()
                         ?: payment.orderId.value.throwNotFound("Order")
@@ -61,7 +63,8 @@ class PaymentConfirmationService(
     ): PaymentResponse =
         retryQuery {
             val payment =
-                PaymentDAO.find { PaymentTable.id eq paymentId.entityID(PaymentTable) }
+                PaymentDAO
+                    .find { PaymentTable.id eq paymentId.entityID(PaymentTable) }
                     .forUpdate()
                     .firstOrNull()
                     ?: paymentId.throwNotFound("Payment")
@@ -77,7 +80,8 @@ class PaymentConfirmationService(
             }
 
             val order =
-                OrderDAO.find { OrderTable.id eq payment.orderId }
+                OrderDAO
+                    .find { OrderTable.id eq payment.orderId }
                     .forUpdate()
                     .firstOrNull()
                     ?: payment.orderId.value.throwNotFound("Order")
@@ -91,10 +95,11 @@ class PaymentConfirmationService(
             // Single COMPLETED payment model: never mark a second payment completed
             // once another payment has already settled the order.
             val otherCompleted =
-                PaymentDAO.find {
-                    (PaymentTable.orderId eq order.id) and
-                        (PaymentTable.status eq PaymentStatus.COMPLETED)
-                }.any { it.id.value != payment.id.value }
+                PaymentDAO
+                    .find {
+                        (PaymentTable.orderId eq order.id) and
+                            (PaymentTable.status eq PaymentStatus.COMPLETED)
+                    }.any { it.id.value != payment.id.value }
             if (order.paymentStatus == PaymentStatus.COMPLETED || otherCompleted) {
                 throw ValidationException("Order is already settled by another completed payment")
             }

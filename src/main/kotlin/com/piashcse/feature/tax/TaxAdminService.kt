@@ -25,7 +25,8 @@ import org.valiktor.functions.isNotBlank
 internal object TaxAdminService {
     suspend fun list(): List<TaxRuleResponse> =
         query {
-            TaxRuleTable.selectAll()
+            TaxRuleTable
+                .selectAll()
                 .orderBy(TaxRuleTable.country to SortOrder.ASC)
                 .map { TaxRuleDAO.wrapRow(it).toResponse() }
         }
@@ -41,7 +42,8 @@ internal object TaxAdminService {
             requireTaxClass(taxClassId)
 
             val existing =
-                TaxRuleDAO.find { TaxRuleTable.country eq country }
+                TaxRuleDAO
+                    .find { TaxRuleTable.country eq country }
                     .firstOrNull {
                         it.categoryId?.value == categoryId &&
                             it.zoneId?.value == zoneId &&
@@ -126,22 +128,31 @@ internal object TaxAdminService {
                     throw ValidationException("User not found")
                 }
             }
-            val normalizedTaxId = request.businessTaxId?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+            val normalizedTaxId =
+                request.businessTaxId
+                    ?.trim()
+                    ?.uppercase()
+                    ?.takeIf { it.isNotEmpty() }
             if (userId == null && normalizedTaxId == null) {
                 throw ValidationException("A customer or business tax id is required")
             }
             if (normalizedTaxId != null && normalizedTaxId.length > 50) {
                 throw ValidationException("businessTaxId cannot exceed 50 characters")
             }
-            TaxExemptionDAO.new {
-                this.userId = userId?.entityID(UserTable)
-                businessTaxId = normalizedTaxId
-                country = request.country?.trim()?.takeIf { it.isNotBlank() }?.uppercase()
-                reason = request.reason
-                certificateUrl = request.certificateUrl
-                isActive = request.isActive
-                expiresAt = DateTimes.parseFlexibleOrNull(request.expiresAt, "expiresAt")
-            }.toResponse()
+            TaxExemptionDAO
+                .new {
+                    this.userId = userId?.entityID(UserTable)
+                    businessTaxId = normalizedTaxId
+                    country =
+                        request.country
+                            ?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                            ?.uppercase()
+                    reason = request.reason
+                    certificateUrl = request.certificateUrl
+                    isActive = request.isActive
+                    expiresAt = DateTimes.parseFlexibleOrNull(request.expiresAt, "expiresAt")
+                }.toResponse()
         }
 
     suspend fun deleteExemption(id: String): Boolean =
@@ -165,9 +176,11 @@ internal object TaxAdminService {
 
     private fun requireCategory(categoryId: String?) {
         if (categoryId == null) return
-        if (ProductCategoryTable.selectAll().where {
-                ProductCategoryTable.id eq categoryId.entityID(ProductCategoryTable)
-            }.count() == 0L
+        if (ProductCategoryTable
+                .selectAll()
+                .where {
+                    ProductCategoryTable.id eq categoryId.entityID(ProductCategoryTable)
+                }.count() == 0L
         ) {
             throw ValidationException("Category not found")
         }

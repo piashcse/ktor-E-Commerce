@@ -46,7 +46,8 @@ class B2bPurchaseOrderService {
         offset: Int,
     ): PaginatedResponse<PurchaseOrderResponse> =
         query {
-            B2bPurchaseOrderTable.selectAll()
+            B2bPurchaseOrderTable
+                .selectAll()
                 .where { B2bPurchaseOrderTable.buyerUserId eq buyerUserId.entityID(UserTable) }
                 .orderBy(B2bPurchaseOrderTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { B2bPurchaseOrderDAO.wrapRow(it).toResponse() }
@@ -75,7 +76,8 @@ class B2bPurchaseOrderService {
     ): PaginatedResponse<PurchaseOrderResponse> =
         query {
             val seller = requireSellerByUserId(sellerUserId)
-            B2bPurchaseOrderTable.selectAll()
+            B2bPurchaseOrderTable
+                .selectAll()
                 .where { B2bPurchaseOrderTable.sellerId eq seller.id }
                 .also { query -> status?.let { query.andWhere { B2bPurchaseOrderTable.status eq it } } }
                 .orderBy(B2bPurchaseOrderTable.createdAt to SortOrder.DESC)
@@ -89,7 +91,8 @@ class B2bPurchaseOrderService {
         query {
             val seller = requireSellerByUserId(sellerUserId)
             val po =
-                B2bPurchaseOrderDAO.find { B2bPurchaseOrderTable.id eq poId.entityID(B2bPurchaseOrderTable) }
+                B2bPurchaseOrderDAO
+                    .find { B2bPurchaseOrderTable.id eq poId.entityID(B2bPurchaseOrderTable) }
                     .forUpdate()
                     .firstOrNull() ?: poId.throwNotFound("Purchase order")
             if (po.sellerId.value != seller.id.value) throw ForbiddenException("Purchase order belongs to another seller")
@@ -98,9 +101,10 @@ class B2bPurchaseOrderService {
             val quoteItems = B2bQuoteItemDAO.find { B2bQuoteItemTable.quoteId eq po.quoteId }.toList()
             if (quoteItems.isEmpty()) throw ValidationException("Purchase order has no items")
             val products =
-                ProductDAO.find {
-                    ProductTable.id inList quoteItems.map { it.productId }
-                }.associateBy { it.id.value }
+                ProductDAO
+                    .find {
+                        ProductTable.id inList quoteItems.map { it.productId }
+                    }.associateBy { it.id.value }
             val buyerEmail = UserDAO.findById(po.buyerUserId.value)?.email.orEmpty()
             val quoteProducts = B2bQuoteDAO.findById(po.quoteId.value)
             val taxAmount = quoteProducts?.taxAmount ?: BigDecimal.ZERO.setScale(2)
@@ -111,7 +115,11 @@ class B2bPurchaseOrderService {
                     this.orderNumber = generateDocumentNumber("B2B")
                     status = OrderStatus.CONFIRMED
                     paymentStatus = PaymentStatus.PENDING
-                    subTotal = po.total.subtract(taxAmount).max(BigDecimal.ZERO).setScale(2)
+                    subTotal =
+                        po.total
+                            .subtract(taxAmount)
+                            .max(BigDecimal.ZERO)
+                            .setScale(2)
                     shippingCost = BigDecimal.ZERO.setScale(2)
                     this.taxAmount = taxAmount
                     total = po.total
@@ -167,7 +175,8 @@ class B2bPurchaseOrderService {
         query {
             val seller = requireSellerByUserId(sellerUserId)
             val po =
-                B2bPurchaseOrderDAO.find { B2bPurchaseOrderTable.id eq poId.entityID(B2bPurchaseOrderTable) }
+                B2bPurchaseOrderDAO
+                    .find { B2bPurchaseOrderTable.id eq poId.entityID(B2bPurchaseOrderTable) }
                     .forUpdate()
                     .firstOrNull() ?: poId.throwNotFound("Purchase order")
             if (po.sellerId.value != seller.id.value) throw ForbiddenException("Purchase order belongs to another seller")
@@ -190,7 +199,8 @@ class B2bPurchaseOrderService {
         offset: Int,
     ): PaginatedResponse<PurchaseOrderResponse> =
         query {
-            B2bPurchaseOrderTable.selectAll()
+            B2bPurchaseOrderTable
+                .selectAll()
                 .also { query -> status?.let { query.andWhere { B2bPurchaseOrderTable.status eq it } } }
                 .orderBy(B2bPurchaseOrderTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { B2bPurchaseOrderDAO.wrapRow(it).toResponse() }

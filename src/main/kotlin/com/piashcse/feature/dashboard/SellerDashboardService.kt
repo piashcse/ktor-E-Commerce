@@ -67,9 +67,11 @@ class SellerDashboardService {
             val sellerRecord = SellerDAO.find { SellerTable.userId eq sellerUserId.entityID(UserTable) }.firstOrNull()
             val shopRecord = shopIds.firstOrNull()?.let { ShopDAO.findById(it) }
             val pendingSellerShops =
-                ShopTable.selectAll().where {
-                    (ShopTable.id inList sellerShopIds) and (ShopTable.status eq ShopStatus.PENDING)
-                }.count()
+                ShopTable
+                    .selectAll()
+                    .where {
+                        (ShopTable.id inList sellerShopIds) and (ShopTable.status eq ShopStatus.PENDING)
+                    }.count()
 
             DashboardStatsResponse(
                 revenue = mapOf("total" to Money.str(totalRevenue), "today" to Money.str(todayRevenue)),
@@ -143,7 +145,8 @@ class SellerDashboardService {
         val lines = DashboardRevenue.orderRevenueLinesTx(shopIds = sellerShopIds)
         val total = lines.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.netUsd) }
         val todayTotal =
-            lines.filter { it.createdAt >= today }
+            lines
+                .filter { it.createdAt >= today }
                 .fold(BigDecimal.ZERO) { acc, line -> acc.add(line.netUsd) }
         return total to todayTotal
     }
@@ -153,12 +156,14 @@ class SellerDashboardService {
         today: LocalDateTime,
     ): Pair<Long, Long> {
         val all =
-            OrderTable.select(OrderTable.userId)
+            OrderTable
+                .select(OrderTable.userId)
                 .where { OrderTable.shopId inList sellerShopIds }
                 .map { it[OrderTable.userId].value }
                 .distinct()
         val todayCount =
-            OrderTable.select(OrderTable.userId)
+            OrderTable
+                .select(OrderTable.userId)
                 .where { (OrderTable.shopId inList sellerShopIds) and (OrderTable.createdAt greaterEq today) }
                 .map { it[OrderTable.userId].value }
                 .distinct()
@@ -167,11 +172,14 @@ class SellerDashboardService {
 
     private fun topProducts(sellerShopIds: List<EntityID<String>>): List<TopProductResponse> {
         val rows =
-            ProductDAO.find {
-                (ProductTable.shopId inList sellerShopIds) and
-                    (ProductTable.status eq ProductStatus.ACTIVE) and
-                    ProductTable.deletedAt.isNull()
-            }.orderBy(ProductTable.totalSales to SortOrder.DESC).limit(5).toList()
+            ProductDAO
+                .find {
+                    (ProductTable.shopId inList sellerShopIds) and
+                        (ProductTable.status eq ProductStatus.ACTIVE) and
+                        ProductTable.deletedAt.isNull()
+                }.orderBy(ProductTable.totalSales to SortOrder.DESC)
+                .limit(5)
+                .toList()
         return DashboardRevenue.topProductResponses(rows, sellerShopIds)
     }
 
@@ -182,38 +190,52 @@ class SellerDashboardService {
         SellerOrderCounts(
             total = OrderTable.selectAll().where { OrderTable.shopId inList sellerShopIds }.count(),
             today =
-                OrderTable.selectAll().where {
-                    (OrderTable.shopId inList sellerShopIds) and (OrderTable.createdAt greaterEq today)
-                }.count(),
+                OrderTable
+                    .selectAll()
+                    .where {
+                        (OrderTable.shopId inList sellerShopIds) and (OrderTable.createdAt greaterEq today)
+                    }.count(),
             pending =
-                OrderTable.selectAll().where {
-                    (OrderTable.shopId inList sellerShopIds) and (OrderTable.status eq OrderStatus.PENDING)
-                }.count(),
+                OrderTable
+                    .selectAll()
+                    .where {
+                        (OrderTable.shopId inList sellerShopIds) and (OrderTable.status eq OrderStatus.PENDING)
+                    }.count(),
             canceled =
-                OrderTable.selectAll().where {
-                    (OrderTable.shopId inList sellerShopIds) and (OrderTable.status eq OrderStatus.CANCELED)
-                }.count(),
+                OrderTable
+                    .selectAll()
+                    .where {
+                        (OrderTable.shopId inList sellerShopIds) and (OrderTable.status eq OrderStatus.CANCELED)
+                    }.count(),
             unfulfilled =
-                OrderTable.selectAll().where {
-                    (OrderTable.shopId inList sellerShopIds) and (OrderTable.status eq OrderStatus.PAID)
-                }.count(),
+                OrderTable
+                    .selectAll()
+                    .where {
+                        (OrderTable.shopId inList sellerShopIds) and (OrderTable.status eq OrderStatus.PAID)
+                    }.count(),
         )
 
     private fun catalogCounts(sellerShopIds: List<EntityID<String>>): SellerCatalogCounts =
         SellerCatalogCounts(
             total =
-                ProductTable.selectAll().where {
-                    (ProductTable.shopId inList sellerShopIds) and ProductTable.deletedAt.isNull()
-                }.count(),
+                ProductTable
+                    .selectAll()
+                    .where {
+                        (ProductTable.shopId inList sellerShopIds) and ProductTable.deletedAt.isNull()
+                    }.count(),
             outOfStock =
-                ProductTable.selectAll().where {
-                    (ProductTable.shopId inList sellerShopIds) and
-                        (ProductTable.status eq ProductStatus.OUT_OF_STOCK) and ProductTable.deletedAt.isNull()
-                }.count(),
+                ProductTable
+                    .selectAll()
+                    .where {
+                        (ProductTable.shopId inList sellerShopIds) and
+                            (ProductTable.status eq ProductStatus.OUT_OF_STOCK) and ProductTable.deletedAt.isNull()
+                    }.count(),
             lowStock =
-                InventoryTable.selectAll().where {
-                    (InventoryTable.shopId inList sellerShopIds) and (InventoryTable.status eq InventoryStatus.LOW_STOCK)
-                }.count(),
+                InventoryTable
+                    .selectAll()
+                    .where {
+                        (InventoryTable.shopId inList sellerShopIds) and (InventoryTable.status eq InventoryStatus.LOW_STOCK)
+                    }.count(),
         )
 
     private fun supportCounts(
@@ -225,18 +247,21 @@ class SellerDashboardService {
             if (sellerIdList.isEmpty()) {
                 0L
             } else {
-                RefundRequestDAO.find {
-                    (RefundRequestTable.orderId inList orderIds) and (RefundRequestTable.status eq RefundStatus.PENDING)
-                }.count()
+                RefundRequestDAO
+                    .find {
+                        (RefundRequestTable.orderId inList orderIds) and (RefundRequestTable.status eq RefundStatus.PENDING)
+                    }.count()
             }
         val pendingRmas =
-            RmaDAO.find {
-                (RmaTable.shopId inList sellerShopIds) and (RmaTable.status eq RmaStatus.REQUESTED)
-            }.count()
+            RmaDAO
+                .find {
+                    (RmaTable.shopId inList sellerShopIds) and (RmaTable.status eq RmaStatus.REQUESTED)
+                }.count()
         val activeReviews =
-            SellerReviewDAO.find {
-                (SellerReviewTable.shopId inList sellerShopIds) and (SellerReviewTable.status eq ReviewStatus.ACTIVE)
-            }.count()
+            SellerReviewDAO
+                .find {
+                    (SellerReviewTable.shopId inList sellerShopIds) and (SellerReviewTable.status eq ReviewStatus.ACTIVE)
+                }.count()
         val balances = PayoutSupport.balancesForSellersTx(sellerIdList)
         val availableByCurrency = balances.availableByCurrency
         val primaryCurrency = PayoutSupport.primaryCurrency(availableByCurrency)

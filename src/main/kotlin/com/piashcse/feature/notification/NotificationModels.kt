@@ -34,7 +34,9 @@ object NotificationChannels {
 }
 
 @Serializable
-data class MarkAllReadResponse(val markedRead: Long)
+data class MarkAllReadResponse(
+    val markedRead: Long,
+)
 
 @Serializable
 data class SendNotificationRequest(

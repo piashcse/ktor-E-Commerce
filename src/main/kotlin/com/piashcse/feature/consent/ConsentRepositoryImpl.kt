@@ -49,11 +49,12 @@ class ConsentRepositoryImpl : ConsentRepository {
 
             // Supersede any active consent for the same policy instead of overwriting
             // the audit row. History is preserved for compliance evidence.
-            PolicyConsentDAO.find {
-                (PolicyConsentTable.userId eq user.id) and
-                    (PolicyConsentTable.policyId eq policy.id) and
-                    (PolicyConsentTable.revokedAt.isNull())
-            }.forEach { it.revokedAt = currentUtc() }
+            PolicyConsentDAO
+                .find {
+                    (PolicyConsentTable.userId eq user.id) and
+                        (PolicyConsentTable.policyId eq policy.id) and
+                        (PolicyConsentTable.revokedAt.isNull())
+                }.forEach { it.revokedAt = currentUtc() }
 
             val consent =
                 PolicyConsentDAO.new {
@@ -78,7 +79,9 @@ class ConsentRepositoryImpl : ConsentRepository {
         query {
             val user = UserDAO.findById(userId) ?: userId.throwNotFound("User")
 
-            PolicyConsentTable.selectAll().andWhere { PolicyConsentTable.userId eq user.id }
+            PolicyConsentTable
+                .selectAll()
+                .andWhere { PolicyConsentTable.userId eq user.id }
                 .toPaginatedResponse(limit, offset) { PolicyConsentDAO.wrapRow(it).toPolicyConsentResponse() }
         }
 
@@ -90,18 +93,20 @@ class ConsentRepositoryImpl : ConsentRepository {
             val user = UserDAO.findById(userId) ?: userId.throwNotFound("User")
 
             val activePolicy =
-                PolicyDocumentDAO.find {
-                    (PolicyDocumentTable.type eq policyType) and
-                        (PolicyDocumentTable.isActive eq true) and
-                        (PolicyDocumentTable.effectiveDate lessEq currentUtc())
-                }.orderBy(PolicyDocumentTable.effectiveDate to org.jetbrains.exposed.v1.core.SortOrder.DESC)
+                PolicyDocumentDAO
+                    .find {
+                        (PolicyDocumentTable.type eq policyType) and
+                            (PolicyDocumentTable.isActive eq true) and
+                            (PolicyDocumentTable.effectiveDate lessEq currentUtc())
+                    }.orderBy(PolicyDocumentTable.effectiveDate to org.jetbrains.exposed.v1.core.SortOrder.DESC)
                     .firstOrNull() ?: return@query false
 
-            PolicyConsentDAO.find {
-                (PolicyConsentTable.userId eq user.id) and
-                    (PolicyConsentTable.policyId eq activePolicy.id) and
-                    (PolicyConsentTable.revokedAt.isNull())
-            }.firstOrNull() != null
+            PolicyConsentDAO
+                .find {
+                    (PolicyConsentTable.userId eq user.id) and
+                        (PolicyConsentTable.policyId eq activePolicy.id) and
+                        (PolicyConsentTable.revokedAt.isNull())
+                }.firstOrNull() != null
         }
 
     override suspend fun revokeConsent(
@@ -133,7 +138,8 @@ class ConsentRepositoryImpl : ConsentRepository {
             val base = PolicyConsentTable.selectAll()
             userId?.let { base.andWhere { PolicyConsentTable.userId eq it.entityID(UserTable) } }
             policyIds?.let { base.andWhere { PolicyConsentTable.policyId inList it } }
-            base.orderBy(PolicyConsentTable.createdAt to org.jetbrains.exposed.v1.core.SortOrder.DESC)
+            base
+                .orderBy(PolicyConsentTable.createdAt to org.jetbrains.exposed.v1.core.SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) {
                     PolicyConsentDAO.wrapRow(it).toPolicyConsentResponse()
                 }

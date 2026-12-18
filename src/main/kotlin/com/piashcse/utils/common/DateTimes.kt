@@ -30,11 +30,9 @@ object DateTimes {
             .recoverCatching {
                 val date = LocalDate.parse(value)
                 if (endOfDay) date.atTime(LocalTime.MAX) else date.atStartOfDay()
-            }
-            .recoverCatching {
+            }.recoverCatching {
                 OffsetDateTime.parse(value).atZoneSameInstant(ZoneOffset.UTC).toLocalDateTime()
-            }
-            .getOrElse { throw ValidationException("Invalid $field: $value") }
+            }.getOrElse { throw ValidationException("Invalid $field: $value") }
 
     fun parseFlexibleOrNull(
         value: String?,

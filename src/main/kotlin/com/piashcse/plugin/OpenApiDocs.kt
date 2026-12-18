@@ -79,7 +79,8 @@ internal object OpenApiDocs {
         path: String,
     ): String {
         val suffix =
-            path.trim('/')
+            path
+                .trim('/')
                 .split('/')
                 .filter { it.isNotBlank() }
                 .joinToString("") { segment ->

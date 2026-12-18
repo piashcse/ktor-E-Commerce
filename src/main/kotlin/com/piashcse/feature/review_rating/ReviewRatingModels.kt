@@ -10,7 +10,9 @@ import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class ReviewImagesRequest(val images: List<String>) {
+data class ReviewImagesRequest(
+    val images: List<String>,
+) {
     init {
         val violations =
             buildList {

@@ -46,7 +46,11 @@ class ProductRepositoryImpl : ProductRepository {
 
     private fun generateSKU(name: String) =
         name.replace(SKU_CLEAN_REGEX, "").take(6).uppercase() +
-            AppClock.now().toEpochMilli().toString().takeLast(6)
+            AppClock
+                .now()
+                .toEpochMilli()
+                .toString()
+                .takeLast(6)
 
     private fun effectivePriceExpression(): ExpressionWithColumnType<BigDecimal> = coalesce(ProductTable.discountPrice, ProductTable.price)
 
@@ -103,10 +107,12 @@ class ProductRepositoryImpl : ProductRepository {
     }
 
     private fun activeVariantRows(productId: EntityID<String>): List<ProductVariantDAO> =
-        ProductVariantDAO.find {
-            (ProductVariantTable.productId eq productId) and
-                (ProductVariantTable.status eq ProductStatus.ACTIVE)
-        }.orderBy(ProductVariantTable.sortOrder to SortOrder.ASC).toList()
+        ProductVariantDAO
+            .find {
+                (ProductVariantTable.productId eq productId) and
+                    (ProductVariantTable.status eq ProductStatus.ACTIVE)
+            }.orderBy(ProductVariantTable.sortOrder to SortOrder.ASC)
+            .toList()
 
     private fun ProductDAO.toResponseWithVariants(images: List<String>? = null): ProductResponse {
         val variantRows = activeVariantRows(id)
@@ -214,11 +220,10 @@ class ProductRepositoryImpl : ProductRepository {
         }
     }
 
-    private fun Query.applyRelevanceSort(sortOrder: SortOrder): Query {
-        return orderBy(ProductTable.totalSales to sortOrder)
+    private fun Query.applyRelevanceSort(sortOrder: SortOrder): Query =
+        orderBy(ProductTable.totalSales to sortOrder)
             .orderBy(ProductTable.viewCount to SortOrder.DESC)
             .orderBy(ProductTable.discountPercentage to SortOrder.DESC)
-    }
 
     override suspend fun createProduct(
         userId: String,
@@ -242,57 +247,59 @@ class ProductRepositoryImpl : ProductRepository {
             validateReferences(productRequest.categoryId, productRequest.subCategoryId, productRequest.brandId)
             CatalogValidation.validateImageUrls(productRequest.images)
 
-            ProductDAO.new {
-                this.userId = userId.entityID(UserTable)
-                this.shopId = resolvedShopId.entityID(ShopTable)
-                categoryId = productRequest.categoryId.entityID(ProductCategoryTable)
-                subCategoryId = productRequest.subCategoryId?.let { it.entityID(ProductSubCategoryTable) }
-                brandId = productRequest.brandId?.let { it.entityID(BrandTable) }
-                sku = productRequest.productCode?.takeIf { it.isNotBlank() } ?: generateSKU(productRequest.name)
-                barcode = productRequest.barcode?.takeIf { it.isNotBlank() }
-                weight = productRequest.weight?.let { BigDecimal.valueOf(it) }
-                dimensions = productRequest.dimensions?.takeIf { it.isNotBlank() }
-                minOrderQuantity = productRequest.minOrderQuantity.coerceAtLeast(1)
-                name = productRequest.name
-                description = productRequest.description
-                price = Money.scale2(productRequest.price)
-                discountPrice = productRequest.discountPrice?.let { Money.scale2(it) }
-                discountPercentage = Money.discountPercent(productRequest.price, productRequest.discountPrice)
-                videoLink = productRequest.videoLink
-                hotDeal = productRequest.hotDeal
-                featured = productRequest.featured
-                bestSeller = false
-                newProduct = true
-                freeShipping = productRequest.freeShipping
-                isDigital = productRequest.isDigital
-                digitalAssetUrl = productRequest.digitalAssetUrl?.takeIf { it.isNotBlank() }
-                digitalFileName = productRequest.digitalFileName?.takeIf { it.isNotBlank() }
-                status = productRequest.status ?: ProductStatus.ACTIVE
-            }.let { product ->
-                product.setImages(productRequest.images)
-                if (!productRequest.isDigital) {
-                    val warehouse =
-                        WarehouseDAO.find {
-                            (WarehouseTable.shopId eq resolvedShopId.entityID(ShopTable)) and
-                                (WarehouseTable.isActive eq true)
-                        }.firstOrNull()
-                            ?: WarehouseDAO.new {
-                                this.shopId = resolvedShopId.entityID(ShopTable)
-                                name = "Default"
-                                code = "DEFAULT"
-                            }
-                    InventoryDAO.new {
-                        productId = product.id
-                        this.shopId = resolvedShopId.entityID(ShopTable)
-                        warehouseId = warehouse.id
-                        stockQuantity = productRequest.stockQuantity
-                        minimumStockLevel = 10
-                        maximumStockLevel = 1000
-                        status = InventoryStatus.fromStockLevel(productRequest.stockQuantity, 10)
+            ProductDAO
+                .new {
+                    this.userId = userId.entityID(UserTable)
+                    this.shopId = resolvedShopId.entityID(ShopTable)
+                    categoryId = productRequest.categoryId.entityID(ProductCategoryTable)
+                    subCategoryId = productRequest.subCategoryId?.let { it.entityID(ProductSubCategoryTable) }
+                    brandId = productRequest.brandId?.let { it.entityID(BrandTable) }
+                    sku = productRequest.productCode?.takeIf { it.isNotBlank() } ?: generateSKU(productRequest.name)
+                    barcode = productRequest.barcode?.takeIf { it.isNotBlank() }
+                    weight = productRequest.weight?.let { BigDecimal.valueOf(it) }
+                    dimensions = productRequest.dimensions?.takeIf { it.isNotBlank() }
+                    minOrderQuantity = productRequest.minOrderQuantity.coerceAtLeast(1)
+                    name = productRequest.name
+                    description = productRequest.description
+                    price = Money.scale2(productRequest.price)
+                    discountPrice = productRequest.discountPrice?.let { Money.scale2(it) }
+                    discountPercentage = Money.discountPercent(productRequest.price, productRequest.discountPrice)
+                    videoLink = productRequest.videoLink
+                    hotDeal = productRequest.hotDeal
+                    featured = productRequest.featured
+                    bestSeller = false
+                    newProduct = true
+                    freeShipping = productRequest.freeShipping
+                    isDigital = productRequest.isDigital
+                    digitalAssetUrl = productRequest.digitalAssetUrl?.takeIf { it.isNotBlank() }
+                    digitalFileName = productRequest.digitalFileName?.takeIf { it.isNotBlank() }
+                    status = productRequest.status ?: ProductStatus.ACTIVE
+                }.let { product ->
+                    product.setImages(productRequest.images)
+                    if (!productRequest.isDigital) {
+                        val warehouse =
+                            WarehouseDAO
+                                .find {
+                                    (WarehouseTable.shopId eq resolvedShopId.entityID(ShopTable)) and
+                                        (WarehouseTable.isActive eq true)
+                                }.firstOrNull()
+                                ?: WarehouseDAO.new {
+                                    this.shopId = resolvedShopId.entityID(ShopTable)
+                                    name = "Default"
+                                    code = "DEFAULT"
+                                }
+                        InventoryDAO.new {
+                            productId = product.id
+                            this.shopId = resolvedShopId.entityID(ShopTable)
+                            warehouseId = warehouse.id
+                            stockQuantity = productRequest.stockQuantity
+                            minimumStockLevel = 10
+                            maximumStockLevel = 1000
+                            status = InventoryStatus.fromStockLevel(productRequest.stockQuantity, 10)
+                        }
                     }
+                    product.toProductResponse(stockQuantity = productRequest.stockQuantity)
                 }
-                product.toProductResponse(stockQuantity = productRequest.stockQuantity)
-            }
         }
 
     @Suppress("CyclomaticComplexMethod")
@@ -379,11 +386,13 @@ class ProductRepositoryImpl : ProductRepository {
     override suspend fun getProducts(productQuery: ProductWithFilterRequest): PaginatedResponse<ProductResponse> =
         readQuery {
             toProductPaginatedResponse(
-                ProductTable.selectAll().andWhere {
-                    (ProductTable.status inList VISIBLE_PRODUCT_STATUSES) and
-                        ProductTable.deletedAt.isNull() and
-                        (ProductTable.shopId inSubQuery approvedShopIdsQuery())
-                }.applyProductFilters(productQuery),
+                ProductTable
+                    .selectAll()
+                    .andWhere {
+                        (ProductTable.status inList VISIBLE_PRODUCT_STATUSES) and
+                            ProductTable.deletedAt.isNull() and
+                            (ProductTable.shopId inSubQuery approvedShopIdsQuery())
+                    }.applyProductFilters(productQuery),
                 productQuery.limit,
                 productQuery.offset,
             )
@@ -404,11 +413,13 @@ class ProductRepositoryImpl : ProductRepository {
                 return@query emptyPage(productQuery.limit, productQuery.offset)
             }
             toProductPaginatedResponse(
-                ProductTable.selectAll().andWhere {
-                    (ProductTable.shopId eq shopId) and
-                        (ProductTable.status inList VISIBLE_PRODUCT_STATUSES) and
-                        ProductTable.deletedAt.isNull()
-                }.applyProductFilters(productQuery),
+                ProductTable
+                    .selectAll()
+                    .andWhere {
+                        (ProductTable.shopId eq shopId) and
+                            (ProductTable.status inList VISIBLE_PRODUCT_STATUSES) and
+                            ProductTable.deletedAt.isNull()
+                    }.applyProductFilters(productQuery),
                 productQuery.limit,
                 productQuery.offset,
             )
@@ -423,16 +434,18 @@ class ProductRepositoryImpl : ProductRepository {
             val staffSeller = findSellerByUserId(userId)
             val staffShopId = staffSeller?.shopId?.value
             toProductPaginatedResponse(
-                ProductTable.selectAll().andWhere {
-                    val ownership =
-                        if (staffShopId != null) {
-                            (ProductTable.userId eq userId.entityID(UserTable)) or
-                                (ProductTable.shopId eq staffShopId.entityID(ShopTable))
-                        } else {
-                            ProductTable.userId eq userId.entityID(UserTable)
-                        }
-                    ownership and ProductTable.deletedAt.isNull()
-                }.applyProductFilters(productQuery),
+                ProductTable
+                    .selectAll()
+                    .andWhere {
+                        val ownership =
+                            if (staffShopId != null) {
+                                (ProductTable.userId eq userId.entityID(UserTable)) or
+                                    (ProductTable.shopId eq staffShopId.entityID(ShopTable))
+                            } else {
+                                ProductTable.userId eq userId.entityID(UserTable)
+                            }
+                        ownership and ProductTable.deletedAt.isNull()
+                    }.applyProductFilters(productQuery),
                 productQuery.limit,
                 productQuery.offset,
             )
@@ -448,7 +461,8 @@ class ProductRepositoryImpl : ProductRepository {
     override suspend fun incrementViewCount(productId: String) =
         query {
             val product =
-                ProductDAO.find { ProductTable.id eq productId.entityID(ProductTable) }
+                ProductDAO
+                    .find { ProductTable.id eq productId.entityID(ProductTable) }
                     .forUpdate()
                     .firstOrNull()
                     ?: productId.throwNotFound("ProductResponse")
@@ -535,27 +549,29 @@ class ProductRepositoryImpl : ProductRepository {
             val pattern = "%${q.lowercase().escapeLike()}%"
 
             val products =
-                ProductTable.innerJoin(ShopTable)
+                ProductTable
+                    .innerJoin(ShopTable)
                     .select(ProductTable.id, ProductTable.name)
                     .where {
                         (ProductTable.status eq ProductStatus.ACTIVE) and
                             ProductTable.deletedAt.isNull() and
                             (ShopTable.status eq ShopStatus.APPROVED) and
                             (ProductTable.name.lowerCase() like pattern)
-                    }
-                    .orderBy(ProductTable.createdAt to SortOrder.DESC)
+                    }.orderBy(ProductTable.createdAt to SortOrder.DESC)
                     .limit(capped)
                     .map { SuggestionItem(it[ProductTable.id].value, it[ProductTable.name], "PRODUCT") }
 
             val categories =
-                ProductCategoryTable.select(ProductCategoryTable.id, ProductCategoryTable.name)
+                ProductCategoryTable
+                    .select(ProductCategoryTable.id, ProductCategoryTable.name)
                     .where { ProductCategoryTable.name.lowerCase() like pattern }
                     .orderBy(ProductCategoryTable.name to SortOrder.ASC)
                     .limit(capped)
                     .map { SuggestionItem(it[ProductCategoryTable.id].value, it[ProductCategoryTable.name], "CATEGORY") }
 
             val brands =
-                BrandTable.select(BrandTable.id, BrandTable.name)
+                BrandTable
+                    .select(BrandTable.id, BrandTable.name)
                     .where { BrandTable.name.lowerCase() like pattern }
                     .orderBy(BrandTable.name to SortOrder.ASC)
                     .limit(capped)
@@ -588,7 +604,8 @@ class ProductRepositoryImpl : ProductRepository {
                     (ProductTable.shopId inSubQuery approvedShopIdsQuery())
             val count = ProductDAO.count(statusCondition)
             val products =
-                ProductDAO.find(statusCondition)
+                ProductDAO
+                    .find(statusCondition)
                     .orderBy(orderBy)
                     .also { if (limit != null) it.limit(limit) }
                     .toList()

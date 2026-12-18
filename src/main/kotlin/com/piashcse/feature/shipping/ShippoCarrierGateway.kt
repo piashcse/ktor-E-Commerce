@@ -214,9 +214,12 @@ class ShippoCarrierGateway(
     private fun isAmbiguousStatus(status: Int): Boolean = status >= 500 || status == 429
 
     private fun JsonObject?.errorMessages(fallback: String): String =
-        this?.get("messages")?.jsonArray?.joinToString("; ") {
-            it.jsonObject.string("text") ?: ""
-        }?.takeIf { it.isNotBlank() } ?: fallback
+        this
+            ?.get("messages")
+            ?.jsonArray
+            ?.joinToString("; ") {
+                it.jsonObject.string("text") ?: ""
+            }?.takeIf { it.isNotBlank() } ?: fallback
 
     private fun JsonObjectBuilder.address(address: CarrierAddress) {
         put("name", address.name)

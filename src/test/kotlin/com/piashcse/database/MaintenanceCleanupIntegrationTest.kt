@@ -34,7 +34,8 @@ class MaintenanceCleanupIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -61,21 +62,23 @@ class MaintenanceCleanupIntegrationTest {
                     isVerified = true
                 }
             oldWebhook =
-                PaymentWebhookEventDAO.new {
-                    provider = PaymentProvider.STRIPE
-                    eventId = "old-$suffix"
-                    eventType = "payment_intent.succeeded"
-                    payload = "{}"
-                    receivedAt = currentUtc().minusDays(120)
-                }.id.value
+                PaymentWebhookEventDAO
+                    .new {
+                        provider = PaymentProvider.STRIPE
+                        eventId = "old-$suffix"
+                        eventType = "payment_intent.succeeded"
+                        payload = "{}"
+                        receivedAt = currentUtc().minusDays(120)
+                    }.id.value
             newWebhook =
-                PaymentWebhookEventDAO.new {
-                    provider = PaymentProvider.STRIPE
-                    eventId = "new-$suffix"
-                    eventType = "payment_intent.succeeded"
-                    payload = "{}"
-                    receivedAt = currentUtc().minusDays(10)
-                }.id.value
+                PaymentWebhookEventDAO
+                    .new {
+                        provider = PaymentProvider.STRIPE
+                        eventId = "new-$suffix"
+                        eventType = "payment_intent.succeeded"
+                        payload = "{}"
+                        receivedAt = currentUtc().minusDays(10)
+                    }.id.value
             CarrierWebhookEventDAO.new {
                 provider = "shippo"
                 eventId = "old-carrier-$suffix"
@@ -84,23 +87,26 @@ class MaintenanceCleanupIntegrationTest {
                 receivedAt = currentUtc().minusDays(120)
             }
             oldAnalytics =
-                AnalyticsEventDAO.new {
-                    sessionId = "old-session-$suffix"
-                    eventType = AnalyticsEventType.PAGE_VIEW
-                    occurredAt = currentUtc().minusMonths(14)
-                }.id.value
+                AnalyticsEventDAO
+                    .new {
+                        sessionId = "old-session-$suffix"
+                        eventType = AnalyticsEventType.PAGE_VIEW
+                        occurredAt = currentUtc().minusMonths(14)
+                    }.id.value
             newAnalytics =
-                AnalyticsEventDAO.new {
-                    sessionId = "new-session-$suffix"
-                    eventType = AnalyticsEventType.PAGE_VIEW
-                    occurredAt = currentUtc().minusMonths(2)
-                }.id.value
+                AnalyticsEventDAO
+                    .new {
+                        sessionId = "new-session-$suffix"
+                        eventType = AnalyticsEventType.PAGE_VIEW
+                        occurredAt = currentUtc().minusMonths(2)
+                    }.id.value
             oldTicket =
-                SupportTicketDAO.new {
-                    userId = customer.id
-                    subject = "Old ticket $suffix"
-                    resolvedAt = currentUtc().minusYears(4)
-                }.id.value
+                SupportTicketDAO
+                    .new {
+                        userId = customer.id
+                        subject = "Old ticket $suffix"
+                        resolvedAt = currentUtc().minusYears(4)
+                    }.id.value
         }
 
         kotlinx.coroutines.runBlocking { MaintenanceCleanup.clean() }
@@ -113,9 +119,11 @@ class MaintenanceCleanupIntegrationTest {
             assertEquals(null, SupportTicketDAO.findById(oldTicket))
             assertEquals(
                 0,
-                CarrierWebhookEventDAO.find {
-                    CarrierWebhookEventTable.eventId eq "old-carrier-$suffix"
-                }.count().toInt(),
+                CarrierWebhookEventDAO
+                    .find {
+                        CarrierWebhookEventTable.eventId eq "old-carrier-$suffix"
+                    }.count()
+                    .toInt(),
             )
         }
     }

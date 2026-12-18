@@ -25,7 +25,9 @@ object FraudRuleTable : BaseIdTable("fraud_rule") {
     val isActive = bool("is_active").default(true)
 }
 
-class FraudRuleDAO(id: EntityID<String>) : BaseEntity(id, FraudRuleTable) {
+class FraudRuleDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, FraudRuleTable) {
     companion object : BaseEntityClass<FraudRuleDAO>(FraudRuleTable, FraudRuleDAO::class.java)
 
     var name by FraudRuleTable.name
@@ -49,7 +51,9 @@ object BlocklistEntryTable : BaseIdTable("blocklist_entry") {
     }
 }
 
-class BlocklistEntryDAO(id: EntityID<String>) : BaseEntity(id, BlocklistEntryTable) {
+class BlocklistEntryDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, BlocklistEntryTable) {
     companion object : BaseEntityClass<BlocklistEntryDAO>(BlocklistEntryTable, BlocklistEntryDAO::class.java)
 
     var type by BlocklistEntryTable.type
@@ -73,7 +77,9 @@ object PaymentRiskTable : BaseIdTable("payment_risk") {
     val evaluatedAt = datetime("evaluated_at").clientDefault { currentUtc() }
 }
 
-class PaymentRiskDAO(id: EntityID<String>) : BaseEntity(id, PaymentRiskTable) {
+class PaymentRiskDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, PaymentRiskTable) {
     companion object : BaseEntityClass<PaymentRiskDAO>(PaymentRiskTable, PaymentRiskDAO::class.java)
 
     var paymentId by PaymentRiskTable.paymentId
@@ -104,7 +110,9 @@ object ChargebackTable : BaseIdTable("chargeback") {
     val resolvedAt = datetime("resolved_at").nullable()
 }
 
-class ChargebackDAO(id: EntityID<String>) : BaseEntity(id, ChargebackTable) {
+class ChargebackDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ChargebackTable) {
     companion object : BaseEntityClass<ChargebackDAO>(ChargebackTable, ChargebackDAO::class.java)
 
     var paymentId by ChargebackTable.paymentId

@@ -73,7 +73,9 @@ data class KycHistoryResponse(
 )
 
 @Serializable
-data class KycDocumentUploadResponse(val url: String)
+data class KycDocumentUploadResponse(
+    val url: String,
+)
 
 internal object KycDocumentStorage {
     private const val MAX_BYTES = 5L * 1024 * 1024
@@ -186,7 +188,8 @@ class KycService {
             query {
                 val resolved = requireSellerByUserId(sellerUserId)
                 val seller =
-                    SellerDAO.find { SellerTable.id eq resolved.id }
+                    SellerDAO
+                        .find { SellerTable.id eq resolved.id }
                         .forUpdate()
                         .firstOrNull() ?: resolved
                 when (seller.kycStatus) {
@@ -194,8 +197,10 @@ class KycService {
                     KycStatus.PENDING -> throw ConflictException("KYC submission is already pending review")
                     else -> Unit
                 }
-                if (request.businessName.isNullOrBlank() && request.documentUrl.isNullOrBlank() &&
-                    seller.businessName.isNullOrBlank() && seller.kycDocumentUrl.isNullOrBlank()
+                if (request.businessName.isNullOrBlank() &&
+                    request.documentUrl.isNullOrBlank() &&
+                    seller.businessName.isNullOrBlank() &&
+                    seller.kycDocumentUrl.isNullOrBlank()
                 ) {
                     throw ValidationException("Provide business details and a KYC document")
                 }
@@ -261,10 +266,12 @@ class KycService {
         query {
             val query = SellerTable.selectAll()
             status?.let { query.andWhere { SellerTable.kycStatus eq it } }
-            query.orderBy(SellerTable.createdAt to SortOrder.DESC)
+            query
+                .orderBy(SellerTable.createdAt to SortOrder.DESC)
                 .paginateWithPreload(limit, offset, rowMapper = { SellerDAO.wrapRow(it) }) { sellers ->
                     val emails =
-                        UserDAO.find { UserTable.id inList sellers.map { it.userId } }
+                        UserDAO
+                            .find { UserTable.id inList sellers.map { it.userId } }
                             .associate { it.id.value to it.email }
                     sellers.map { it.toResponse(emails[it.userId.value]) }
                 }
@@ -398,7 +405,8 @@ class KycService {
     ): BulkResultResponse = BulkResultResponse.of(sellerIds.size, sellerIds.filter { runCatching { action(it) }.isFailure })
 
     private fun loadSellerForUpdate(sellerId: String): SellerDAO =
-        SellerDAO.find { SellerTable.id eq sellerId.entityID(SellerTable) }
+        SellerDAO
+            .find { SellerTable.id eq sellerId.entityID(SellerTable) }
             .forUpdate()
             .firstOrNull() ?: sellerId.throwNotFound("Seller")
 
@@ -421,7 +429,8 @@ class KycService {
     suspend fun history(sellerUserId: String): List<KycHistoryResponse> =
         query {
             val seller = requireSellerByUserId(sellerUserId)
-            KycStatusHistoryDAO.find { KycStatusHistoryTable.sellerId eq seller.id }
+            KycStatusHistoryDAO
+                .find { KycStatusHistoryTable.sellerId eq seller.id }
                 .orderBy(KycStatusHistoryTable.createdAt to SortOrder.DESC)
                 .map { it.toHistoryResponse() }
         }
@@ -429,9 +438,10 @@ class KycService {
     suspend fun adminHistory(sellerId: String): List<KycHistoryResponse> =
         query {
             SellerDAO.findById(sellerId) ?: sellerId.throwNotFound("Seller")
-            KycStatusHistoryDAO.find {
-                KycStatusHistoryTable.sellerId eq sellerId.entityID(SellerTable)
-            }.orderBy(KycStatusHistoryTable.createdAt to SortOrder.DESC)
+            KycStatusHistoryDAO
+                .find {
+                    KycStatusHistoryTable.sellerId eq sellerId.entityID(SellerTable)
+                }.orderBy(KycStatusHistoryTable.createdAt to SortOrder.DESC)
                 .map { it.toHistoryResponse() }
         }
 

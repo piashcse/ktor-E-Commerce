@@ -55,7 +55,8 @@ object CatalogValidation {
         id: String,
     ): String {
         val base =
-            name.lowercase()
+            name
+                .lowercase()
                 .trim()
                 .replace(SLUG_NON_ALNUM, "-")
                 .trim('-')

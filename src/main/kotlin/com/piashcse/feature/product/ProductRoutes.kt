@@ -199,7 +199,8 @@ private fun io.ktor.server.application.ApplicationCall.queryDoubleOrNull(name: S
     request.queryParameters[name]?.takeIf { it.isNotBlank() }?.let { raw ->
         raw.toDoubleOrNull()
             ?: throw com.piashcse.utils.validator.ValidationException(
-                com.piashcse.constants.Message.Errors.invalidParameter(name, raw),
+                com.piashcse.constants.Message.Errors
+                    .invalidParameter(name, raw),
             )
     }
 

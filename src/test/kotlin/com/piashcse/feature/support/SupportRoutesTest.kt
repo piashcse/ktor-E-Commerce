@@ -27,8 +27,18 @@ class SupportRoutesTest {
 
     private fun summary() =
         TicketSummaryResponse(
-            "ticket-1", "user-1", null, null, "Where is my order?", TicketCategory.ORDER,
-            TicketPriority.NORMAL, TicketStatus.OPEN, null, null, null, null,
+            "ticket-1",
+            "user-1",
+            null,
+            null,
+            "Where is my order?",
+            TicketCategory.ORDER,
+            TicketPriority.NORMAL,
+            TicketStatus.OPEN,
+            null,
+            null,
+            null,
+            null,
         )
 
     private fun ticket() =

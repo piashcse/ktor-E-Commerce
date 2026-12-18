@@ -7,7 +7,9 @@ import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class ShipOrderRequest(val trackingNumber: String)
+data class ShipOrderRequest(
+    val trackingNumber: String,
+)
 
 @Serializable
 data class OrderMilestone(

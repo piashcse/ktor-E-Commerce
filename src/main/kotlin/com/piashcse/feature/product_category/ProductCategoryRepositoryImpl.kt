@@ -33,9 +33,10 @@ class ProductCategoryRepositoryImpl : ProductCategoryRepository {
                 validationLabel = "ProductCategory",
                 conflictLabel = "Category",
                 findExisting = {
-                    ProductCategoryDAO.find {
-                        ProductCategoryTable.name.lowerCase() eq cleanName.lowercase()
-                    }.firstOrNull()
+                    ProductCategoryDAO
+                        .find {
+                            ProductCategoryTable.name.lowerCase() eq cleanName.lowercase()
+                        }.firstOrNull()
                 },
                 create = {
                     ProductCategoryDAO.new {
@@ -59,7 +60,8 @@ class ProductCategoryRepositoryImpl : ProductCategoryRepository {
                 val categoryIds = rows.map { it.id }
                 val subCategoriesMap =
                     if (categoryIds.isNotEmpty()) {
-                        ProductSubCategoryDAO.find { ProductSubCategoryTable.categoryId inList categoryIds }
+                        ProductSubCategoryDAO
+                            .find { ProductSubCategoryTable.categoryId inList categoryIds }
                             .groupBy { it.categoryId.value }
                     } else {
                         emptyMap()
@@ -84,10 +86,11 @@ class ProductCategoryRepositoryImpl : ProductCategoryRepository {
                 findById = { ProductCategoryDAO.findById(it) },
                 rename = { category, newName ->
                     val conflict =
-                        ProductCategoryDAO.find {
-                            (ProductCategoryTable.name.lowerCase() eq cleanName.lowercase()) and
-                                (ProductCategoryTable.id neq category.id)
-                        }.firstOrNull()
+                        ProductCategoryDAO
+                            .find {
+                                (ProductCategoryTable.name.lowerCase() eq cleanName.lowercase()) and
+                                    (ProductCategoryTable.id neq category.id)
+                            }.firstOrNull()
                     if (conflict != null) throw cleanName.throwConflict("Category")
                     category.name = newName
                 },
@@ -118,9 +121,10 @@ class ProductCategoryRepositoryImpl : ProductCategoryRepository {
                     if (!ProductSubCategoryDAO.find { ProductSubCategoryTable.categoryId eq categoryId }.empty()) {
                         throw ConflictException("Cannot delete category: sub-categories still reference it.")
                     }
-                    if (!ProductDAO.find {
-                            (ProductTable.categoryId eq categoryId) and ProductTable.deletedAt.isNull()
-                        }.empty()
+                    if (!ProductDAO
+                            .find {
+                                (ProductTable.categoryId eq categoryId) and ProductTable.deletedAt.isNull()
+                            }.empty()
                     ) {
                         throw ConflictException(
                             "Cannot delete category: products still reference it. Reassign or soft-delete products first.",

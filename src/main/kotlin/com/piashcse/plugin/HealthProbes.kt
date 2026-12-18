@@ -19,10 +19,16 @@ import kotlinx.serialization.Serializable
 
 /** Minimal liveness payload — service/infra detail stays out of the public contract. */
 @Serializable
-private data class HealthStatusResponse(val status: String, val version: String)
+private data class HealthStatusResponse(
+    val status: String,
+    val version: String,
+)
 
 @Serializable
-private data class ReadinessResponse(val message: String, val checks: Map<String, String>)
+private data class ReadinessResponse(
+    val message: String,
+    val checks: Map<String, String>,
+)
 
 /** `/health`, `/health/live` and `/health/ready` probes. */
 @OptIn(ExperimentalKtorApi::class)

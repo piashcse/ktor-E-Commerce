@@ -29,7 +29,8 @@ internal object AdminDashboardStatsService {
             val revenueLines = DashboardRevenue.orderRevenueLinesTx()
             val totalRevenue = revenueLines.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.netUsd) }
             val todayRevenue =
-                revenueLines.filter { it.createdAt >= today }
+                revenueLines
+                    .filter { it.createdAt >= today }
                     .fold(BigDecimal.ZERO) { acc, line -> acc.add(line.netUsd) }
 
             val orderTotal = OrderTable.selectAll().count()
@@ -39,18 +40,24 @@ internal object AdminDashboardStatsService {
             val unfulfilled = OrderTable.selectAll().where { OrderTable.status eq OrderStatus.PAID }.count()
             val userTotal = UserTable.selectAll().where { UserTable.isActive eq true }.count()
             val userToday =
-                UserTable.selectAll().where {
-                    (UserTable.isActive eq true) and (UserTable.createdAt greaterEq today)
-                }.count()
+                UserTable
+                    .selectAll()
+                    .where {
+                        (UserTable.isActive eq true) and (UserTable.createdAt greaterEq today)
+                    }.count()
             val sellerTotal =
-                UserTable.selectAll().where {
-                    (UserTable.isActive eq true) and (UserTable.userType eq UserType.SELLER)
-                }.count()
+                UserTable
+                    .selectAll()
+                    .where {
+                        (UserTable.isActive eq true) and (UserTable.userType eq UserType.SELLER)
+                    }.count()
             val productTotal = ProductTable.selectAll().where { ProductTable.deletedAt.isNull() }.count()
             val outOfStock =
-                ProductTable.selectAll().where {
-                    (ProductTable.deletedAt.isNull()) and (ProductTable.status eq ProductStatus.OUT_OF_STOCK)
-                }.count()
+                ProductTable
+                    .selectAll()
+                    .where {
+                        (ProductTable.deletedAt.isNull()) and (ProductTable.status eq ProductStatus.OUT_OF_STOCK)
+                    }.count()
             val lowStock = InventoryTable.selectAll().where { InventoryTable.status eq InventoryStatus.LOW_STOCK }.count()
             val shopTotal = ShopTable.selectAll().count()
             val pendingShops = ShopTable.selectAll().where { ShopTable.status eq ShopStatus.PENDING }.count()

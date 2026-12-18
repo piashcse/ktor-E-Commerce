@@ -36,7 +36,9 @@ object RefundRequestTable : BaseIdTable("refund_request") {
     // createdAt and updatedAt are inherited from BaseIdTable
 }
 
-class RefundRequestDAO(id: EntityID<String>) : BaseEntity(id, RefundRequestTable) {
+class RefundRequestDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, RefundRequestTable) {
     companion object : BaseEntityClass<RefundRequestDAO>(RefundRequestTable, RefundRequestDAO::class.java)
 
     var orderItemId by RefundRequestTable.orderItemId

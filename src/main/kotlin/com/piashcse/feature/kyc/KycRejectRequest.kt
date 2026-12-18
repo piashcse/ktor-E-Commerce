@@ -6,4 +6,6 @@ import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class KycRejectRequest(val reason: String)
+data class KycRejectRequest(
+    val reason: String,
+)

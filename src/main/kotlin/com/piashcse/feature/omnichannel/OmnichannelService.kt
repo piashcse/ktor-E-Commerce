@@ -94,7 +94,9 @@ data class PosSaleRequest(
 }
 
 @Serializable
-data class PickupCompleteRequest(val pickupCode: String)
+data class PickupCompleteRequest(
+    val pickupCode: String,
+)
 
 @Serializable
 data class PosSessionOpenRequest(
@@ -167,21 +169,25 @@ class OmnichannelService(
         }
         return query {
             val approvedShops =
-                ShopDAO.find {
-                    ShopTable.status eq ShopStatus.APPROVED
-                }.map { it.id }
+                ShopDAO
+                    .find {
+                        ShopTable.status eq ShopStatus.APPROVED
+                    }.map { it.id }
             if (approvedShops.isEmpty()) return@query emptyList()
             val rows =
-                WarehouseDAO.find {
-                    (WarehouseTable.isActive eq true) and
-                        (WarehouseTable.supportsPickup eq true) and
-                        (WarehouseTable.shopId inList approvedShops)
-                }.map { it.toStoreResponse(latitude, longitude) }
-            rows.filter { warehouse ->
-                // When filtering by radius, stores with unknown coordinates are
-                // excluded rather than silently included.
-                radiusKm == null || (warehouse.distanceKm != null && warehouse.distanceKm <= radiusKm)
-            }.sortedWith(compareBy<StoreResponse> { it.distanceKm ?: Double.MAX_VALUE }).take(limit.coerceIn(1, 100))
+                WarehouseDAO
+                    .find {
+                        (WarehouseTable.isActive eq true) and
+                            (WarehouseTable.supportsPickup eq true) and
+                            (WarehouseTable.shopId inList approvedShops)
+                    }.map { it.toStoreResponse(latitude, longitude) }
+            rows
+                .filter { warehouse ->
+                    // When filtering by radius, stores with unknown coordinates are
+                    // excluded rather than silently included.
+                    radiusKm == null || (warehouse.distanceKm != null && warehouse.distanceKm <= radiusKm)
+                }.sortedWith(compareBy<StoreResponse> { it.distanceKm ?: Double.MAX_VALUE })
+                .take(limit.coerceIn(1, 100))
         }
     }
 
@@ -192,12 +198,12 @@ class OmnichannelService(
     ): PaginatedResponse<OrderResponse> =
         readQuery {
             val shopId = requireSellerShop(sellerUserId)
-            OrderTable.selectAll()
+            OrderTable
+                .selectAll()
                 .andWhere {
                     (OrderTable.shopId eq shopId) and
                         (OrderTable.fulfillmentType eq FulfillmentType.PICKUP)
-                }
-                .orderBy(OrderTable.createdAt to SortOrder.DESC)
+                }.orderBy(OrderTable.createdAt to SortOrder.DESC)
                 .toPosOrdersPaginated(limit, offset)
         }
 
@@ -206,7 +212,8 @@ class OmnichannelService(
         shopId: String,
     ): OrderDAO {
         val order =
-            OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
+            OrderDAO
+                .find { OrderTable.id eq orderId.entityID(OrderTable) }
                 .forUpdate()
                 .firstOrNull() ?: orderId.throwNotFound("Order")
         if (order.shopId?.value != shopId) throw ForbiddenException("Order belongs to another shop")
@@ -257,9 +264,11 @@ class OmnichannelService(
             order.pickedUpAt = currentUtc()
             if (collectCashAtPickup) {
                 val payment =
-                    PaymentDAO.find {
-                        (PaymentTable.orderId eq order.id) and (PaymentTable.status eq PaymentStatus.PENDING)
-                    }.forUpdate().firstOrNull()
+                    PaymentDAO
+                        .find {
+                            (PaymentTable.orderId eq order.id) and (PaymentTable.status eq PaymentStatus.PENDING)
+                        }.forUpdate()
+                        .firstOrNull()
                         ?: PaymentDAO.new {
                             this.orderId = order.id
                             this.userId = order.userId

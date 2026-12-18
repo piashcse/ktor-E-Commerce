@@ -49,7 +49,8 @@ fun Application.configureMetrics() {
             val loopbackAllowed = !DotEnvConfig.forceHttps && !DotEnv.getBoolean("TRUST_PROXY", false)
             val authorized =
                 (
-                    expected.isNotBlank() && provided != null &&
+                    expected.isNotBlank() &&
+                        provided != null &&
                         java.security.MessageDigest.isEqual(provided.toByteArray(), expected.toByteArray())
                 ) ||
                     (expected.isBlank() && loopback && loopbackAllowed)

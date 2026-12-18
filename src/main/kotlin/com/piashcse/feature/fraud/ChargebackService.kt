@@ -85,7 +85,8 @@ class ChargebackService {
         openedTo: java.time.Instant? = null,
     ): PaginatedResponse<ChargebackResponse> =
         readQuery {
-            ChargebackTable.selectAll()
+            ChargebackTable
+                .selectAll()
                 .also { query ->
                     status?.let { query.andWhere { ChargebackTable.status eq it } }
                     dueBefore?.let { date ->
@@ -95,8 +96,7 @@ class ChargebackService {
                         }
                     }
                     query.applyCreatedRange(ChargebackTable.openedAt, openedFrom, openedTo)
-                }
-                .orderBy(ChargebackTable.evidenceDueAt to SortOrder.ASC)
+                }.orderBy(ChargebackTable.evidenceDueAt to SortOrder.ASC)
                 .toPaginatedResponse(limit, offset) { ChargebackDAO.wrapRow(it).toResponse() }
         }
 
@@ -106,7 +106,8 @@ class ChargebackService {
     ): ChargebackResponse =
         query {
             val chargeback =
-                ChargebackDAO.find { ChargebackTable.id eq id.entityID(ChargebackTable) }
+                ChargebackDAO
+                    .find { ChargebackTable.id eq id.entityID(ChargebackTable) }
                     .forUpdate()
                     .firstOrNull() ?: id.throwNotFound("Chargeback")
             if (chargeback.isResolved()) {
@@ -131,8 +132,10 @@ class ChargebackService {
             val disputeId = request.providerDisputeId?.takeIf { it.isNotBlank() }
             if (e.isUniqueViolation() && disputeId != null) {
                 query {
-                    ChargebackDAO.find { ChargebackTable.providerDisputeId eq disputeId }
-                        .firstOrNull()?.toResponse()
+                    ChargebackDAO
+                        .find { ChargebackTable.providerDisputeId eq disputeId }
+                        .firstOrNull()
+                        ?.toResponse()
                         ?: throw e
                 }
             } else {
@@ -143,13 +146,15 @@ class ChargebackService {
     /** Must run inside a transaction. Locks the payment row before opening a dispute. */
     fun createTx(request: ChargebackRequest): ChargebackResponse {
         val payment =
-            PaymentDAO.find { PaymentTable.id eq request.paymentId.entityID(PaymentTable) }
+            PaymentDAO
+                .find { PaymentTable.id eq request.paymentId.entityID(PaymentTable) }
                 .forUpdate()
                 .firstOrNull() ?: request.paymentId.throwNotFound("Payment")
         val disputeId = request.providerDisputeId?.takeIf { it.isNotBlank() }
         if (disputeId != null) {
             val existing =
-                ChargebackDAO.find { ChargebackTable.providerDisputeId eq disputeId }
+                ChargebackDAO
+                    .find { ChargebackTable.providerDisputeId eq disputeId }
                     .forUpdate()
                     .firstOrNull()
             if (existing != null) {
@@ -166,17 +171,18 @@ class ChargebackService {
         if (amount <= BigDecimal.ZERO) throw ValidationException("Chargeback amount must be positive")
         if (amount > payment.amount) throw ValidationException("Chargeback amount cannot exceed the payment amount")
         val evidenceUrl = request.evidenceUrl?.takeIf { it.isNotBlank() }?.let { validateEvidenceUrl(it) }
-        return ChargebackDAO.new {
-            this.paymentId = payment.id
-            this.orderId = payment.orderId
-            this.providerDisputeId = disputeId
-            this.amount = amount
-            this.currency = payment.currency
-            this.status = ChargebackStatus.OPEN
-            this.reason = request.reason
-            this.evidenceDueAt = DateTimes.parseFlexibleOrNull(request.evidenceDueAt, "evidenceDueAt")
-            this.evidenceUrl = evidenceUrl
-        }.toResponse()
+        return ChargebackDAO
+            .new {
+                this.paymentId = payment.id
+                this.orderId = payment.orderId
+                this.providerDisputeId = disputeId
+                this.amount = amount
+                this.currency = payment.currency
+                this.status = ChargebackStatus.OPEN
+                this.reason = request.reason
+                this.evidenceDueAt = DateTimes.parseFlexibleOrNull(request.evidenceDueAt, "evidenceDueAt")
+                this.evidenceUrl = evidenceUrl
+            }.toResponse()
     }
 
     suspend fun update(
@@ -190,7 +196,8 @@ class ChargebackService {
         request: ChargebackUpdateRequest,
     ): ChargebackResponse {
         val chargeback =
-            ChargebackDAO.find { ChargebackTable.id eq id.entityID(ChargebackTable) }
+            ChargebackDAO
+                .find { ChargebackTable.id eq id.entityID(ChargebackTable) }
                 .forUpdate()
                 .firstOrNull() ?: id.throwNotFound("Chargeback")
         if (chargeback.status == request.status) {
@@ -218,7 +225,8 @@ class ChargebackService {
         // A lost dispute is a realised loss. The payment row is locked so concurrent
         // updates/reconciliation cannot double-reverse seller balances.
         val payment =
-            PaymentDAO.find { PaymentTable.id eq chargeback.paymentId }
+            PaymentDAO
+                .find { PaymentTable.id eq chargeback.paymentId }
                 .forUpdate()
                 .firstOrNull() ?: chargeback.paymentId.value.throwNotFound("Payment")
         if (payment.status == PaymentStatus.REFUNDED) {
@@ -227,7 +235,8 @@ class ChargebackService {
             return
         }
         val order =
-            OrderDAO.find { OrderTable.id eq chargeback.orderId }
+            OrderDAO
+                .find { OrderTable.id eq chargeback.orderId }
                 .forUpdate()
                 .firstOrNull() ?: chargeback.orderId.value.throwNotFound("Order")
         val full = payment.amount > BigDecimal.ZERO && chargeback.amount >= payment.amount
@@ -249,10 +258,12 @@ class ChargebackService {
     fun ingestProviderDisputeTx(dispute: GatewayDisputeUpdate): Boolean {
         val reference = dispute.paymentReference?.takeIf { it.isNotBlank() } ?: return false
         val payment =
-            PaymentDAO.find {
-                (PaymentTable.providerReference eq reference) or
-                    (PaymentTable.transactionId eq reference)
-            }.forUpdate().firstOrNull() ?: return false
+            PaymentDAO
+                .find {
+                    (PaymentTable.providerReference eq reference) or
+                        (PaymentTable.transactionId eq reference)
+                }.forUpdate()
+                .firstOrNull() ?: return false
         if (payment.provider == PaymentProvider.MANUAL) {
             log.warn("Ignoring provider dispute ${dispute.providerDisputeId} for manual payment ${payment.id.value}")
             return true
@@ -272,7 +283,8 @@ class ChargebackService {
         val targetStatus = mapDisputeStatus(dispute.status)
         val disputeId = dispute.providerDisputeId.takeIf { it.isNotBlank() } ?: return false
         val existing =
-            ChargebackDAO.find { ChargebackTable.providerDisputeId eq disputeId }
+            ChargebackDAO
+                .find { ChargebackTable.providerDisputeId eq disputeId }
                 .forUpdate()
                 .firstOrNull()
         if (existing == null) {

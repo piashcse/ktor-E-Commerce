@@ -19,7 +19,9 @@ object ShippingAddressTable : BaseIdTable("shipping_address") {
     val isDefault = bool("is_default").default(false)
 }
 
-class ShippingAddressDAO(id: EntityID<String>) : BaseEntity(id, ShippingAddressTable) {
+class ShippingAddressDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ShippingAddressTable) {
     companion object : BaseEntityClass<ShippingAddressDAO>(ShippingAddressTable, ShippingAddressDAO::class.java)
 
     var userId by ShippingAddressTable.userId

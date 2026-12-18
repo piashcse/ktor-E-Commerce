@@ -44,7 +44,8 @@ fun Route.sellerReviewRoutes() {
         val (limit, offset) = call.pageRequest()
         val shopId =
             call.request.queryParameters["shopId"]?.takeIf { it.isNotBlank() }
-                ?: throw com.piashcse.utils.validator.ValidationException("shopId is required")
+                ?: throw com.piashcse.utils.validator
+                    .ValidationException("shopId is required")
         call.respondOk(service.reviewsForShop(shopId, limit, offset))
     }.describe {
         summary = "List active seller reviews for a shop"

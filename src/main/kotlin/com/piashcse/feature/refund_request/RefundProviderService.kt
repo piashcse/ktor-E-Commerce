@@ -118,7 +118,8 @@ class RefundProviderService(
         val preparation =
             query {
                 val refund =
-                    RefundRequestDAO.find { RefundRequestTable.id eq refundId.entityID(RefundRequestTable) }
+                    RefundRequestDAO
+                        .find { RefundRequestTable.id eq refundId.entityID(RefundRequestTable) }
                         .forUpdate()
                         .firstOrNull() ?: return@query Preparation.NoStep
                 requireActor(refund, userId)
@@ -131,7 +132,8 @@ class RefundProviderService(
 
                 // Serialize shipping-refund reservations on the order row.
                 val order =
-                    OrderDAO.find { OrderTable.id eq refund.orderId }
+                    OrderDAO
+                        .find { OrderTable.id eq refund.orderId }
                         .forUpdate()
                         .firstOrNull()
                         ?: throw ValidationException(Message.Orders.NOT_FOUND)
@@ -171,10 +173,12 @@ class RefundProviderService(
                 }
 
                 val completedPayments =
-                    PaymentDAO.find {
-                        (PaymentTable.orderId eq refund.orderId) and
-                            (PaymentTable.status eq PaymentStatus.COMPLETED)
-                    }.orderBy(PaymentTable.createdAt to SortOrder.DESC).toList()
+                    PaymentDAO
+                        .find {
+                            (PaymentTable.orderId eq refund.orderId) and
+                                (PaymentTable.status eq PaymentStatus.COMPLETED)
+                        }.orderBy(PaymentTable.createdAt to SortOrder.DESC)
+                        .toList()
                 // Manual/COD rows are out-of-band instruments: never select them for a
                 // provider refund, and never let a Stripe/other provider reference be
                 // refunded by a different or unconfigured gateway.
@@ -294,15 +298,17 @@ class RefundProviderService(
     ) {
         query {
             val refund =
-                RefundRequestDAO.find { RefundRequestTable.id eq refundId.entityID(RefundRequestTable) }
+                RefundRequestDAO
+                    .find { RefundRequestTable.id eq refundId.entityID(RefundRequestTable) }
                     .forUpdate()
                     .firstOrNull() ?: return@query
             if (!providerRefundId.isNullOrBlank()) {
                 val duplicate =
-                    RefundRequestDAO.find {
-                        (RefundRequestTable.providerRefundId eq providerRefundId) and
-                            (RefundRequestTable.id neq refund.id)
-                    }.firstOrNull()
+                    RefundRequestDAO
+                        .find {
+                            (RefundRequestTable.providerRefundId eq providerRefundId) and
+                                (RefundRequestTable.id neq refund.id)
+                        }.firstOrNull()
                 if (duplicate != null) {
                     log.error(
                         "ALERT provider refund id $providerRefundId already linked to refund ${duplicate.id.value}; " +
@@ -436,7 +442,8 @@ class RefundProviderService(
     ): Boolean =
         query {
             val refund =
-                RefundRequestDAO.find { RefundRequestTable.providerRefundId eq providerRefundId }
+                RefundRequestDAO
+                    .find { RefundRequestTable.providerRefundId eq providerRefundId }
                     .forUpdate()
                     .firstOrNull()
                     ?: bindProcessingRefund(providerRefundId, amount)
@@ -468,7 +475,8 @@ class RefundProviderService(
             if (refund.status == RefundStatus.REFUNDED) return@query true
 
             val order =
-                OrderDAO.find { OrderTable.id eq refund.orderId }
+                OrderDAO
+                    .find { OrderTable.id eq refund.orderId }
                     .forUpdate()
                     .firstOrNull()
                     ?: throw ValidationException(Message.Orders.NOT_FOUND)
@@ -507,23 +515,28 @@ class RefundProviderService(
         amount: BigDecimal?,
     ): RefundRequestDAO? {
         val candidates =
-            RefundRequestDAO.find {
-                RefundRequestTable.providerRefundId.isNull() and
-                    (RefundRequestTable.providerRefundStatus eq ProviderRefundState.PROCESSING)
-            }.toList().filter { refund ->
-                if (amount == null) {
-                    true
-                } else {
-                    val expected =
-                        refund.refundAmount?.add(refund.shippingRefund)?.add(refund.taxRefund)
-                            ?.setScale(2, RoundingMode.HALF_UP)
-                    expected != null && expected.compareTo(amount.setScale(2, RoundingMode.HALF_UP)) == 0
+            RefundRequestDAO
+                .find {
+                    RefundRequestTable.providerRefundId.isNull() and
+                        (RefundRequestTable.providerRefundStatus eq ProviderRefundState.PROCESSING)
+                }.toList()
+                .filter { refund ->
+                    if (amount == null) {
+                        true
+                    } else {
+                        val expected =
+                            refund.refundAmount
+                                ?.add(refund.shippingRefund)
+                                ?.add(refund.taxRefund)
+                                ?.setScale(2, RoundingMode.HALF_UP)
+                        expected != null && expected.compareTo(amount.setScale(2, RoundingMode.HALF_UP)) == 0
+                    }
                 }
-            }
         if (candidates.size != 1) return null
         val candidateId = candidates.single().id
         val locked =
-            RefundRequestDAO.find { RefundRequestTable.id eq candidateId }
+            RefundRequestDAO
+                .find { RefundRequestTable.id eq candidateId }
                 .forUpdate()
                 .firstOrNull() ?: return null
         if (locked.providerRefundId != null) return null

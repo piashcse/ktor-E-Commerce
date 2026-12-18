@@ -10,7 +10,9 @@ import org.valiktor.validate
  * Validation lives here so query-string and JSON callers get identical 400s.
  */
 @Serializable
-data class NameRequest(val name: String) {
+data class NameRequest(
+    val name: String,
+) {
     init {
         validate(this) {
             validate(NameRequest::name).isNotNull().isNotEmpty()

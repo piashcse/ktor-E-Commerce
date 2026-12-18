@@ -85,7 +85,8 @@ class SupportService {
         offset: Int,
     ): PaginatedResponse<TicketSummaryResponse> =
         readQuery {
-            SupportTicketTable.selectAll()
+            SupportTicketTable
+                .selectAll()
                 .where { SupportTicketTable.userId eq userId.entityID(UserTable) }
                 .orderBy(SupportTicketTable.lastMessageAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { SupportTicketDAO.wrapRow(it).toSummary() }
@@ -187,14 +188,15 @@ class SupportService {
                 ) {
                     throw ValidationException("Invalid attachment storage name")
                 }
-                SupportAttachmentDAO.new {
-                    this.ticketId = ticket.id
-                    this.uploadedBy = userId.entityID(UserTable)
-                    this.fileName = safeFileName
-                    this.contentType = safeContentType
-                    this.storageName = storageName
-                    this.sizeBytes = sizeBytes
-                }.toAttachmentResponse()
+                SupportAttachmentDAO
+                    .new {
+                        this.ticketId = ticket.id
+                        this.uploadedBy = userId.entityID(UserTable)
+                        this.fileName = safeFileName
+                        this.contentType = safeContentType
+                        this.storageName = storageName
+                        this.sizeBytes = sizeBytes
+                    }.toAttachmentResponse()
             }
         } catch (e: Throwable) {
             // Uploaded files must not be orphaned when ticket lookup, permission
@@ -227,10 +229,11 @@ class SupportService {
         TicketResponse(
             ticket = ticket.toSummary(),
             messages =
-                SupportMessageDAO.find {
-                    (SupportMessageTable.ticketId eq ticket.id) and
-                        (SupportMessageTable.isInternal eq false)
-                }.orderBy(SupportMessageTable.createdAt to SortOrder.ASC)
+                SupportMessageDAO
+                    .find {
+                        (SupportMessageTable.ticketId eq ticket.id) and
+                            (SupportMessageTable.isInternal eq false)
+                    }.orderBy(SupportMessageTable.createdAt to SortOrder.ASC)
                     .map { it.toResponse() },
             attachments = ticketAttachments(ticket.id.value),
         )

@@ -32,7 +32,8 @@ class LoyaltyIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -93,7 +94,8 @@ class LoyaltyIntegrationTest {
         assertEquals(200, refereeAfter.pointsBalance)
         assertEquals(100, referrerAfter.pointsBalance)
         assertTrue(
-            kotlinx.coroutines.runBlocking { loyalty.listReferrals(refereeId) }
+            kotlinx.coroutines
+                .runBlocking { loyalty.listReferrals(refereeId) }
                 .any { it.id == referral.id && it.status.name == "COMPLETED" },
         )
 

@@ -67,7 +67,8 @@ fun Route.reviewRatingRoutes() {
                 val rating =
                     body?.rating
                         ?: call.requireQueryParameter("rating").toIntOrNull()
-                        ?: throw com.piashcse.utils.validator.ValidationException("rating must be an integer")
+                        ?: throw com.piashcse.utils.validator
+                            .ValidationException("rating must be an integer")
                 val title = body?.title ?: call.request.queryParameters["title"]?.takeIf { it.isNotBlank() }
                 val result =
                     if (title != null) {
@@ -111,7 +112,8 @@ fun Route.reviewRatingRoutes() {
                 val helpful =
                     call.request.queryParameters["helpful"]?.let { raw ->
                         raw.toBooleanStrictOrNull()
-                            ?: throw com.piashcse.utils.validator.ValidationException("helpful must be true or false")
+                            ?: throw com.piashcse.utils.validator
+                                .ValidationException("helpful must be true or false")
                     } ?: true
                 call.respondOk(reviewRatingRepo.markHelpful(call.currentUserId, id, helpful))
             }.describe {
@@ -138,11 +140,12 @@ fun Route.reviewAdminRoutes() {
             "reviews.csv",
             listOf("id", "user_id", "product_id", "rating", "status", "title", "created_at"),
             fetch = { limit, offset ->
-                reviewRatingRepo.getReviews(
-                    call.request.queryParameters["status"]?.parseEnum<ReviewStatus>("status"),
-                    limit,
-                    offset,
-                ).data
+                reviewRatingRepo
+                    .getReviews(
+                        call.request.queryParameters["status"]?.parseEnum<ReviewStatus>("status"),
+                        limit,
+                        offset,
+                    ).data
             },
             row = {
                 listOf(

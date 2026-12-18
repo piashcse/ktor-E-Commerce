@@ -30,7 +30,9 @@ object RefreshTokenTable : BaseIdTable("refresh_token") {
     val revokedReason = varchar("revoked_reason", 30).nullable()
 }
 
-class RefreshTokenDAO(id: EntityID<String>) : BaseEntity(id, RefreshTokenTable) {
+class RefreshTokenDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, RefreshTokenTable) {
     companion object : BaseEntityClass<RefreshTokenDAO>(RefreshTokenTable, RefreshTokenDAO::class.java)
 
     var userId by RefreshTokenTable.userId

@@ -66,7 +66,8 @@ class OrderFlowIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -111,7 +112,8 @@ class OrderFlowIntegrationTest {
                 commissionRate = BigDecimal("10.00")
             }
             val category =
-                ProductCategoryDAO.find { com.piashcse.database.entities.ProductCategoryTable.name eq "Electronics" }
+                ProductCategoryDAO
+                    .find { com.piashcse.database.entities.ProductCategoryTable.name eq "Electronics" }
                     .firstOrNull()
                     ?: ProductCategoryDAO.new { name = "Electronics" }
             val product =
@@ -144,12 +146,18 @@ class OrderFlowIntegrationTest {
         val addresses = ShippingAddressRepositoryImpl()
         addressId =
             kotlinx.coroutines.runBlocking {
-                addresses.createShippingAddress(
-                    customerId,
-                    ShippingAddressRequest("Order", "Customer", "order@example.com", "123", "12 Main St", "Dhaka", null, "BD", "1207"),
-                ).id
+                addresses
+                    .createShippingAddress(
+                        customerId,
+                        ShippingAddressRequest("Order", "Customer", "order@example.com", "123", "12 Main St", "Dhaka", null, "BD", "1207"),
+                    ).id
             }
-        methodId = kotlinx.coroutines.runBlocking { ShippingMethodRepositoryImpl().getShippingMethods(10, 0) }.data.first().id
+        methodId =
+            kotlinx.coroutines
+                .runBlocking { ShippingMethodRepositoryImpl().getShippingMethods(10, 0) }
+                .data
+                .first()
+                .id
 
         val cart = CartRepositoryImpl()
         val orders =
@@ -204,12 +212,31 @@ class OrderFlowIntegrationTest {
         )
         assertTrue(BigDecimal(order.discountAmount) > BigDecimal.ZERO, "Automatic promotion must discount the order")
         assertTrue(
-            kotlinx.coroutines.runBlocking { promotions.list(true, 10, 0) }.data.first().usageCount >= 1,
+            kotlinx.coroutines
+                .runBlocking { promotions.list(true, 10, 0) }
+                .data
+                .first()
+                .usageCount >= 1,
             "Promotion usage must be recorded",
         )
-        assertTrue(kotlinx.coroutines.runBlocking { orders.getOrders(customerId, 10, 0) }.data.isNotEmpty())
-        assertTrue(kotlinx.coroutines.runBlocking { orders.getSellerOrders(sellerUserId, 10, 0, null) }.data.isNotEmpty())
-        assertTrue(kotlinx.coroutines.runBlocking { orders.getAdminOrders(10, 0, null, null, null) }.data.isNotEmpty())
+        assertTrue(
+            kotlinx.coroutines
+                .runBlocking { orders.getOrders(customerId, 10, 0) }
+                .data
+                .isNotEmpty(),
+        )
+        assertTrue(
+            kotlinx.coroutines
+                .runBlocking { orders.getSellerOrders(sellerUserId, 10, 0, null) }
+                .data
+                .isNotEmpty(),
+        )
+        assertTrue(
+            kotlinx.coroutines
+                .runBlocking { orders.getAdminOrders(10, 0, null, null, null) }
+                .data
+                .isNotEmpty(),
+        )
 
         val confirmed = kotlinx.coroutines.runBlocking { orders.updateOrderStatus(sellerUserId, order.orderId, OrderStatus.CONFIRMED) }
         assertEquals(OrderStatus.CONFIRMED, confirmed.status)
@@ -224,7 +251,12 @@ class OrderFlowIntegrationTest {
         assertEquals(PaymentStatus.PENDING, payment.status)
         assertEquals(PaymentStatus.COMPLETED, kotlinx.coroutines.runBlocking { payments.confirmPayment(payment.id, sellerUserId) }.status)
         assertNotNull(kotlinx.coroutines.runBlocking { payments.getPaymentById(payment.id, customerId) })
-        assertTrue(kotlinx.coroutines.runBlocking { payments.getPaymentsByOrderId(order.orderId, customerId) }.data.isNotEmpty())
+        assertTrue(
+            kotlinx.coroutines
+                .runBlocking { payments.getPaymentsByOrderId(order.orderId, customerId) }
+                .data
+                .isNotEmpty(),
+        )
 
         val shipped = kotlinx.coroutines.runBlocking { orders.shipOrder(order.orderId, sellerUserId, "TRACK-$suffix") }
         assertEquals(OrderStatus.SHIPPED, shipped.status)
@@ -247,9 +279,10 @@ class OrderFlowIntegrationTest {
         // Second order is canceled and must not keep stock.
         kotlinx.coroutines.runBlocking { cart.createCart(customerId, productId, 1) }
         val second =
-            kotlinx.coroutines.runBlocking {
-                orders.placeOrder(customerId, checkout.copy(idempotencyKey = "order-flow-cancel-$suffix"))
-            }.first()
+            kotlinx.coroutines
+                .runBlocking {
+                    orders.placeOrder(customerId, checkout.copy(idempotencyKey = "order-flow-cancel-$suffix"))
+                }.first()
         val canceled = kotlinx.coroutines.runBlocking { orders.cancelOrder(second.orderId, customerId, "changed mind", UserType.CUSTOMER) }
         assertEquals(OrderStatus.CANCELED, canceled.status)
         assertTrue(
@@ -264,12 +297,13 @@ class OrderFlowIntegrationTest {
         }
         kotlinx.coroutines.runBlocking { cart.createCart(customerId, productId, 1) }
         val walletOrder =
-            kotlinx.coroutines.runBlocking {
-                orders.placeOrder(
-                    customerId,
-                    checkout.copy(idempotencyKey = "order-wallet-$suffix", walletCredit = BigDecimal("20.00")),
-                )
-            }.first()
+            kotlinx.coroutines
+                .runBlocking {
+                    orders.placeOrder(
+                        customerId,
+                        checkout.copy(idempotencyKey = "order-wallet-$suffix", walletCredit = BigDecimal("20.00")),
+                    )
+                }.first()
         val walletAfter = kotlinx.coroutines.runBlocking { loyalty.wallet(customerId) }
         assertTrue(
             BigDecimal(walletAfter.creditBalance) > BigDecimal("50.00"),

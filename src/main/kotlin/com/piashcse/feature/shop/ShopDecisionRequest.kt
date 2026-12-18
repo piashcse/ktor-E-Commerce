@@ -6,4 +6,6 @@ import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class ShopDecisionRequest(val reason: String? = null)
+data class ShopDecisionRequest(
+    val reason: String? = null,
+)

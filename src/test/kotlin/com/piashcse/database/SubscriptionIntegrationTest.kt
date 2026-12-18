@@ -116,7 +116,8 @@ class SubscriptionIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -248,7 +249,10 @@ class SubscriptionIntegrationTest {
         )
         assertEquals(
             49,
-            kotlinx.coroutines.runBlocking { deliveries.library(customerId) }.single().remainingDownloads,
+            kotlinx.coroutines
+                .runBlocking { deliveries.library(customerId) }
+                .single()
+                .remainingDownloads,
             "Fetching the signed asset must consume one download",
         )
 
@@ -268,9 +272,11 @@ class SubscriptionIntegrationTest {
         assertEquals(
             1,
             transaction {
-                DigitalEntitlementDAO.find {
-                    DigitalEntitlementTable.userId eq customerId.entityID(com.piashcse.database.entities.UserTable)
-                }.count().toInt()
+                DigitalEntitlementDAO
+                    .find {
+                        DigitalEntitlementTable.userId eq customerId.entityID(com.piashcse.database.entities.UserTable)
+                    }.count()
+                    .toInt()
             },
         )
 
@@ -285,9 +291,10 @@ class SubscriptionIntegrationTest {
         assertEquals(1, invoicesAfter.count { it.status.name == "PENDING" })
         assertTrue(
             transaction {
-                SubscriptionInvoiceDAO.find {
-                    SubscriptionInvoiceTable.subscriptionId eq subscription.id.entityID(SubscriptionTable)
-                }.count() == 2L
+                SubscriptionInvoiceDAO
+                    .find {
+                        SubscriptionInvoiceTable.subscriptionId eq subscription.id.entityID(SubscriptionTable)
+                    }.count() == 2L
             },
         )
         val activated = kotlinx.coroutines.runBlocking { plans.activate(subscription.id, "pay_renewal") }
@@ -299,8 +306,10 @@ class SubscriptionIntegrationTest {
         assertEquals(1, canceled.canceled)
         assertEquals(
             SubscriptionStatus.CANCELED,
-            kotlinx.coroutines.runBlocking { plans.mySubscriptions(customerId) }
-                .first { it.id == subscription.id }.status,
+            kotlinx.coroutines
+                .runBlocking { plans.mySubscriptions(customerId) }
+                .first { it.id == subscription.id }
+                .status,
         )
 
         // A stored payment method is charged off-session on renewal.
@@ -355,8 +364,10 @@ class SubscriptionIntegrationTest {
         assertTrue(renewed.paid >= 1)
         assertEquals(
             SubscriptionStatus.ACTIVE,
-            kotlinx.coroutines.runBlocking { recurring.mySubscriptions(customerId) }
-                .first { it.id == recurringSubscription.id }.status,
+            kotlinx.coroutines
+                .runBlocking { recurring.mySubscriptions(customerId) }
+                .first { it.id == recurringSubscription.id }
+                .status,
         )
         assertEquals(
             2,
@@ -396,31 +407,37 @@ class SubscriptionIntegrationTest {
         assertTrue(failedRun.failed >= 1)
         assertEquals(
             SubscriptionStatus.PAST_DUE,
-            kotlinx.coroutines.runBlocking { recurring.mySubscriptions(customerId) }
-                .first { it.id == dunningSubscription.id }.status,
+            kotlinx.coroutines
+                .runBlocking { recurring.mySubscriptions(customerId) }
+                .first { it.id == dunningSubscription.id }
+                .status,
         )
         val retryRun = kotlinx.coroutines.runBlocking { recurring.runBilling(currentUtc().plusDays(132)) }
         assertTrue(retryRun.expired >= 1)
         assertEquals(
             2,
             transaction {
-                SubscriptionInvoiceDAO.find {
-                    SubscriptionInvoiceTable.subscriptionId eq dunningSubscription.id.entityID(SubscriptionTable)
-                }.maxOf { it.attemptCount }
+                SubscriptionInvoiceDAO
+                    .find {
+                        SubscriptionInvoiceTable.subscriptionId eq dunningSubscription.id.entityID(SubscriptionTable)
+                    }.maxOf { it.attemptCount }
             },
         )
         assertEquals(
             SubscriptionStatus.EXPIRED,
-            kotlinx.coroutines.runBlocking { recurring.mySubscriptions(customerId) }
-                .first { it.id == dunningSubscription.id }.status,
+            kotlinx.coroutines
+                .runBlocking { recurring.mySubscriptions(customerId) }
+                .first { it.id == dunningSubscription.id }
+                .status,
         )
 
         assertEquals(
             2,
             transaction {
-                SubscriptionInvoiceDAO.find {
-                    SubscriptionInvoiceTable.subscriptionId eq dunningSubscription.id.entityID(SubscriptionTable)
-                }.maxOf { it.attemptCount }
+                SubscriptionInvoiceDAO
+                    .find {
+                        SubscriptionInvoiceTable.subscriptionId eq dunningSubscription.id.entityID(SubscriptionTable)
+                    }.maxOf { it.attemptCount }
             },
         )
     }

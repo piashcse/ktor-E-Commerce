@@ -66,21 +66,35 @@ class OrderPlacementService(
         shippingAddressFingerprint: String,
     ): String {
         val attribution =
-            request.attribution?.let {
-                listOf(it.sessionId, it.source.orEmpty(), it.medium.orEmpty(), it.campaign.orEmpty(), it.referrer.orEmpty())
-            }.orEmpty()
+            request.attribution
+                ?.let {
+                    listOf(it.sessionId, it.source.orEmpty(), it.medium.orEmpty(), it.campaign.orEmpty(), it.referrer.orEmpty())
+                }.orEmpty()
         val fields =
             listOf(
                 shippingAddressFingerprint,
                 request.shippingMethodId.orEmpty(),
                 request.paymentMethod?.name.orEmpty(),
                 request.notes.orEmpty(),
-                request.couponCode?.trim()?.takeIf { it.isNotEmpty() }?.let { CouponRules.normalize(it) }.orEmpty(),
+                request.couponCode
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { CouponRules.normalize(it) }
+                    .orEmpty(),
                 request.currency.uppercase(),
-                request.businessTaxId?.trim()?.uppercase().orEmpty(),
+                request.businessTaxId
+                    ?.trim()
+                    ?.uppercase()
+                    .orEmpty(),
                 request.usePoints.toString(),
-                request.walletCredit?.stripTrailingZeros()?.toPlainString().orEmpty(),
-                request.giftCardCode?.trim()?.uppercase().orEmpty(),
+                request.walletCredit
+                    ?.stripTrailingZeros()
+                    ?.toPlainString()
+                    .orEmpty(),
+                request.giftCardCode
+                    ?.trim()
+                    ?.uppercase()
+                    .orEmpty(),
                 request.locale.trim().lowercase(),
                 request.fulfillmentType.name,
                 request.pickupWarehouseId.orEmpty(),
@@ -211,12 +225,13 @@ class OrderPlacementService(
         if (idempotencyKey == null) return null
         val escapedKey = idempotencyKey.escapeLike()
         val existing =
-            OrderDAO.find {
-                (
-                    (OrderTable.idempotencyKey eq idempotencyKey) or
-                        (OrderTable.idempotencyKey like "$escapedKey:%")
-                ) and (OrderTable.userId eq userId)
-            }.toList()
+            OrderDAO
+                .find {
+                    (
+                        (OrderTable.idempotencyKey eq idempotencyKey) or
+                            (OrderTable.idempotencyKey like "$escapedKey:%")
+                    ) and (OrderTable.userId eq userId)
+                }.toList()
         if (existing.isEmpty()) return null
         val storedHashes = existing.mapNotNull { it.idempotencyHash }.toSet()
         if (storedHashes.isNotEmpty() && (storedHashes.size > 1 || storedHashes.first() != fingerprint)) {
@@ -396,7 +411,9 @@ class OrderPlacementService(
             this.fxRate = fxRate
             this.businessTaxId = checkoutRequest.businessTaxId
             this.taxExempt = taxService.isExempt(userId, checkoutRequest.businessTaxId, context.taxCountry)
-            this.locale = com.piashcse.constants.Localization.normalize(checkoutRequest.locale)
+            this.locale =
+                com.piashcse.constants.Localization
+                    .normalize(checkoutRequest.locale)
             this.fulfillmentType = checkoutRequest.fulfillmentType
             this.pickupWarehouseId = context.pickupWarehouse?.id
             if (context.pickupWarehouse != null) {
@@ -557,7 +574,11 @@ class OrderPlacementService(
     ) {
         val points = request.usePoints.coerceAtLeast(0)
         val creditUsd = request.walletCredit?.takeIf { it > BigDecimal.ZERO }
-        val giftCode = request.giftCardCode?.trim()?.takeIf { it.isNotEmpty() }?.uppercase()
+        val giftCode =
+            request.giftCardCode
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.uppercase()
         if (points == 0 && creditUsd == null && giftCode == null) return
         giftCode?.let { code ->
             CheckoutPricing.giftCardPreviewError(code)?.let { throw ValidationException(it) }
@@ -691,10 +712,12 @@ class OrderPlacementService(
             }
         if (payable.isEmpty()) return
         val existing =
-            PaymentDAO.find {
-                (PaymentTable.orderId inList payable.map { it.id }) and
-                    (PaymentTable.status eq PaymentStatus.PENDING)
-            }.map { it.orderId.value }.toSet()
+            PaymentDAO
+                .find {
+                    (PaymentTable.orderId inList payable.map { it.id }) and
+                        (PaymentTable.status eq PaymentStatus.PENDING)
+                }.map { it.orderId.value }
+                .toSet()
         payable.filterNot { it.id.value in existing }.forEach { order ->
             val method = order.paymentMethod ?: return@forEach
             PaymentDAO.new {

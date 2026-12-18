@@ -51,7 +51,8 @@ class B2bInvoiceService(
     ): B2bInvoiceResponse =
         query {
             val invoice =
-                B2bInvoiceDAO.find { B2bInvoiceTable.id eq invoiceId.entityID(B2bInvoiceTable) }
+                B2bInvoiceDAO
+                    .find { B2bInvoiceTable.id eq invoiceId.entityID(B2bInvoiceTable) }
                     .forUpdate()
                     .firstOrNull() ?: invoiceId.throwNotFound("B2B invoice")
             if (invoice.status == B2bInvoiceStatus.PAID) {
@@ -87,7 +88,8 @@ class B2bInvoiceService(
         offset: Int,
     ): PaginatedResponse<B2bInvoiceResponse> =
         query {
-            B2bInvoiceTable.selectAll()
+            B2bInvoiceTable
+                .selectAll()
                 .where { B2bInvoiceTable.buyerUserId eq buyerUserId.entityID(UserTable) }
                 .orderBy(B2bInvoiceTable.dueDate to SortOrder.ASC)
                 .toPaginatedResponse(limit, offset) { B2bInvoiceDAO.wrapRow(it).toResponse() }
@@ -101,7 +103,8 @@ class B2bInvoiceService(
     ): PaginatedResponse<B2bInvoiceResponse> =
         query {
             val seller = requireSellerByUserId(sellerUserId)
-            B2bInvoiceTable.selectAll()
+            B2bInvoiceTable
+                .selectAll()
                 .where { B2bInvoiceTable.sellerId eq seller.id }
                 .also { query -> status?.let { query.andWhere { B2bInvoiceTable.status eq it } } }
                 .orderBy(B2bInvoiceTable.dueDate to SortOrder.ASC)
@@ -114,7 +117,8 @@ class B2bInvoiceService(
         offset: Int,
     ): PaginatedResponse<B2bInvoiceResponse> =
         query {
-            B2bInvoiceTable.selectAll()
+            B2bInvoiceTable
+                .selectAll()
                 .also { query -> status?.let { query.andWhere { B2bInvoiceTable.status eq it } } }
                 .orderBy(B2bInvoiceTable.dueDate to SortOrder.ASC)
                 .toPaginatedResponse(limit, offset) { B2bInvoiceDAO.wrapRow(it).toResponse() }
@@ -127,7 +131,8 @@ class B2bInvoiceService(
     ): B2bInvoiceResponse =
         query {
             val invoice =
-                B2bInvoiceDAO.find { B2bInvoiceTable.id eq invoiceId.entityID(B2bInvoiceTable) }
+                B2bInvoiceDAO
+                    .find { B2bInvoiceTable.id eq invoiceId.entityID(B2bInvoiceTable) }
                     .forUpdate()
                     .firstOrNull() ?: invoiceId.throwNotFound("B2B invoice")
             if (invoice.status == B2bInvoiceStatus.PAID) return@query invoice.toResponse()
@@ -179,11 +184,12 @@ class B2bInvoiceService(
     ): B2bDunningResponse =
         query {
             val due =
-                B2bInvoiceDAO.find {
-                    (B2bInvoiceTable.status inList listOf(B2bInvoiceStatus.PENDING, B2bInvoiceStatus.OVERDUE)) and
-                        (B2bInvoiceTable.dueDate lessEq now) and
-                        ((B2bInvoiceTable.nextReminderAt.isNull()) or (B2bInvoiceTable.nextReminderAt lessEq now))
-                }.toList()
+                B2bInvoiceDAO
+                    .find {
+                        (B2bInvoiceTable.status inList listOf(B2bInvoiceStatus.PENDING, B2bInvoiceStatus.OVERDUE)) and
+                            (B2bInvoiceTable.dueDate lessEq now) and
+                            ((B2bInvoiceTable.nextReminderAt.isNull()) or (B2bInvoiceTable.nextReminderAt lessEq now))
+                    }.toList()
             due.forEach { invoice ->
                 invoice.status = B2bInvoiceStatus.OVERDUE
                 invoice.reminderCount += 1

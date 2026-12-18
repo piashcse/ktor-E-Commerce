@@ -26,7 +26,9 @@ object ShipmentTable : BaseIdTable("shipment") {
     val deliveredAt = datetime("delivered_at").nullable()
 }
 
-class ShipmentDAO(id: EntityID<String>) : BaseEntity(id, ShipmentTable) {
+class ShipmentDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ShipmentTable) {
     companion object : BaseEntityClass<ShipmentDAO>(ShipmentTable, ShipmentDAO::class.java)
 
     var orderId by ShipmentTable.orderId
@@ -55,7 +57,9 @@ object ShipmentItemTable : BaseIdTable("shipment_item") {
     }
 }
 
-class ShipmentItemDAO(id: EntityID<String>) : BaseEntity(id, ShipmentItemTable) {
+class ShipmentItemDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ShipmentItemTable) {
     companion object : BaseEntityClass<ShipmentItemDAO>(ShipmentItemTable, ShipmentItemDAO::class.java)
 
     var shipmentId by ShipmentItemTable.shipmentId
@@ -80,7 +84,9 @@ object CarrierWebhookEventTable : BaseIdTable("carrier_webhook_event") {
     }
 }
 
-class CarrierWebhookEventDAO(id: EntityID<String>) : BaseEntity(id, CarrierWebhookEventTable) {
+class CarrierWebhookEventDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, CarrierWebhookEventTable) {
     companion object : BaseEntityClass<CarrierWebhookEventDAO>(CarrierWebhookEventTable, CarrierWebhookEventDAO::class.java)
 
     var provider by CarrierWebhookEventTable.provider

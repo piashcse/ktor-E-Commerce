@@ -31,11 +31,20 @@ class ShopRoutesTest {
 
     private fun sampleShop() =
         ShopResponse(
-            id = "shop-1", name = "Tech Store", categoryId = "scat-1", description = "Gadgets",
-            address = "123 Main St", phone = "123456", email = "shop@example.com",
-            logo = null, coverImage = null, status = ShopStatus.APPROVED,
-            rating = BigDecimal("4.5"), totalReviews = 10,
-            createdAt = LocalDateTime.of(2024, 1, 1, 0, 0), updatedAt = null,
+            id = "shop-1",
+            name = "Tech Store",
+            categoryId = "scat-1",
+            description = "Gadgets",
+            address = "123 Main St",
+            phone = "123456",
+            email = "shop@example.com",
+            logo = null,
+            coverImage = null,
+            status = ShopStatus.APPROVED,
+            rating = BigDecimal("4.5"),
+            totalReviews = 10,
+            createdAt = LocalDateTime.of(2024, 1, 1, 0, 0),
+            updatedAt = null,
         )
 
     private fun pageOfShops() = PaginatedResponse(listOf(sampleShop()), PaginationMetadata(totalCount = 1, limit = 20, offset = 0))

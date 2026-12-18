@@ -26,7 +26,9 @@ object PromotionTable : BaseIdTable("promotion") {
     val shopId = reference("shop_id", ShopTable.id).nullable().index()
 }
 
-class PromotionDAO(id: EntityID<String>) : BaseEntity(id, PromotionTable) {
+class PromotionDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, PromotionTable) {
     companion object : BaseEntityClass<PromotionDAO>(PromotionTable, PromotionDAO::class.java)
 
     var name by PromotionTable.name
@@ -53,7 +55,9 @@ object PromotionUsageTable : BaseIdTable("promotion_usage") {
     val reversedAt = datetime("reversed_at").nullable()
 }
 
-class PromotionUsageDAO(id: EntityID<String>) : BaseEntity(id, PromotionUsageTable) {
+class PromotionUsageDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, PromotionUsageTable) {
     companion object : BaseEntityClass<PromotionUsageDAO>(PromotionUsageTable, PromotionUsageDAO::class.java)
 
     var promotionId by PromotionUsageTable.promotionId

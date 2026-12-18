@@ -71,7 +71,8 @@ class SellerToolsRoutesTest {
             coEvery { tools.reviewsForSeller("seller-1", 20, 0) } returns
                 com.piashcse.utils.common.PaginatedResponse(
                     listOf(review()),
-                    com.piashcse.utils.common.PaginationMetadata(1, 20, 0),
+                    com.piashcse.utils.common
+                        .PaginationMetadata(1, 20, 0),
                 )
             setup()
             val res = client.get("/api/v1/sellers/seller-1/reviews")
@@ -100,7 +101,8 @@ class SellerToolsRoutesTest {
             coEvery { tools.reviewsForSellerUser("seller-user", 20, 0) } returns
                 com.piashcse.utils.common.PaginatedResponse(
                     listOf(review()),
-                    com.piashcse.utils.common.PaginationMetadata(1, 20, 0),
+                    com.piashcse.utils.common
+                        .PaginationMetadata(1, 20, 0),
                 )
             setup()
             val res =

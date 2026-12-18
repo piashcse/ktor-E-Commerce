@@ -57,9 +57,10 @@ class InAppNotificationProvider : NotificationProvider {
             val user = message.userId.entityID(UserTable)
             if (key != null) {
                 val exists =
-                    NotificationDAO.find {
-                        (NotificationTable.userId eq user) and (NotificationTable.eventKey eq key)
-                    }.any()
+                    NotificationDAO
+                        .find {
+                            (NotificationTable.userId eq user) and (NotificationTable.eventKey eq key)
+                        }.any()
                 if (exists) return@query
             }
             NotificationDAO.new {

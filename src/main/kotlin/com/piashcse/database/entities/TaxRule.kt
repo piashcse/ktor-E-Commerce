@@ -20,7 +20,9 @@ object TaxRuleTable : BaseIdTable("tax_rule") {
     val isActive = bool("is_active").default(true)
 }
 
-class TaxRuleDAO(id: EntityID<String>) : BaseEntity(id, TaxRuleTable) {
+class TaxRuleDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, TaxRuleTable) {
     companion object : BaseEntityClass<TaxRuleDAO>(TaxRuleTable, TaxRuleDAO::class.java)
 
     var country by TaxRuleTable.country
@@ -42,7 +44,9 @@ object TaxClassTable : BaseIdTable("tax_class") {
     val isActive = bool("is_active").default(true)
 }
 
-class TaxClassDAO(id: EntityID<String>) : BaseEntity(id, TaxClassTable) {
+class TaxClassDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, TaxClassTable) {
     companion object : BaseEntityClass<TaxClassDAO>(TaxClassTable, TaxClassDAO::class.java)
 
     var name by TaxClassTable.name
@@ -62,7 +66,9 @@ object TaxZoneTable : BaseIdTable("tax_zone") {
     val isActive = bool("is_active").default(true)
 }
 
-class TaxZoneDAO(id: EntityID<String>) : BaseEntity(id, TaxZoneTable) {
+class TaxZoneDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, TaxZoneTable) {
     companion object : BaseEntityClass<TaxZoneDAO>(TaxZoneTable, TaxZoneDAO::class.java)
 
     var name by TaxZoneTable.name
@@ -84,7 +90,9 @@ object TaxExemptionTable : BaseIdTable("tax_exemption") {
     val expiresAt = datetime("expires_at").nullable()
 }
 
-class TaxExemptionDAO(id: EntityID<String>) : BaseEntity(id, TaxExemptionTable) {
+class TaxExemptionDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, TaxExemptionTable) {
     companion object : BaseEntityClass<TaxExemptionDAO>(TaxExemptionTable, TaxExemptionDAO::class.java)
 
     var userId by TaxExemptionTable.userId

@@ -25,7 +25,9 @@ object ShopTable : BaseIdTable("shop") {
     // createdAt and updatedAt are inherited from BaseIdTable, so we don't need to redeclare them
 }
 
-class ShopDAO(id: EntityID<String>) : BaseEntity(id, ShopTable) {
+class ShopDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ShopTable) {
     companion object : BaseEntityClass<ShopDAO>(ShopTable, ShopDAO::class.java)
 
     var userId by ShopTable.userId

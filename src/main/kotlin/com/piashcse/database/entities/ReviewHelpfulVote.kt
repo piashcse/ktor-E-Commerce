@@ -16,7 +16,9 @@ object ReviewHelpfulVoteTable : BaseIdTable("review_helpful_vote") {
     }
 }
 
-class ReviewHelpfulVoteDAO(id: EntityID<String>) : BaseEntity(id, ReviewHelpfulVoteTable) {
+class ReviewHelpfulVoteDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ReviewHelpfulVoteTable) {
     companion object : BaseEntityClass<ReviewHelpfulVoteDAO>(ReviewHelpfulVoteTable, ReviewHelpfulVoteDAO::class.java)
 
     var reviewId by ReviewHelpfulVoteTable.reviewId

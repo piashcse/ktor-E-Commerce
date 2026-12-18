@@ -16,13 +16,18 @@ object JwtConfig {
     private const val VALIDITY_MS = 15 * 60 * 1000L
 
     val verifier: JWTVerifier =
-        JWT.require(algorithm).withIssuer(issuer).withAudience(audience).build()
+        JWT
+            .require(algorithm)
+            .withIssuer(issuer)
+            .withAudience(audience)
+            .build()
 
     fun tokenProvider(
         jwtTokenBody: JwtTokenRequest,
         tokenVersion: Int = 0,
     ): String =
-        JWT.create()
+        JWT
+            .create()
             .withSubject("Authentication")
             .withIssuer(issuer)
             .withAudience(audience)

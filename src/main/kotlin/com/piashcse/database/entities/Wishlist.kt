@@ -16,7 +16,9 @@ object WishlistTable : BaseIdTable("wishlist") {
     }
 }
 
-class WishlistDAO(id: EntityID<String>) : BaseEntity(id, WishlistTable) {
+class WishlistDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, WishlistTable) {
     companion object : BaseEntityClass<WishlistDAO>(WishlistTable, WishlistDAO::class.java)
 
     var userId by WishlistTable.userId
@@ -24,4 +26,6 @@ class WishlistDAO(id: EntityID<String>) : BaseEntity(id, WishlistTable) {
 }
 
 @Serializable
-data class Wishlist(val product: ProductResponse? = null)
+data class Wishlist(
+    val product: ProductResponse? = null,
+)

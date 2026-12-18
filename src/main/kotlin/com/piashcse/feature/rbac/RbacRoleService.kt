@@ -18,7 +18,8 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 class RbacRoleService {
     suspend fun listPermissions(): List<PermissionResponse> =
         query {
-            AuthPermissionTable.selectAll()
+            AuthPermissionTable
+                .selectAll()
                 .orderBy(AuthPermissionTable.resource to SortOrder.ASC)
                 .map {
                     PermissionResponse(
@@ -35,7 +36,8 @@ class RbacRoleService {
     suspend fun listRoles(scopeType: String? = null): List<RoleResponse> =
         query {
             val roles =
-                AuthRoleTable.selectAll()
+                AuthRoleTable
+                    .selectAll()
                     .also { q -> scopeType?.let { q.andWhere { AuthRoleTable.scopeType eq it.uppercase() } } }
                     .orderBy(AuthRoleTable.scopeType to SortOrder.ASC, AuthRoleTable.name to SortOrder.ASC)
                     .map { AuthRoleDAO.wrapRow(it).toRoleResponse() }
@@ -58,13 +60,14 @@ class RbacRoleService {
                 if (AuthRoleTable.selectAll().where { AuthRoleTable.code eq request.code.lowercase() }.any()) {
                     throw ValidationException("Role code already exists")
                 }
-                AuthRoleDAO.new {
-                    code = request.code.lowercase()
-                    name = request.name.trim().ifBlank { throw ValidationException("Role name is required") }
-                    description = request.description
-                    scopeType = scope
-                    isSystem = false
-                }.also { replaceRolePermissionsTx(it, requested) }
+                AuthRoleDAO
+                    .new {
+                        code = request.code.lowercase()
+                        name = request.name.trim().ifBlank { throw ValidationException("Role name is required") }
+                        description = request.description
+                        scopeType = scope
+                        isSystem = false
+                    }.also { replaceRolePermissionsTx(it, requested) }
             }
         AdminAudit.publish(actorUserId, "RBAC_ROLE_CREATED", "ROLE", role.id.value, role.code)
         return getRole(role.id.value)
@@ -78,7 +81,10 @@ class RbacRoleService {
         query {
             val role = AuthRoleDAO.findById(roleId) ?: roleId.throwNotFound("Role")
             requireModifiable(role, actorUserId)
-            request.name?.trim()?.takeIf { it.isNotBlank() }?.let { role.name = it }
+            request.name
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { role.name = it }
             request.description?.let { role.description = it }
         }
         AdminAudit.publish(actorUserId, "RBAC_ROLE_UPDATED", "ROLE", roleId)

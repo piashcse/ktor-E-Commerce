@@ -55,7 +55,9 @@ data class AdminUserDetailResponse(
 )
 
 @Serializable
-data class AdminUserTypeRequest(val userType: UserType)
+data class AdminUserTypeRequest(
+    val userType: UserType,
+)
 
 @Serializable
 data class LoginAttemptResponse(
@@ -82,7 +84,8 @@ class AdminUserService {
         guest: Boolean?,
     ): PaginatedResponse<AdminUserSummaryResponse> =
         readQuery {
-            UserTable.selectAll()
+            UserTable
+                .selectAll()
                 .also { query ->
                     if (!search.isNullOrBlank()) {
                         val pattern = "%${search.lowercase().escapeLike()}%"
@@ -129,12 +132,12 @@ class AdminUserService {
     ): PaginatedResponse<LoginAttemptResponse> =
         query {
             val user = UserDAO.findById(id) ?: throw NotFoundException("User not found")
-            LoginAttemptTable.selectAll()
+            LoginAttemptTable
+                .selectAll()
                 .where {
                     (LoginAttemptTable.email eq user.email) and
                         (LoginAttemptTable.userType eq user.userType)
-                }
-                .orderBy(LoginAttemptTable.createdAt to SortOrder.DESC)
+                }.orderBy(LoginAttemptTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { row ->
                     val lockedUntil = row[LoginAttemptTable.lockedUntil]
                     LoginAttemptResponse(
@@ -152,12 +155,13 @@ class AdminUserService {
     suspend fun clearLockouts(id: String) {
         query {
             val user = UserDAO.findById(id) ?: throw NotFoundException("User not found")
-            LoginAttemptDAO.find {
-                (LoginAttemptTable.email eq user.email) and (LoginAttemptTable.userType eq user.userType)
-            }.forEach {
-                it.attemptCount = 0
-                it.lockedUntil = null
-            }
+            LoginAttemptDAO
+                .find {
+                    (LoginAttemptTable.email eq user.email) and (LoginAttemptTable.userType eq user.userType)
+                }.forEach {
+                    it.attemptCount = 0
+                    it.lockedUntil = null
+                }
             OtpAttemptDAO.find { OtpAttemptTable.userId eq user.id }.forEach {
                 it.attemptCount = 0
                 it.lockedUntil = null

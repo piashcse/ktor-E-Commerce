@@ -49,7 +49,8 @@ class OutboxService {
     suspend fun summary(): OutboxSummaryResponse =
         query {
             val oldest =
-                OutboxTable.selectAll()
+                OutboxTable
+                    .selectAll()
                     .where { OutboxTable.publishedAt.isNull() }
                     .orderBy(OutboxTable.createdAt to SortOrder.ASC)
                     .limit(1)
@@ -57,7 +58,8 @@ class OutboxService {
                     ?.get(OutboxTable.createdAt)
                     ?.toUtcString()
             val stuck =
-                OutboxTable.selectAll()
+                OutboxTable
+                    .selectAll()
                     .where {
                         OutboxTable.publishedAt.isNull() and
                             (OutboxTable.attempts greaterEq OutboxSummaryResponse.STUCK_ATTEMPTS)
@@ -77,7 +79,8 @@ class OutboxService {
         aggregateType: String? = null,
     ): PaginatedResponse<OutboxDeadLetterResponse> =
         query {
-            OutboxDeadLetterTable.selectAll()
+            OutboxDeadLetterTable
+                .selectAll()
                 .also { query ->
                     eventType?.takeIf { it.isNotBlank() }?.let { value ->
                         query.andWhere { OutboxDeadLetterTable.eventType eq value }
@@ -85,8 +88,7 @@ class OutboxService {
                     aggregateType?.takeIf { it.isNotBlank() }?.let { value ->
                         query.andWhere { OutboxDeadLetterTable.aggregateType eq value }
                     }
-                }
-                .orderBy(OutboxDeadLetterTable.createdAt to SortOrder.DESC)
+                }.orderBy(OutboxDeadLetterTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { row -> OutboxDeadLetterDAO.wrapRow(row).toResponse() }
         }
 
@@ -124,17 +126,20 @@ class OutboxService {
     /** Must run inside a transaction. Row lock makes concurrent requeues idempotent. */
     private fun requeueTx(id: String): Boolean {
         val deadLetter =
-            OutboxDeadLetterDAO.find {
-                OutboxDeadLetterTable.id eq id.entityID(OutboxDeadLetterTable)
-            }.forUpdate().firstOrNull() ?: return false
+            OutboxDeadLetterDAO
+                .find {
+                    OutboxDeadLetterTable.id eq id.entityID(OutboxDeadLetterTable)
+                }.forUpdate()
+                .firstOrNull() ?: return false
         val alreadyRequeued =
-            OutboxDAO.find {
-                (OutboxTable.eventType eq deadLetter.eventType) and
-                    (OutboxTable.aggregateType eq deadLetter.aggregateType) and
-                    (OutboxTable.aggregateId eq deadLetter.aggregateId) and
-                    (OutboxTable.payload eq deadLetter.payload) and
-                    OutboxTable.publishedAt.isNull()
-            }.any()
+            OutboxDAO
+                .find {
+                    (OutboxTable.eventType eq deadLetter.eventType) and
+                        (OutboxTable.aggregateType eq deadLetter.aggregateType) and
+                        (OutboxTable.aggregateId eq deadLetter.aggregateId) and
+                        (OutboxTable.payload eq deadLetter.payload) and
+                        OutboxTable.publishedAt.isNull()
+                }.any()
         if (!alreadyRequeued) {
             OutboxDAO.new {
                 aggregateType = deadLetter.aggregateType

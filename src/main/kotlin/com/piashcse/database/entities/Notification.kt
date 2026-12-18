@@ -29,7 +29,9 @@ object NotificationTable : BaseIdTable("notification") {
     }
 }
 
-class NotificationDAO(id: EntityID<String>) : BaseEntity(id, NotificationTable) {
+class NotificationDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, NotificationTable) {
     companion object : BaseEntityClass<NotificationDAO>(NotificationTable, NotificationDAO::class.java)
 
     var userId by NotificationTable.userId

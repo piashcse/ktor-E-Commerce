@@ -170,7 +170,8 @@ fun Application.configureStatusPage() {
                 is MissingRequestParameterException -> {
                     call.respond(
                         HttpStatusCode.BadRequest,
-                        call.errorResponse("Missing parameter: ${error.parameterName}", HttpStatusCode.BadRequest, "MISSING_PARAMETER")
+                        call
+                            .errorResponse("Missing parameter: ${error.parameterName}", HttpStatusCode.BadRequest, "MISSING_PARAMETER")
                             .copy(errors = listOf(FieldError(error.parameterName, "Missing required parameter"))),
                     )
                 }

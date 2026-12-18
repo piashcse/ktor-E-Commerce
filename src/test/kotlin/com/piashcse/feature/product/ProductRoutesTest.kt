@@ -33,13 +33,34 @@ class ProductRoutesTest {
 
     private fun sampleProduct() =
         ProductResponse(
-            id = "prod-1", userId = "user-1", shopId = "shop-1", categoryId = "cat-1",
-            subCategoryId = "sub-1", brandId = "brand-1", name = "Phone", description = "Nice phone",
-            sku = "SKU1", barcode = "123", weight = 0.5, dimensions = "10x5", minOrderQuantity = 1,
-            price = "99.99", discountPrice = "79.99", discountPercentage = 20.0, videoLink = null,
-            hotDeal = false, featured = true, bestSeller = false, newProduct = true,
-            freeShipping = true, images = listOf("img1.jpg"), status = ProductStatus.ACTIVE,
-            viewCount = 5, rating = 4.5, totalReviews = 2, totalSales = 10,
+            id = "prod-1",
+            userId = "user-1",
+            shopId = "shop-1",
+            categoryId = "cat-1",
+            subCategoryId = "sub-1",
+            brandId = "brand-1",
+            name = "Phone",
+            description = "Nice phone",
+            sku = "SKU1",
+            barcode = "123",
+            weight = 0.5,
+            dimensions = "10x5",
+            minOrderQuantity = 1,
+            price = "99.99",
+            discountPrice = "79.99",
+            discountPercentage = 20.0,
+            videoLink = null,
+            hotDeal = false,
+            featured = true,
+            bestSeller = false,
+            newProduct = true,
+            freeShipping = true,
+            images = listOf("img1.jpg"),
+            status = ProductStatus.ACTIVE,
+            viewCount = 5,
+            rating = 4.5,
+            totalReviews = 2,
+            totalSales = 10,
         )
 
     private fun pageOfProducts() = PaginatedResponse(listOf(sampleProduct()), PaginationMetadata(totalCount = 1, limit = 10, offset = 0))
@@ -363,7 +384,8 @@ class ProductRoutesTest {
     fun `product detail does not increment view count when missing`() =
         testApplication {
             coEvery { productRepo.getProductDetail("missing") } throws
-                com.piashcse.utils.validator.NotFoundException("ProductResponse not found")
+                com.piashcse.utils.validator
+                    .NotFoundException("ProductResponse not found")
             coEvery { productRepo.incrementViewCount(any()) } returns Unit
             setup()
             val res = client.get("/api/v1/products/missing")

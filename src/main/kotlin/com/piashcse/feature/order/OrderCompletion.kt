@@ -49,7 +49,8 @@ object OrderCompletion {
         // Creates the payout row + per-line commission snapshot and accrues seller
         // totals from the actual commission resolved at payment completion.
         SellerLedger.completeOrder(order)
-        StockReservationDAO.find { StockReservationTable.orderId eq order.id }
+        StockReservationDAO
+            .find { StockReservationTable.orderId eq order.id }
             .forEach { it.status = ReservationStatus.FINALIZED }
         OutboxPublisher.enqueueTx(
             OutboxAggregate.PAYMENT,

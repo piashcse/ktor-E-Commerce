@@ -15,7 +15,9 @@ object OutboxDeadLetterTable : BaseIdTable("outbox_dead_letter") {
     val attempts = integer("attempts")
 }
 
-class OutboxDeadLetterDAO(id: EntityID<String>) : BaseEntity(id, OutboxDeadLetterTable) {
+class OutboxDeadLetterDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, OutboxDeadLetterTable) {
     companion object : BaseEntityClass<OutboxDeadLetterDAO>(OutboxDeadLetterTable, OutboxDeadLetterDAO::class.java)
 
     var eventType by OutboxDeadLetterTable.eventType

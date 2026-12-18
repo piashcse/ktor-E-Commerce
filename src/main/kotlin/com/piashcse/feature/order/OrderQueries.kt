@@ -63,7 +63,8 @@ object OrderQueries {
     ): CursorPage<OrderResponse> =
         readQuery {
             val page =
-                OrderTable.selectAll()
+                OrderTable
+                    .selectAll()
                     .andWhere { OrderTable.userId eq userId }
                     .cursorPage(limit, cursor, OrderTable.createdAt, OrderTable.id) { it }
             val orders = page.data.map { OrderDAO.wrapRow(it) }
@@ -82,10 +83,11 @@ object OrderQueries {
     ): OrderResponse? =
         readQuery {
             val order =
-                OrderDAO.find {
-                    (OrderTable.orderNumber eq orderNumber) and
-                        (OrderTable.contactEmail.lowerCase() eq email.trim().lowercase())
-                }.firstOrNull() ?: return@readQuery null
+                OrderDAO
+                    .find {
+                        (OrderTable.orderNumber eq orderNumber) and
+                            (OrderTable.contactEmail.lowerCase() eq email.trim().lowercase())
+                    }.firstOrNull() ?: return@readQuery null
             order.toOrderResponse(
                 OrderItemDAO.itemsForOrder(order.id).toItemResponses(),
                 includeSensitive = false,

@@ -25,7 +25,9 @@ object PayoutRequestTable : BaseIdTable("payout_request") {
     }
 }
 
-class PayoutRequestDAO(id: EntityID<String>) : BaseEntity(id, PayoutRequestTable) {
+class PayoutRequestDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, PayoutRequestTable) {
     companion object : BaseEntityClass<PayoutRequestDAO>(PayoutRequestTable, PayoutRequestDAO::class.java)
 
     var sellerId by PayoutRequestTable.sellerId
@@ -51,7 +53,9 @@ object PayoutRequestMetadataTable : BaseIdTable("payout_request_metadata") {
     val paidAt = datetime("paid_at").nullable()
 }
 
-class PayoutRequestMetadataDAO(id: EntityID<String>) : BaseEntity(id, PayoutRequestMetadataTable) {
+class PayoutRequestMetadataDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, PayoutRequestMetadataTable) {
     companion object :
         BaseEntityClass<PayoutRequestMetadataDAO>(PayoutRequestMetadataTable, PayoutRequestMetadataDAO::class.java)
 

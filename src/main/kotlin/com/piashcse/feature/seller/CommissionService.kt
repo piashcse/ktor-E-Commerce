@@ -135,8 +135,7 @@ class CommissionService {
                 val shopOk = rule.shopId == null || rule.shopId?.value == seller.shopId?.value
                 val categoryOk = rule.categoryId == null || rule.categoryId?.value == categoryId
                 sellerOk && shopOk && categoryOk
-            }
-            .minWithOrNull(
+            }.minWithOrNull(
                 compareByDescending<CommissionRuleDAO> { specificity(it) }
                     .thenByDescending { it.priority }
                     .thenBy { it.createdAt }
@@ -200,7 +199,8 @@ class CommissionService {
                 )
             }
         val total =
-            Money.scale2(lines.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.commissionAmount) })
+            Money
+                .scale2(lines.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.commissionAmount) })
                 .max(BigDecimal.ZERO)
                 .min(netTotal)
         return OrderCommissionBreakdown(lines, total, Money.scale2(netTotal))
@@ -243,7 +243,8 @@ class CommissionService {
             val seller = requireSellerByUserId(sellerUserId)
             val order = OrderDAO.findById(orderId) ?: orderId.throwNotFound("Order")
             if (order.shopId?.value == null || order.shopId?.value != seller.shopId?.value) {
-                throw com.piashcse.utils.validator.ForbiddenException("Order belongs to another shop")
+                throw com.piashcse.utils.validator
+                    .ForbiddenException("Order belongs to another shop")
             }
             val breakdown = breakdownForOrderTx(order, seller)
             val commission = breakdown.total
@@ -273,7 +274,8 @@ class CommissionService {
     ): PaginatedResponse<CommissionRuleResponse> =
         query {
             val versions = versionsByRuleTx()
-            CommissionRuleTable.selectAll()
+            CommissionRuleTable
+                .selectAll()
                 .toPaginatedResponse(limit, offset) {
                     CommissionRuleDAO.wrapRow(it).toResponse(versions[it[CommissionRuleTable.id].value] ?: 1)
                 }
@@ -323,7 +325,8 @@ class CommissionService {
             rule.delete()
             versionFallback.remove(id)
             if (SellerSchemaSupport.tableExists("commission_rule_version")) {
-                CommissionRuleVersionDAO.find { CommissionRuleVersionTable.ruleId eq id.entityID(CommissionRuleTable) }
+                CommissionRuleVersionDAO
+                    .find { CommissionRuleVersionTable.ruleId eq id.entityID(CommissionRuleTable) }
                     .forEach { it.delete() }
             }
             true
@@ -342,9 +345,11 @@ class CommissionService {
         val fallback = versionFallback[ruleId]
         if (!SellerSchemaSupport.tableExists("commission_rule_version")) return fallback
         val persisted =
-            CommissionRuleVersionDAO.find {
-                CommissionRuleVersionTable.ruleId eq ruleId.entityID(CommissionRuleTable)
-            }.firstOrNull()?.version
+            CommissionRuleVersionDAO
+                .find {
+                    CommissionRuleVersionTable.ruleId eq ruleId.entityID(CommissionRuleTable)
+                }.firstOrNull()
+                ?.version
         return fallback ?: persisted
     }
 
@@ -355,9 +360,10 @@ class CommissionService {
         versionFallback[ruleId] = version
         if (!SellerSchemaSupport.tableExists("commission_rule_version")) return
         val existing =
-            CommissionRuleVersionDAO.find {
-                CommissionRuleVersionTable.ruleId eq ruleId.entityID(CommissionRuleTable)
-            }.firstOrNull()
+            CommissionRuleVersionDAO
+                .find {
+                    CommissionRuleVersionTable.ruleId eq ruleId.entityID(CommissionRuleTable)
+                }.firstOrNull()
         if (existing != null) {
             existing.version = version
         } else {
@@ -373,7 +379,11 @@ class CommissionService {
             if (SellerDAO.findById(it) == null) throw ValidationException("Seller not found")
         }
         request.shopId?.takeIf { it.isNotBlank() }?.let {
-            if (com.piashcse.database.entities.ShopDAO.findById(it) == null) throw ValidationException("Shop not found")
+            if (com.piashcse.database.entities.ShopDAO
+                    .findById(it) == null
+            ) {
+                throw ValidationException("Shop not found")
+            }
         }
         request.categoryId?.takeIf { it.isNotBlank() }?.let {
             if (ProductCategoryTable.selectAll().where { ProductCategoryTable.id eq it.entityID(ProductCategoryTable) }.count() == 0L) {

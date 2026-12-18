@@ -76,15 +76,16 @@ class SellerDisputeService {
                 sellerId?.let {
                     if (SellerDAO.findById(it) == null) throw ValidationException("Seller not found")
                 }
-                SellerDisputeDAO.new {
-                    this.orderId = request.orderId?.entityID(OrderTable)
-                    this.sellerId = sellerId?.entityID(SellerTable)
-                    this.userId = userId.entityID(UserTable)
-                    this.type = request.type
-                    this.subject = request.subject.trim()
-                    this.description = request.description.trim()
-                    this.status = DisputeStatus.OPEN
-                }.toResponse()
+                SellerDisputeDAO
+                    .new {
+                        this.orderId = request.orderId?.entityID(OrderTable)
+                        this.sellerId = sellerId?.entityID(SellerTable)
+                        this.userId = userId.entityID(UserTable)
+                        this.type = request.type
+                        this.subject = request.subject.trim()
+                        this.description = request.description.trim()
+                        this.status = DisputeStatus.OPEN
+                    }.toResponse()
             }
         OutboxPublisher.enqueue(
             OutboxAggregate.SUPPORT,
@@ -108,7 +109,8 @@ class SellerDisputeService {
                     (SellerDisputeTable.userId eq userId.entityID(UserTable)) or
                         (SellerDisputeTable.sellerId inList sellerIds)
                 }
-            SellerDisputeTable.selectAll()
+            SellerDisputeTable
+                .selectAll()
                 .where { condition }
                 .orderBy(SellerDisputeTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { SellerDisputeDAO.wrapRow(it).toResponse() }
@@ -120,7 +122,8 @@ class SellerDisputeService {
         offset: Int,
     ): PaginatedResponse<DisputeResponse> =
         query {
-            SellerDisputeTable.selectAll()
+            SellerDisputeTable
+                .selectAll()
                 .also { query ->
                     status?.let { query.andWhere { SellerDisputeTable.status eq it } }
                     query.orderBy(SellerDisputeTable.createdAt to SortOrder.DESC)
@@ -239,7 +242,8 @@ class SellerDisputeService {
         isAdmin: Boolean,
     ): DisputeDetailResponse {
         val messages =
-            DisputeMessageDAO.find { DisputeMessageTable.disputeId eq dispute.id }
+            DisputeMessageDAO
+                .find { DisputeMessageTable.disputeId eq dispute.id }
                 .filter { isAdmin || !it.isInternal }
                 .sortedBy { it.createdAt }
         val attachments = attachmentsByMessageTx(messages.map { it.id.value })
@@ -293,9 +297,10 @@ class SellerDisputeService {
             attachmentFallback[id]?.let { result[id] = it }
         }
         if (!SellerSchemaSupport.tableExists("dispute_message_attachment")) return result
-        DisputeMessageAttachmentDAO.find {
-            DisputeMessageAttachmentTable.messageId inList messageIds.map { it.entityID(DisputeMessageTable) }
-        }.groupBy { it.messageId.value }
+        DisputeMessageAttachmentDAO
+            .find {
+                DisputeMessageAttachmentTable.messageId inList messageIds.map { it.entityID(DisputeMessageTable) }
+            }.groupBy { it.messageId.value }
             .mapValues { (_, rows) -> rows.sortedBy { it.sortOrder }.map { it.url } }
             .forEach { (messageId, urls) ->
                 result[messageId] = urls

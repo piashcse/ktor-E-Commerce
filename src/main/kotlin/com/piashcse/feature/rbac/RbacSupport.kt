@@ -47,7 +47,8 @@ internal fun rolesByIds(roleIds: Collection<String>): Map<String, AuthRoleDAO> =
     if (roleIds.isEmpty()) {
         emptyMap()
     } else {
-        AuthRoleDAO.find { AuthRoleTable.id inList roleIds.distinct().entityIDs(AuthRoleTable) }
+        AuthRoleDAO
+            .find { AuthRoleTable.id inList roleIds.distinct().entityIDs(AuthRoleTable) }
             .associateBy { it.id.value }
     }
 
@@ -55,7 +56,8 @@ internal fun rolesByIds(roleIds: Collection<String>): Map<String, AuthRoleDAO> =
 internal fun roleCodesByMemberIds(memberIds: Collection<String>): Map<String, List<String>> {
     if (memberIds.isEmpty()) return emptyMap()
     val roleIdsByMember =
-        ShopMemberRoleTable.selectAll()
+        ShopMemberRoleTable
+            .selectAll()
             .where { ShopMemberRoleTable.memberId inList memberIds.distinct().entityIDs(ShopMemberTable) }
             .groupBy({ it[ShopMemberRoleTable.memberId].value }, { it[ShopMemberRoleTable.roleId].value })
     val codes = rolesByIds(roleIdsByMember.values.flatten()).mapValues { it.value.code }

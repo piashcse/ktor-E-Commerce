@@ -55,28 +55,32 @@ class RefundRequestRepositoryImpl(
 
             // Lock the item row so two concurrent creates cannot both pass the guard.
             val orderItem =
-                OrderItemDAO.find {
-                    (OrderItemTable.id eq request.orderItemId.entityID(OrderItemTable)) and
-                        (OrderItemTable.orderId eq orderId.entityID(OrderTable))
-                }.forUpdate().firstOrNull() ?: throw ValidationException(Message.Refunds.ITEM_NOT_FOUND)
+                OrderItemDAO
+                    .find {
+                        (OrderItemTable.id eq request.orderItemId.entityID(OrderItemTable)) and
+                            (OrderItemTable.orderId eq orderId.entityID(OrderTable))
+                    }.forUpdate()
+                    .firstOrNull() ?: throw ValidationException(Message.Refunds.ITEM_NOT_FOUND)
 
             if (request.quantity > orderItem.quantity) {
                 throw ValidationException("Refund quantity cannot exceed the ordered quantity (${orderItem.quantity})")
             }
 
             val existingRefund =
-                RefundRequestDAO.find {
-                    (RefundRequestTable.orderItemId eq orderItem.id) and
-                        (RefundRequestTable.status inList liveStatuses)
-                }.firstOrNull()
+                RefundRequestDAO
+                    .find {
+                        (RefundRequestTable.orderItemId eq orderItem.id) and
+                            (RefundRequestTable.status inList liveStatuses)
+                    }.firstOrNull()
             if (existingRefund != null) {
                 throw ValidationException(Message.Refunds.ALREADY_EXISTS)
             }
             val alreadyRefundedQuantity =
-                RefundRequestDAO.find {
-                    (RefundRequestTable.orderItemId eq orderItem.id) and
-                        (RefundRequestTable.status eq RefundStatus.REFUNDED)
-                }.fold(0) { acc, row -> acc + row.quantity }
+                RefundRequestDAO
+                    .find {
+                        (RefundRequestTable.orderItemId eq orderItem.id) and
+                            (RefundRequestTable.status eq RefundStatus.REFUNDED)
+                    }.fold(0) { acc, row -> acc + row.quantity }
             if (alreadyRefundedQuantity + request.quantity > orderItem.quantity) {
                 throw ValidationException(
                     "Refund quantity exceeds the remaining ordered quantity " +
@@ -124,7 +128,11 @@ class RefundRequestRepositoryImpl(
             if (refund.status != RefundStatus.PENDING && refund.status != RefundStatus.APPROVED) {
                 throw ValidationException("Evidence can only be added before the refund is resolved")
             }
-            val existing = refund.images?.takeIf { it.isNotBlank() }?.split(",")?.toMutableList() ?: mutableListOf()
+            val existing =
+                refund.images
+                    ?.takeIf { it.isNotBlank() }
+                    ?.split(",")
+                    ?.toMutableList() ?: mutableListOf()
             if (imageUrl !in existing) existing.add(imageUrl)
             if (existing.size > 8) throw ValidationException("At most 8 evidence images are allowed")
             refund.images = existing.joinToString(",")
@@ -141,7 +149,8 @@ class RefundRequestRepositoryImpl(
         val result =
             query {
                 val refundReq =
-                    RefundRequestDAO.find { RefundRequestTable.id eq refundId.entityID(RefundRequestTable) }
+                    RefundRequestDAO
+                        .find { RefundRequestTable.id eq refundId.entityID(RefundRequestTable) }
                         .forUpdate()
                         .firstOrNull()
                         ?: throw ValidationException(Message.Refunds.NOT_FOUND)
@@ -155,7 +164,8 @@ class RefundRequestRepositoryImpl(
                 // Lock the order row to serialize shipping-refund reservations and
                 // provider-refund state transitions across concurrent requests.
                 val order =
-                    OrderDAO.find { OrderTable.id eq refundReq.orderId }
+                    OrderDAO
+                        .find { OrderTable.id eq refundReq.orderId }
                         .forUpdate()
                         .firstOrNull()
                         ?: throw ValidationException(Message.Orders.NOT_FOUND)
@@ -208,10 +218,11 @@ class RefundRequestRepositoryImpl(
                         }
                         result.providerRefundId?.let { providerRefundId ->
                             val duplicate =
-                                RefundRequestDAO.find {
-                                    (RefundRequestTable.providerRefundId eq providerRefundId) and
-                                        (RefundRequestTable.id neq refundReq.id)
-                                }.firstOrNull()
+                                RefundRequestDAO
+                                    .find {
+                                        (RefundRequestTable.providerRefundId eq providerRefundId) and
+                                            (RefundRequestTable.id neq refundReq.id)
+                                    }.firstOrNull()
                             if (duplicate != null) {
                                 throw ValidationException(
                                     "Provider refund $providerRefundId is already linked to another refund request",
@@ -253,7 +264,8 @@ class RefundRequestRepositoryImpl(
     ): RefundRequestResponse =
         query {
             val refundReq =
-                RefundRequestDAO.find { RefundRequestTable.id eq refundId.entityID(RefundRequestTable) }
+                RefundRequestDAO
+                    .find { RefundRequestTable.id eq refundId.entityID(RefundRequestTable) }
                     .forUpdate()
                     .firstOrNull()
                     ?: throw ValidationException(Message.Refunds.NOT_FOUND)

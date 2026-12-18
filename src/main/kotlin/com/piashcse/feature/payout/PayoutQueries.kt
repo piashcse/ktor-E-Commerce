@@ -69,7 +69,8 @@ internal object PayoutQueries {
             fromDate?.let { base.andWhere { SellerPayoutTable.createdAt greaterEq it.atStartOfDay() } }
             toDate?.let { base.andWhere { SellerPayoutTable.createdAt lessEq it.atTime(LocalTime.MAX) } }
             val allPayouts =
-                base.orderBy(SellerPayoutTable.createdAt to SortOrder.ASC)
+                base
+                    .orderBy(SellerPayoutTable.createdAt to SortOrder.ASC)
                     .toList()
                     .map { SellerPayoutDAO.wrapRow(it) }
             val selectedCurrency =
@@ -80,7 +81,10 @@ internal object PayoutQueries {
             val activePayouts = payouts.filter { it.status != PayoutStatus.REFUNDED.name }
             val refundedPayouts = payouts.filter { it.status == PayoutStatus.REFUNDED.name }
 
-            data class TaxTotals(val collected: BigDecimal, val refunded: BigDecimal)
+            data class TaxTotals(
+                val collected: BigDecimal,
+                val refunded: BigDecimal,
+            )
 
             val taxTotals =
                 if (seller.shopId == null) {
@@ -88,20 +92,21 @@ internal object PayoutQueries {
                 } else {
                     val shopId = seller.shopId
                     val taxQuery =
-                        OrderTable.select(
-                            OrderTable.id,
-                            OrderTable.taxAmount,
-                            OrderTable.paymentStatus,
-                            OrderTable.status,
-                        ).apply {
-                            andWhere {
-                                (OrderTable.shopId eq shopId) and
-                                    (OrderTable.status neq OrderStatus.CANCELED) and
-                                    (OrderTable.currency eq selectedCurrency)
+                        OrderTable
+                            .select(
+                                OrderTable.id,
+                                OrderTable.taxAmount,
+                                OrderTable.paymentStatus,
+                                OrderTable.status,
+                            ).apply {
+                                andWhere {
+                                    (OrderTable.shopId eq shopId) and
+                                        (OrderTable.status neq OrderStatus.CANCELED) and
+                                        (OrderTable.currency eq selectedCurrency)
+                                }
+                                fromDate?.let { date -> andWhere { OrderTable.createdAt greaterEq date.atStartOfDay() } }
+                                toDate?.let { date -> andWhere { OrderTable.createdAt lessEq date.atTime(LocalTime.MAX) } }
                             }
-                            fromDate?.let { date -> andWhere { OrderTable.createdAt greaterEq date.atStartOfDay() } }
-                            toDate?.let { date -> andWhere { OrderTable.createdAt lessEq date.atTime(LocalTime.MAX) } }
-                        }
                     val orderRows = taxQuery.toList()
                     var collected = BigDecimal.ZERO
                     val completedOrderIds = mutableListOf<String>()
@@ -117,12 +122,13 @@ internal object PayoutQueries {
                         } else {
                             completedOrderIds.chunked(500).fold(BigDecimal.ZERO) { total, ids ->
                                 val chunk =
-                                    RefundRequestTable.join(
-                                        OrderTable,
-                                        JoinType.INNER,
-                                        RefundRequestTable.orderId,
-                                        OrderTable.id,
-                                    ).select(RefundRequestTable.taxRefund)
+                                    RefundRequestTable
+                                        .join(
+                                            OrderTable,
+                                            JoinType.INNER,
+                                            RefundRequestTable.orderId,
+                                            OrderTable.id,
+                                        ).select(RefundRequestTable.taxRefund)
                                         .where {
                                             (
                                                 RefundRequestTable.orderId inList
@@ -135,8 +141,7 @@ internal object PayoutQueries {
                                                 (RefundRequestTable.status eq RefundStatus.REFUNDED) and
                                                 (OrderTable.paymentStatus eq PaymentStatus.COMPLETED) and
                                                 (OrderTable.status neq OrderStatus.CANCELED)
-                                        }
-                                        .fold(BigDecimal.ZERO) { acc, row ->
+                                        }.fold(BigDecimal.ZERO) { acc, row ->
                                             acc.add(row[RefundRequestTable.taxRefund])
                                         }
                                 total.add(chunk)
@@ -216,7 +221,9 @@ internal object PayoutQueries {
             return@readQuery emptyPage(limit, offset)
         }
         val page =
-            SellerPayoutTable.selectAll().andWhere { SellerPayoutTable.sellerId inList sellerIds }
+            SellerPayoutTable
+                .selectAll()
+                .andWhere { SellerPayoutTable.sellerId inList sellerIds }
                 .also { q -> q.applyPayoutFilters(status, from, to) }
                 .toPaginatedResponse(limit, offset) { SellerPayoutDAO.wrapRow(it).toPayoutResponse() }
         enrichPayouts(page, includeSellerEmail = false)
@@ -235,7 +242,8 @@ internal object PayoutQueries {
             return@readQuery emptyPage(limit, offset)
         }
         val page =
-            SellerPayoutTable.selectAll()
+            SellerPayoutTable
+                .selectAll()
                 .also { q -> q.applyPayoutFilters(status, from, to, sellerIds) }
                 .toPaginatedResponse(limit, offset) { SellerPayoutDAO.wrapRow(it).toPayoutResponse() }
         enrichPayouts(page, includeSellerEmail = true)
@@ -252,7 +260,8 @@ internal object PayoutQueries {
             return@readQuery emptyPage(limit, offset)
         }
         val (total, rows) =
-            PayoutRequestTable.selectAll()
+            PayoutRequestTable
+                .selectAll()
                 .andWhere { PayoutRequestTable.sellerId inList sellerIds }
                 .also { q ->
                     status?.let { q.andWhere { PayoutRequestTable.status eq it.name } }
@@ -272,7 +281,8 @@ internal object PayoutQueries {
             return@readQuery emptyPage(limit, offset)
         }
         val (total, rows) =
-            PayoutRequestTable.selectAll()
+            PayoutRequestTable
+                .selectAll()
                 .also { q ->
                     status?.let { q.andWhere { PayoutRequestTable.status eq it.name } }
                     sellerIds?.let { q.andWhere { PayoutRequestTable.sellerId inList it } }

@@ -237,7 +237,8 @@ class NotificationSubscriber(
             is RefundStatusChangedEvent -> {
                 val shopId =
                     query {
-                        RefundRequestDAO.findById(event.refundId)
+                        RefundRequestDAO
+                            .findById(event.refundId)
                             ?.let { refund -> OrderDAO.findById(refund.orderId.value)?.shopId?.value }
                     }
                 sellerForShop(shopId)?.let { (userId, email) ->
@@ -386,20 +387,21 @@ class NotificationSubscriber(
         resourceId: String?,
     ): List<NotificationMessage> =
         query {
-            UserDAO.find {
-                (UserTable.userType inList ADMIN_USER_TYPES) and (UserTable.isActive eq true)
-            }.map { user ->
-                NotificationMessage(
-                    user.id.value,
-                    user.email,
-                    "ADMIN_QUEUE",
-                    title,
-                    body,
-                    resourceType,
-                    resourceId,
-                    dedupeKey = "ADMIN_QUEUE:$resourceType:${resourceId.orEmpty()}:${title.hashCode()}:${user.id.value}",
-                )
-            }
+            UserDAO
+                .find {
+                    (UserTable.userType inList ADMIN_USER_TYPES) and (UserTable.isActive eq true)
+                }.map { user ->
+                    NotificationMessage(
+                        user.id.value,
+                        user.email,
+                        "ADMIN_QUEUE",
+                        title,
+                        body,
+                        resourceType,
+                        resourceId,
+                        dedupeKey = "ADMIN_QUEUE:$resourceType:${resourceId.orEmpty()}:${title.hashCode()}:${user.id.value}",
+                    )
+                }
         }
 
     private suspend fun dispatchMessages(messages: List<NotificationMessage>): List<Throwable> {
@@ -442,16 +444,17 @@ class NotificationSubscriber(
         if (product.deletedAt != null || product.status != com.piashcse.constants.ProductStatus.ACTIVE) return
         val alerts =
             query {
-                StockAlertDAO.find {
-                    (StockAlertTable.productId eq product.id) and
-                        StockAlertTable.notifiedAt.isNull() and
-                        if (event.variantId == null) {
-                            StockAlertTable.variantId.isNull()
-                        } else {
-                            StockAlertTable.variantId.isNull() or
-                                (StockAlertTable.variantId eq event.variantId.entityID(ProductVariantTable))
-                        }
-                }.toList()
+                StockAlertDAO
+                    .find {
+                        (StockAlertTable.productId eq product.id) and
+                            StockAlertTable.notifiedAt.isNull() and
+                            if (event.variantId == null) {
+                                StockAlertTable.variantId.isNull()
+                            } else {
+                                StockAlertTable.variantId.isNull() or
+                                    (StockAlertTable.variantId eq event.variantId.entityID(ProductVariantTable))
+                            }
+                    }.toList()
             }
         if (alerts.isEmpty()) return
         val content =
@@ -461,7 +464,8 @@ class NotificationSubscriber(
             )
         val users =
             query {
-                UserDAO.find { UserTable.id inList alerts.map { it.userId }.distinct() }
+                UserDAO
+                    .find { UserTable.id inList alerts.map { it.userId }.distinct() }
                     .associateBy { it.id.value }
             }
         alerts.forEach { alert ->

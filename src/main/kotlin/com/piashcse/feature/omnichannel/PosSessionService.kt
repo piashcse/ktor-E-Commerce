@@ -38,18 +38,21 @@ class PosSessionService {
                         requirePosWarehouse(it, shopId.value)
                     }
                 val existing =
-                    PosSessionDAO.find {
-                        (PosSessionTable.shopId eq shopId) and (PosSessionTable.status eq PosSessionStatus.OPEN)
-                    }.forUpdate().firstOrNull()
+                    PosSessionDAO
+                        .find {
+                            (PosSessionTable.shopId eq shopId) and (PosSessionTable.status eq PosSessionStatus.OPEN)
+                        }.forUpdate()
+                        .firstOrNull()
                 if (existing != null) throw ConflictException("A POS session is already open for this shop")
-                PosSessionDAO.new {
-                    this.shopId = shopId
-                    this.warehouseId = warehouse?.id
-                    this.openedBy = sellerUserId.entityID(UserTable)
-                    status = PosSessionStatus.OPEN
-                    openingFloat = Money.scale2(request.openingFloat)
-                    notes = request.notes
-                }.toResponse()
+                PosSessionDAO
+                    .new {
+                        this.shopId = shopId
+                        this.warehouseId = warehouse?.id
+                        this.openedBy = sellerUserId.entityID(UserTable)
+                        status = PosSessionStatus.OPEN
+                        openingFloat = Money.scale2(request.openingFloat)
+                        notes = request.notes
+                    }.toResponse()
             }
         } catch (error: Exception) {
             if (error.isUniqueViolation()) {
@@ -66,10 +69,12 @@ class PosSessionService {
         query {
             val shopId = requireSellerShop(sellerUserId)
             val session =
-                PosSessionDAO.find {
-                    (PosSessionTable.id eq sessionId.entityID(PosSessionTable)) and
-                        (PosSessionTable.shopId eq shopId)
-                }.forUpdate().firstOrNull() ?: throw ValidationException("POS session not found")
+                PosSessionDAO
+                    .find {
+                        (PosSessionTable.id eq sessionId.entityID(PosSessionTable)) and
+                            (PosSessionTable.shopId eq shopId)
+                    }.forUpdate()
+                    .firstOrNull() ?: throw ValidationException("POS session not found")
             if (session.status != PosSessionStatus.OPEN) throw ValidationException("POS session is already closed")
             val expected = Money.scale2(session.openingFloat.add(session.cashSales))
             val counted = Money.scale2(request.countedCash)
@@ -89,15 +94,17 @@ class PosSessionService {
         query {
             val shopId = requireSellerShop(sellerUserId)
             val session =
-                PosSessionDAO.find {
-                    (PosSessionTable.id eq sessionId.entityID(PosSessionTable)) and
-                        (PosSessionTable.shopId eq shopId)
-                }.firstOrNull() ?: sessionId.throwNotFound("POS session")
+                PosSessionDAO
+                    .find {
+                        (PosSessionTable.id eq sessionId.entityID(PosSessionTable)) and
+                            (PosSessionTable.shopId eq shopId)
+                    }.firstOrNull() ?: sessionId.throwNotFound("POS session")
             val sales =
-                OrderDAO.find {
-                    (OrderTable.posSessionId eq session.id) and
-                        (OrderTable.fulfillmentType eq FulfillmentType.POS)
-                }.count()
+                OrderDAO
+                    .find {
+                        (OrderTable.posSessionId eq session.id) and
+                            (OrderTable.fulfillmentType eq FulfillmentType.POS)
+                    }.count()
             val expected = session.expectedCash ?: Money.scale2(session.openingFloat.add(session.cashSales))
             """
             <!doctype html>
@@ -135,7 +142,8 @@ class PosSessionService {
     ): PaginatedResponse<PosSessionResponse> =
         readQuery {
             val shopId = requireSellerShop(sellerUserId)
-            PosSessionTable.selectAll()
+            PosSessionTable
+                .selectAll()
                 .where { PosSessionTable.shopId eq shopId }
                 .orderBy(PosSessionTable.openedAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { PosSessionDAO.wrapRow(it).toResponse() }

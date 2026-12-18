@@ -81,10 +81,12 @@ class ShipmentWebhookService(
 
         return query {
             val existing =
-                CarrierWebhookEventDAO.find {
-                    (CarrierWebhookEventTable.provider eq carrier.provider) and
-                        (CarrierWebhookEventTable.eventId eq event.eventId)
-                }.forUpdate().firstOrNull()
+                CarrierWebhookEventDAO
+                    .find {
+                        (CarrierWebhookEventTable.provider eq carrier.provider) and
+                            (CarrierWebhookEventTable.eventId eq event.eventId)
+                    }.forUpdate()
+                    .firstOrNull()
             if (existing != null &&
                 (
                     existing.status == WebhookEventStatus.PROCESSED ||
@@ -143,9 +145,11 @@ class ShipmentWebhookService(
     ): CarrierWebhookResult =
         query {
             val record =
-                CarrierWebhookEventDAO.find {
-                    CarrierWebhookEventTable.id eq eventId.entityID(CarrierWebhookEventTable)
-                }.forUpdate().firstOrNull() ?: eventId.throwNotFound("Carrier webhook event")
+                CarrierWebhookEventDAO
+                    .find {
+                        CarrierWebhookEventTable.id eq eventId.entityID(CarrierWebhookEventTable)
+                    }.forUpdate()
+                    .firstOrNull() ?: eventId.throwNotFound("Carrier webhook event")
             val event =
                 runCatching { carrier.parseWebhook(record.payload) }
                     .getOrElse { error ->
@@ -183,14 +187,16 @@ class ShipmentWebhookService(
     private fun findShipmentForEvent(event: CarrierWebhookEvent): ShipmentDAO? {
         val reference = event.providerReference?.takeIf { it.isNotBlank() }
         if (reference != null) {
-            ShipmentDAO.find { ShipmentTable.providerReference eq reference }
+            ShipmentDAO
+                .find { ShipmentTable.providerReference eq reference }
                 .forUpdate()
                 .firstOrNull()
                 ?.let { return it }
         }
         val tracking = event.trackingNumber?.takeIf { it.isNotBlank() } ?: return null
         val matches =
-            ShipmentDAO.find { ShipmentTable.trackingNumber eq tracking }
+            ShipmentDAO
+                .find { ShipmentTable.trackingNumber eq tracking }
                 .forUpdate()
                 .toList()
         if (matches.isEmpty()) return null
@@ -214,7 +220,8 @@ class ShipmentWebhookService(
             shipment.deliveredAt = currentUtc()
             val order = OrderDAO.findById(shipment.orderId.value) ?: return ApplyOutcome.PROCESSED
             val relevantShipments =
-                ShipmentDAO.find { ShipmentTable.orderId eq order.id }
+                ShipmentDAO
+                    .find { ShipmentTable.orderId eq order.id }
                     .filter { it.status !in EXCLUDED_SHIPMENT_STATUSES }
             val allDelivered =
                 relevantShipments.isNotEmpty() && relevantShipments.all { it.status == ShipmentStatus.DELIVERED }

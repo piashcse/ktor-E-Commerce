@@ -98,7 +98,8 @@ internal fun B2bPurchaseOrderDAO.toResponse() =
         canceledAt = canceledAt?.toUtcString(),
         createdAt = createdAt.toUtcString(),
         invoiceId =
-            B2bInvoiceDAO.find { B2bInvoiceTable.purchaseOrderId eq id }
+            B2bInvoiceDAO
+                .find { B2bInvoiceTable.purchaseOrderId eq id }
                 .firstOrNull()
                 ?.id
                 ?.value,

@@ -45,7 +45,9 @@ object UserTable : BaseIdTable("user") {
     }
 }
 
-class UserDAO(id: EntityID<String>) : BaseEntity(id, UserTable) {
+class UserDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, UserTable) {
     companion object : BaseEntityClass<UserDAO>(UserTable, UserDAO::class.java)
 
     var email by UserTable.email
@@ -104,4 +106,7 @@ data class LoginResponse(
 )
 
 @Serializable
-data class ChangePassword(val oldPassword: String, val newPassword: String)
+data class ChangePassword(
+    val oldPassword: String,
+    val newPassword: String,
+)

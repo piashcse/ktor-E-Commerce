@@ -20,7 +20,9 @@ object SellerBalanceAdjustmentTable : BaseIdTable("seller_balance_adjustment") {
     val settledAt = datetime("settled_at").nullable()
 }
 
-class SellerBalanceAdjustmentDAO(id: EntityID<String>) : BaseEntity(id, SellerBalanceAdjustmentTable) {
+class SellerBalanceAdjustmentDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, SellerBalanceAdjustmentTable) {
     companion object :
         BaseEntityClass<SellerBalanceAdjustmentDAO>(SellerBalanceAdjustmentTable, SellerBalanceAdjustmentDAO::class.java)
 

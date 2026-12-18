@@ -42,39 +42,43 @@ class ReferralService {
                 ?: throw ValidationException("Referral code not found")
         if (referrer.userId.value == userId) throw ValidationException("You cannot refer yourself")
         val alreadyPurchased =
-            OrderDAO.find {
-                (OrderTable.userId eq userEntity) and
-                    (OrderTable.paymentStatus eq PaymentStatus.COMPLETED)
-            }.any()
+            OrderDAO
+                .find {
+                    (OrderTable.userId eq userEntity) and
+                        (OrderTable.paymentStatus eq PaymentStatus.COMPLETED)
+                }.any()
         if (alreadyPurchased) throw ValidationException("Referral codes are only for new customers")
         if (ReferralDAO.find { ReferralTable.refereeUserId eq userEntity }.any()) {
             throw ValidationException("A referral has already been claimed")
         }
-        return ReferralDAO.new {
-            this.referrerUserId = referrer.userId
-            this.refereeUserId = userEntity
-            this.code = normalized
-            this.status = ReferralStatus.PENDING
-            this.rewardPoints = AppConstants.REFERRAL_REWARD_POINTS
-            this.rewardCredit = BigDecimal.ZERO
-        }.toReferralResponse()
+        return ReferralDAO
+            .new {
+                this.referrerUserId = referrer.userId
+                this.refereeUserId = userEntity
+                this.code = normalized
+                this.status = ReferralStatus.PENDING
+                this.rewardPoints = AppConstants.REFERRAL_REWARD_POINTS
+                this.rewardCredit = BigDecimal.ZERO
+            }.toReferralResponse()
     }
 
     suspend fun listReferrals(userId: String): List<ReferralResponse> =
         query {
             val userEntity = userId.entityID(UserTable)
-            ReferralDAO.find {
-                (ReferralTable.referrerUserId eq userEntity) or
-                    (ReferralTable.refereeUserId eq userEntity)
-            }.map { it.toReferralResponse() }
+            ReferralDAO
+                .find {
+                    (ReferralTable.referrerUserId eq userEntity) or
+                        (ReferralTable.refereeUserId eq userEntity)
+                }.map { it.toReferralResponse() }
         }
 
     fun completeReferralTx(refereeUserId: String) {
         val referral =
-            ReferralDAO.find {
-                (ReferralTable.refereeUserId eq refereeUserId.entityID(UserTable)) and
-                    (ReferralTable.status eq ReferralStatus.PENDING)
-            }.firstOrNull() ?: return
+            ReferralDAO
+                .find {
+                    (ReferralTable.refereeUserId eq refereeUserId.entityID(UserTable)) and
+                        (ReferralTable.status eq ReferralStatus.PENDING)
+                }.firstOrNull() ?: return
         val referrer = LoyaltyAccounts.accountFor(referral.referrerUserId.value)
         val referee = LoyaltyAccounts.accountFor(refereeUserId)
         listOf(referrer, referee).forEach { account ->

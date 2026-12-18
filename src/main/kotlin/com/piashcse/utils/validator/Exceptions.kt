@@ -29,11 +29,14 @@ class FieldValidationException(
 
 // ─── 400 Bad Request ───────────────────────────────────────────────────────
 
-class ValidationException(message: String, override val errorCode: String = ApiErrorCode.VALIDATION_FAILED) : AppException(
-    message,
-    HttpStatusCode.BadRequest,
-    errorCode,
-)
+class ValidationException(
+    message: String,
+    override val errorCode: String = ApiErrorCode.VALIDATION_FAILED,
+) : AppException(
+        message,
+        HttpStatusCode.BadRequest,
+        errorCode,
+    )
 
 class InvalidEnumValueException(
     message: String,
@@ -42,13 +45,15 @@ class InvalidEnumValueException(
     val fieldName: String? = null,
 ) : AppException(message, HttpStatusCode.BadRequest, "INVALID_ENUM_VALUE")
 
-class MissingParameterException(val parameterName: String) :
-    AppException(Message.Errors.MISSING_PARAMETER.format(parameterName), HttpStatusCode.BadRequest, "MISSING_PARAMETER")
+class MissingParameterException(
+    val parameterName: String,
+) : AppException(Message.Errors.MISSING_PARAMETER.format(parameterName), HttpStatusCode.BadRequest, "MISSING_PARAMETER")
 
 // ─── 401 Unauthorized ──────────────────────────────────────────────────────
 
-class UnauthorizedException(message: String = Message.Errors.UNAUTHORIZED) :
-    AppException(message, HttpStatusCode.Unauthorized, ApiErrorCode.UNAUTHORIZED)
+class UnauthorizedException(
+    message: String = Message.Errors.UNAUTHORIZED,
+) : AppException(message, HttpStatusCode.Unauthorized, ApiErrorCode.UNAUTHORIZED)
 
 class InvalidCredentialsException(
     remainingAttempts: Int? = null,
@@ -67,45 +72,60 @@ class InvalidCredentialsException(
     }
 }
 
-class UnverifiedAccountException(message: String = Message.Auth.ACCOUNT_NOT_VERIFIED) :
-    AppException(message, HttpStatusCode.Unauthorized, "ACCOUNT_NOT_VERIFIED")
+class UnverifiedAccountException(
+    message: String = Message.Auth.ACCOUNT_NOT_VERIFIED,
+) : AppException(message, HttpStatusCode.Unauthorized, "ACCOUNT_NOT_VERIFIED")
 
-class DeactivatedAccountException(message: String = Message.Auth.ACCOUNT_DEACTIVATED) :
-    AppException(message, HttpStatusCode.Unauthorized, "ACCOUNT_DEACTIVATED")
+class DeactivatedAccountException(
+    message: String = Message.Auth.ACCOUNT_DEACTIVATED,
+) : AppException(message, HttpStatusCode.Unauthorized, "ACCOUNT_DEACTIVATED")
 
-class MfaRequiredException(message: String = "MFA code required") :
-    AppException(message, HttpStatusCode.Unauthorized, "MFA_REQUIRED")
+class MfaRequiredException(
+    message: String = "MFA code required",
+) : AppException(message, HttpStatusCode.Unauthorized, "MFA_REQUIRED")
 
-class InvalidMfaCodeException(message: String = "Invalid MFA code") :
-    AppException(message, HttpStatusCode.Unauthorized, "INVALID_MFA_CODE")
+class InvalidMfaCodeException(
+    message: String = "Invalid MFA code",
+) : AppException(message, HttpStatusCode.Unauthorized, "INVALID_MFA_CODE")
 
-class FraudBlockedException(message: String = "Payment blocked by fraud rules") :
-    AppException(message, HttpStatusCode.Forbidden, "FRAUD_BLOCKED")
+class FraudBlockedException(
+    message: String = "Payment blocked by fraud rules",
+) : AppException(message, HttpStatusCode.Forbidden, "FRAUD_BLOCKED")
 
 // ─── 403 Forbidden ─────────────────────────────────────────────────────────
 
-class ForbiddenException(message: String = Message.Errors.FORBIDDEN) :
-    AppException(message, HttpStatusCode.Forbidden, ApiErrorCode.FORBIDDEN)
+class ForbiddenException(
+    message: String = Message.Errors.FORBIDDEN,
+) : AppException(message, HttpStatusCode.Forbidden, ApiErrorCode.FORBIDDEN)
 
 // ─── 404 Not Found ─────────────────────────────────────────────────────────
 
-class NotFoundException(message: String = Message.Errors.NOT_FOUND) :
-    AppException(message, HttpStatusCode.NotFound, ApiErrorCode.NOT_FOUND)
+class NotFoundException(
+    message: String = Message.Errors.NOT_FOUND,
+) : AppException(message, HttpStatusCode.NotFound, ApiErrorCode.NOT_FOUND)
 
 // ─── 409 Conflict ──────────────────────────────────────────────────────────
 
-class ConflictException(message: String) : AppException(message, HttpStatusCode.Conflict, ApiErrorCode.CONFLICT)
+class ConflictException(
+    message: String,
+) : AppException(message, HttpStatusCode.Conflict, ApiErrorCode.CONFLICT)
 
 // ─── 429 Too Many Requests ─────────────────────────────────────────────────
 
-class RateLimitExceededException(message: String = "Too many requests") :
-    AppException(message, HttpStatusCode.TooManyRequests, "RATE_LIMITED")
+class RateLimitExceededException(
+    message: String = "Too many requests",
+) : AppException(message, HttpStatusCode.TooManyRequests, "RATE_LIMITED")
 
 // ─── 500 Internal Server Error ─────────────────────────────────────────────
 
-class InternalServerException(message: String = Message.Errors.INTERNAL) :
-    AppException(message, HttpStatusCode.InternalServerError, "INTERNAL")
+class InternalServerException(
+    message: String = Message.Errors.INTERNAL,
+) : AppException(message, HttpStatusCode.InternalServerError, "INTERNAL")
 
-class DatabaseException(message: String) : AppException(message, HttpStatusCode.InternalServerError, "DATABASE_ERROR")
+class DatabaseException(
+    message: String,
+) : AppException(message, HttpStatusCode.InternalServerError, "DATABASE_ERROR")
 
-class EmailException(message: String) : AppException(message, HttpStatusCode.InternalServerError, "EMAIL_ERROR")
+class EmailException(
+    message: String,
+) : AppException(message, HttpStatusCode.InternalServerError, "EMAIL_ERROR")

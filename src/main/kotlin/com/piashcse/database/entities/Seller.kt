@@ -36,7 +36,9 @@ object SellerTable : BaseIdTable("seller") {
     // createdAt and updatedAt are inherited from BaseIdTable
 }
 
-class SellerDAO(id: EntityID<String>) : BaseEntity(id, SellerTable) {
+class SellerDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, SellerTable) {
     companion object : BaseEntityClass<SellerDAO>(SellerTable, SellerDAO::class.java)
 
     var userId by SellerTable.userId

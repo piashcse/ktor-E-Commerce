@@ -5,7 +5,9 @@ import kotlinx.coroutines.channels.Channel
 import org.slf4j.LoggerFactory
 
 sealed class BackgroundTask {
-    data class ProcessImage(val filePath: String) : BackgroundTask()
+    data class ProcessImage(
+        val filePath: String,
+    ) : BackgroundTask()
 }
 
 /**

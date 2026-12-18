@@ -46,7 +46,9 @@ object ProductTable : BaseIdTable("product") {
     val deletedAt = datetime("deleted_at").nullable()
 }
 
-class ProductDAO(id: EntityID<String>) : BaseEntity(id, ProductTable) {
+class ProductDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ProductTable) {
     companion object : BaseEntityClass<ProductDAO>(ProductTable, ProductDAO::class.java)
 
     var userId by ProductTable.userId
@@ -89,7 +91,8 @@ class ProductDAO(id: EntityID<String>) : BaseEntity(id, ProductTable) {
 
     val imageUrls: List<String>
         get() =
-            ProductImageDAO.find { ProductImageTable.productId eq id }
+            ProductImageDAO
+                .find { ProductImageTable.productId eq id }
                 .orderBy(ProductImageTable.sortOrder to SortOrder.ASC)
                 .map { it.imageUrl }
 

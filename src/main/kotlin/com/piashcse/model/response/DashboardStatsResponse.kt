@@ -19,7 +19,10 @@ import kotlinx.serialization.Serializable
     val sellerExtras: SellerDashboardExtras? = null,
 )
 
-@Serializable data class DashboardRevenueStats(val total: String, val today: String = "0.00")
+@Serializable data class DashboardRevenueStats(
+    val total: String,
+    val today: String = "0.00",
+)
 
 @Serializable
 data class DashboardOrderStats(
@@ -30,11 +33,22 @@ data class DashboardOrderStats(
     val unfulfilled: Long = 0,
 )
 
-@Serializable data class DashboardUserStats(val total: Long, val today: Long = 0, val sellers: Long = 0)
+@Serializable data class DashboardUserStats(
+    val total: Long,
+    val today: Long = 0,
+    val sellers: Long = 0,
+)
 
-@Serializable data class DashboardProductStats(val total: Long, val outOfStock: Long = 0, val lowStock: Long = 0)
+@Serializable data class DashboardProductStats(
+    val total: Long,
+    val outOfStock: Long = 0,
+    val lowStock: Long = 0,
+)
 
-@Serializable data class DashboardShopStats(val total: Long, val pendingApproval: Long = 0)
+@Serializable data class DashboardShopStats(
+    val total: Long,
+    val pendingApproval: Long = 0,
+)
 
 @Serializable
 data class SellerDashboardExtras(
@@ -58,9 +72,15 @@ data class SellerDashboardExtras(
     val currency: String = AppConstants.DEFAULT_CURRENCY,
 )
 
-@Serializable data class OrderStatsResponse(val statusDistribution: Map<String, Long>, val recentOrders: List<Map<String, String>>)
+@Serializable data class OrderStatsResponse(
+    val statusDistribution: Map<String, Long>,
+    val recentOrders: List<Map<String, String>>,
+)
 
-@Serializable data class DailySignupEntry(val date: String, val count: Long)
+@Serializable data class DailySignupEntry(
+    val date: String,
+    val count: Long,
+)
 
 @Serializable data class UserGrowthResponse(
     val totalUsers: Long,
@@ -98,7 +118,9 @@ data class WorkQueueItem(
     val path: String,
 )
 
-@Serializable data class WorkQueuesResponse(val queues: List<WorkQueueItem>)
+@Serializable data class WorkQueuesResponse(
+    val queues: List<WorkQueueItem>,
+)
 
 @Serializable
 data class SellerReadinessResponse(

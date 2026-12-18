@@ -15,7 +15,8 @@ class LayeringTest {
     @Test
     fun `route files do not import Exposed`() {
         val offenders =
-            sourceRoot.walkTopDown()
+            sourceRoot
+                .walkTopDown()
                 .filter { it.isFile && it.name.endsWith("Routes.kt") }
                 .filter { file -> file.readLines().any { it.trimStart().startsWith("import org.jetbrains.exposed") } }
                 .map { it.relativeTo(sourceRoot).path }
@@ -27,7 +28,8 @@ class LayeringTest {
     @Test
     fun `route files stay inside feature packages`() {
         val offenders =
-            sourceRoot.walkTopDown()
+            sourceRoot
+                .walkTopDown()
                 .filter { it.isFile && it.name.endsWith("Routes.kt") }
                 .filterNot { it.path.contains("/feature/") }
                 .map { it.relativeTo(sourceRoot).path }
@@ -39,7 +41,8 @@ class LayeringTest {
     @Test
     fun `shared service and database layers do not depend on features`() {
         val offenders =
-            sourceRoot.walkTopDown()
+            sourceRoot
+                .walkTopDown()
                 .filter { it.isFile && (it.path.contains("/service/") || it.path.contains("/database/")) }
                 .filter { file -> file.readLines().any { it.startsWith("import com.piashcse.feature.") } }
                 .map { it.relativeTo(sourceRoot).path }
@@ -51,7 +54,8 @@ class LayeringTest {
     @Test
     fun `payment does not depend on subscription or refund features`() {
         val offenders =
-            sourceRoot.walkTopDown()
+            sourceRoot
+                .walkTopDown()
                 .filter { it.isFile && it.path.contains("/feature/payment/") }
                 .filter { file ->
                     file.readLines().any {

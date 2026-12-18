@@ -32,7 +32,11 @@ internal fun sanitizeAttachmentFileName(raw: String): String {
 }
 
 internal fun normalizeAttachmentContentType(raw: String?): String? =
-    raw?.substringBefore(';')?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+    raw
+        ?.substringBefore(';')
+        ?.trim()
+        ?.lowercase()
+        ?.takeIf { it.isNotBlank() }
 
 internal fun sanitizeAttachmentContentType(raw: String?): String? {
     val normalized = normalizeAttachmentContentType(raw) ?: return null
@@ -47,15 +51,17 @@ internal fun findAttachment(
     attachmentId: String,
 ): SupportAttachmentDownload {
     val attachment =
-        SupportAttachmentDAO.find {
-            (SupportAttachmentTable.id eq attachmentId.entityID(SupportAttachmentTable)) and
-                (SupportAttachmentTable.ticketId eq ticketId.entityID(SupportTicketTable))
-        }.firstOrNull() ?: attachmentId.throwNotFound("Attachment")
+        SupportAttachmentDAO
+            .find {
+                (SupportAttachmentTable.id eq attachmentId.entityID(SupportAttachmentTable)) and
+                    (SupportAttachmentTable.ticketId eq ticketId.entityID(SupportTicketTable))
+            }.firstOrNull() ?: attachmentId.throwNotFound("Attachment")
     return SupportAttachmentDownload(attachment.storageName, attachment.fileName, attachment.contentType)
 }
 
 internal fun ticketAttachments(ticketId: String): List<TicketAttachmentResponse> =
-    SupportAttachmentDAO.find { SupportAttachmentTable.ticketId eq ticketId.entityID(SupportTicketTable) }
+    SupportAttachmentDAO
+        .find { SupportAttachmentTable.ticketId eq ticketId.entityID(SupportTicketTable) }
         .orderBy(SupportAttachmentTable.createdAt to SortOrder.ASC)
         .map { it.toAttachmentResponse() }
 

@@ -11,7 +11,8 @@ import java.math.RoundingMode
  */
 object StorefrontSettings {
     val freeShippingThreshold: BigDecimal by lazy {
-        DotEnv.get("FREE_SHIPPING_THRESHOLD", "75")
+        DotEnv
+            .get("FREE_SHIPPING_THRESHOLD", "75")
             .toBigDecimalOrNull()
             ?.max(BigDecimal.ZERO)
             ?: BigDecimal("75")

@@ -117,13 +117,14 @@ class PromotionService {
                     (PromotionTable.shopId eq sellerShopId.entityID(ShopTable))
             }
         val promotion =
-            PromotionDAO.find {
-                (PromotionTable.isActive eq true) and
-                    (PromotionTable.startsAt lessEq now) and
-                    (PromotionTable.endsAt greaterEq now) and
-                    (PromotionTable.minOrderAmount lessEq amountUsd) and
-                    scopeCondition
-            }.forUpdate()
+            PromotionDAO
+                .find {
+                    (PromotionTable.isActive eq true) and
+                        (PromotionTable.startsAt lessEq now) and
+                        (PromotionTable.endsAt greaterEq now) and
+                        (PromotionTable.minOrderAmount lessEq amountUsd) and
+                        scopeCondition
+                }.forUpdate()
                 .orderBy(PromotionTable.priority to SortOrder.DESC)
                 .orderBy(PromotionTable.createdAt to SortOrder.ASC)
                 .firstOrNull { promotion -> promotion.usageLimit?.let { limit -> promotion.usageCount < limit } ?: true }
@@ -132,7 +133,8 @@ class PromotionService {
         val discount =
             when (promotion.type) {
                 PromotionType.PERCENTAGE ->
-                    Money.percentOf(amountUsd, promotion.value)
+                    Money
+                        .percentOf(amountUsd, promotion.value)
                         .let { it.min(promotion.maxDiscountAmount ?: it) }
                 PromotionType.FIXED -> promotion.value.min(amountUsd)
                 PromotionType.FREE_SHIPPING -> BigDecimal.ZERO
@@ -169,7 +171,8 @@ class PromotionService {
      * its remaining usage cannot cover every matched split order.
      */
     fun evaluatePreviewForShopsTx(shopSubtotalsUsd: Map<String, BigDecimal>): Map<String, PromotionMatch> =
-        evaluateForShopsTx(shopSubtotalsUsd).entries
+        evaluateForShopsTx(shopSubtotalsUsd)
+            .entries
             .groupBy { it.value.id }
             .flatMap { (_, entries) ->
                 val limit = entries.first().value.usageLimit
@@ -193,7 +196,8 @@ class PromotionService {
     ) {
         if (orderIds.isEmpty()) return
         val promotion =
-            PromotionDAO.find { PromotionTable.id eq promotionId }
+            PromotionDAO
+                .find { PromotionTable.id eq promotionId }
                 .forUpdate()
                 .firstOrNull() ?: return
         val limit = promotion.usageLimit
@@ -241,9 +245,10 @@ class PromotionService {
     /** Releases a promotion redemption when any order in the checkout is canceled/refunded. */
     fun reverseForOrderTx(orderId: String) {
         val rows =
-            PromotionUsageDAO.find {
-                PromotionUsageTable.orderId eq orderId.entityID(OrderTable)
-            }.toList()
+            PromotionUsageDAO
+                .find {
+                    PromotionUsageTable.orderId eq orderId.entityID(OrderTable)
+                }.toList()
         rows.filter { it.reversedAt == null }.forEach { row ->
             val promotion = PromotionDAO.findById(row.promotionId.value)
             if (promotion != null) {
@@ -262,14 +267,15 @@ class PromotionService {
     suspend fun create(request: PromotionRequest): PromotionResponse =
         query {
             val (startsAt, endsAt) = parseWindow(request)
-            PromotionDAO.new {
-                applyRequest(
-                    request,
-                    startsAt,
-                    endsAt,
-                    request.shopId?.takeIf { it.isNotBlank() }?.entityID(ShopTable),
-                )
-            }.toResponse()
+            PromotionDAO
+                .new {
+                    applyRequest(
+                        request,
+                        startsAt,
+                        endsAt,
+                        request.shopId?.takeIf { it.isNotBlank() }?.entityID(ShopTable),
+                    )
+                }.toResponse()
         }
 
     suspend fun update(
@@ -280,7 +286,8 @@ class PromotionService {
         query {
             val promotion = PromotionDAO.findById(id) ?: id.throwNotFound("Promotion")
             if (requiredShopId != null && promotion.shopId?.value != requiredShopId) {
-                throw com.piashcse.utils.validator.ForbiddenException("Promotion belongs to another shop")
+                throw com.piashcse.utils.validator
+                    .ForbiddenException("Promotion belongs to another shop")
             }
             val (startsAt, endsAt) = parseWindow(request)
             val resolvedShopId =
@@ -295,7 +302,8 @@ class PromotionService {
         query {
             val promotion = PromotionDAO.findById(id) ?: return@query false
             if (requiredShopId != null && promotion.shopId?.value != requiredShopId) {
-                throw com.piashcse.utils.validator.ForbiddenException("Promotion belongs to another shop")
+                throw com.piashcse.utils.validator
+                    .ForbiddenException("Promotion belongs to another shop")
             }
             // Preserve usage history; retiring is safer than hard delete.
             promotion.isActive = false
@@ -336,7 +344,8 @@ class PromotionService {
             query.andWhere { PromotionTable.shopId eq value.entityID(ShopTable) }
         }
         active?.let { query.andWhere { PromotionTable.isActive eq it } }
-        return query.orderBy(PromotionTable.priority to SortOrder.DESC)
+        return query
+            .orderBy(PromotionTable.priority to SortOrder.DESC)
             .toPaginatedResponse(limit, offset) { PromotionDAO.wrapRow(it).toResponse() }
     }
 

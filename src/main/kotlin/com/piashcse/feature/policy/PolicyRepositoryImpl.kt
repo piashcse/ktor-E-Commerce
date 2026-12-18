@@ -64,9 +64,10 @@ class PolicyRepositoryImpl : PolicyRepository {
             updatePolicyRequest.version?.let { policyDocument.version = it }
             if (contentChanged) {
                 // Existing signatures must not count for text they never saw.
-                PolicyConsentDAO.find {
-                    PolicyConsentTable.policyId eq policyDocument.id
-                }.forEach { it.revokedAt = currentUtc() }
+                PolicyConsentDAO
+                    .find {
+                        PolicyConsentTable.policyId eq policyDocument.id
+                    }.forEach { it.revokedAt = currentUtc() }
             }
             updatePolicyRequest.effectiveDate?.let {
                 policyDocument.effectiveDate = DateTimes.parseFlexible(it, "effectiveDate")
@@ -89,11 +90,12 @@ class PolicyRepositoryImpl : PolicyRepository {
         query {
             activateDueForTypeTx(type, currentUtc())
             val policyDocument =
-                PolicyDocumentDAO.find {
-                    (PolicyDocumentTable.type eq type) and
-                        (PolicyDocumentTable.isActive eq true) and
-                        (PolicyDocumentTable.effectiveDate lessEq currentUtc())
-                }.orderBy(PolicyDocumentTable.effectiveDate to SortOrder.DESC)
+                PolicyDocumentDAO
+                    .find {
+                        (PolicyDocumentTable.type eq type) and
+                            (PolicyDocumentTable.isActive eq true) and
+                            (PolicyDocumentTable.effectiveDate lessEq currentUtc())
+                    }.orderBy(PolicyDocumentTable.effectiveDate to SortOrder.DESC)
                     .firstOrNull() ?: throw ValidationException(Message.Policy.noActivePolicy(type.name))
 
             policyDocument.toPolicyDocumentResponse()
@@ -113,7 +115,8 @@ class PolicyRepositoryImpl : PolicyRepository {
         query {
             val query = PolicyDocumentTable.selectAll()
             type?.let { query.andWhere { PolicyDocumentTable.type eq it } }
-            query.orderBy(PolicyDocumentTable.effectiveDate to SortOrder.DESC)
+            query
+                .orderBy(PolicyDocumentTable.effectiveDate to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { PolicyDocumentDAO.wrapRow(it).toPolicyDocumentResponse() }
         }
 
@@ -143,17 +146,19 @@ class PolicyRepositoryImpl : PolicyRepository {
         now: LocalDateTime,
     ): Boolean {
         val currentActive =
-            PolicyDocumentDAO.find {
-                (PolicyDocumentTable.type eq type) and
-                    (PolicyDocumentTable.isActive eq true)
-            }.orderBy(PolicyDocumentTable.effectiveDate to SortOrder.DESC)
+            PolicyDocumentDAO
+                .find {
+                    (PolicyDocumentTable.type eq type) and
+                        (PolicyDocumentTable.isActive eq true)
+                }.orderBy(PolicyDocumentTable.effectiveDate to SortOrder.DESC)
                 .firstOrNull()
         val candidate =
-            PolicyDocumentDAO.find {
-                (PolicyDocumentTable.type eq type) and
-                    (PolicyDocumentTable.isActive eq false) and
-                    (PolicyDocumentTable.effectiveDate lessEq now)
-            }.orderBy(PolicyDocumentTable.effectiveDate to SortOrder.DESC)
+            PolicyDocumentDAO
+                .find {
+                    (PolicyDocumentTable.type eq type) and
+                        (PolicyDocumentTable.isActive eq false) and
+                        (PolicyDocumentTable.effectiveDate lessEq now)
+                }.orderBy(PolicyDocumentTable.effectiveDate to SortOrder.DESC)
                 .toList()
                 .firstOrNull { policy ->
                     isScheduledForActivation(policy) &&

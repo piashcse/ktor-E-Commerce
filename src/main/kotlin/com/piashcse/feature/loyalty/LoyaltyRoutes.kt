@@ -85,7 +85,8 @@ fun Route.giftCardAdminRoutes() {
         delete("{id}") {
             val id = call.requirePathParameter("id")
             if (!loyalty.voidGiftCard(call.currentUserId, id)) {
-                throw com.piashcse.utils.validator.NotFoundException("Gift card not found")
+                throw com.piashcse.utils.validator
+                    .NotFoundException("Gift card not found")
             }
             call.respondMessage("Gift card voided")
         }.describe { summary = "Void a gift card" }

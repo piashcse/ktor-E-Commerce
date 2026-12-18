@@ -17,7 +17,9 @@ object StockAlertTable : BaseIdTable("stock_alert") {
     // recreate it and block alerts for a second variant.
 }
 
-class StockAlertDAO(id: EntityID<String>) : BaseEntity(id, StockAlertTable) {
+class StockAlertDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, StockAlertTable) {
     companion object : BaseEntityClass<StockAlertDAO>(StockAlertTable, StockAlertDAO::class.java)
 
     var userId by StockAlertTable.userId

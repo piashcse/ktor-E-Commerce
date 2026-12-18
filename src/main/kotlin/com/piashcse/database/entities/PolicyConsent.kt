@@ -27,7 +27,9 @@ object PolicyConsentTable : BaseIdTable("policy_consents") {
 /**
  * Data Access Object for user policy consents
  */
-class PolicyConsentDAO(id: EntityID<String>) : BaseEntity(id, PolicyConsentTable) {
+class PolicyConsentDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, PolicyConsentTable) {
     companion object : BaseEntityClass<PolicyConsentDAO>(PolicyConsentTable, PolicyConsentDAO::class.java)
 
     var userId by PolicyConsentTable.userId

@@ -41,18 +41,19 @@ fun findSellerByUserId(userId: String): SellerDAO? {
     // The account's own seller row (including pre-shop onboarding rows) wins.
     SellerDAO.find { SellerTable.userId eq userId }.firstOrNull()?.let { return it }
     val activeShopIds =
-        ShopMemberTable.select(ShopMemberTable.shopId)
+        ShopMemberTable
+            .select(ShopMemberTable.shopId)
             .where {
                 (ShopMemberTable.userId eq userId.entityID(UserTable)) and
                     (ShopMemberTable.status eq MembershipStatus.ACTIVE)
-            }
-            .map { it[ShopMemberTable.shopId].value }
+            }.map { it[ShopMemberTable.shopId].value }
             .distinct()
     // Ambiguous multi-shop staff must fail closed rather than guess a shop.
     if (activeShopIds.size != 1) return null
-    return SellerDAO.find {
-        SellerTable.shopId eq activeShopIds.single().entityID(ShopTable)
-    }.firstOrNull()
+    return SellerDAO
+        .find {
+            SellerTable.shopId eq activeShopIds.single().entityID(ShopTable)
+        }.firstOrNull()
 }
 
 /** Shop-scoped permission check for service-level guards (explicit shop context). */

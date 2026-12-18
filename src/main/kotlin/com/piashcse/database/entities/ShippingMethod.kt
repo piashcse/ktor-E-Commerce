@@ -18,7 +18,9 @@ object ShippingMethodTable : BaseIdTable("shipping_method") {
     val deletedAt = datetime("deleted_at").nullable().index()
 }
 
-class ShippingMethodDAO(id: EntityID<String>) : BaseEntity(id, ShippingMethodTable) {
+class ShippingMethodDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ShippingMethodTable) {
     companion object : BaseEntityClass<ShippingMethodDAO>(ShippingMethodTable, ShippingMethodDAO::class.java)
 
     var name by ShippingMethodTable.name

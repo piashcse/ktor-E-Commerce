@@ -50,12 +50,12 @@ class ShopMembershipService {
         val shopId = ownerShopId(actorUserId)
         return query {
             val rows =
-                ShopMemberTable.selectAll()
+                ShopMemberTable
+                    .selectAll()
                     .where {
                         (ShopMemberTable.shopId eq shopId.entityID(ShopTable)) and
                             (ShopMemberTable.status neq MembershipStatus.REMOVED)
-                    }
-                    .orderBy(ShopMemberTable.isOwner to SortOrder.DESC, ShopMemberTable.createdAt to SortOrder.ASC)
+                    }.orderBy(ShopMemberTable.isOwner to SortOrder.DESC, ShopMemberTable.createdAt to SortOrder.ASC)
                     .toList()
             val memberIds = rows.map { it[ShopMemberTable.id].value }
             val roleCodes = roleCodesByMemberIds(memberIds)
@@ -64,12 +64,14 @@ class ShopMembershipService {
                 if (userIds.isEmpty()) {
                     emptyMap()
                 } else {
-                    UserDAO.find { UserTable.id inList userIds.entityIDs(UserTable) }
+                    UserDAO
+                        .find { UserTable.id inList userIds.entityIDs(UserTable) }
                         .associate { it.id.value to it.email }
                 }
             rows.map { row ->
                 val member = ShopMemberDAO.wrapRow(row)
-                member.toMember(emails[member.userId.value].orEmpty())
+                member
+                    .toMember(emails[member.userId.value].orEmpty())
                     .copy(roles = roleCodes[member.id.value].orEmpty())
             }
         }
@@ -142,7 +144,11 @@ class ShopMembershipService {
             if (!user.email.equals(invitation.email, ignoreCase = true)) {
                 throw ForbiddenException("Invitation belongs to another email address")
             }
-            val invitedRoleIds = invitation.roleIds.split(',').filter { it.isNotBlank() }.distinct()
+            val invitedRoleIds =
+                invitation.roleIds
+                    .split(',')
+                    .filter { it.isNotBlank() }
+                    .distinct()
             val invitedRoles = rolesByIds(invitedRoleIds).values
             if (invitedRoles.size != invitedRoleIds.size) {
                 throw ValidationException("One or more invited roles no longer exist")
@@ -151,9 +157,10 @@ class ShopMembershipService {
                 throw ValidationException("Invitations may only contain SHOP roles")
             }
             val member =
-                ShopMemberDAO.find {
-                    (ShopMemberTable.shopId eq invitation.shopId) and (ShopMemberTable.userId eq user.id)
-                }.firstOrNull() ?: ShopMemberDAO.new {
+                ShopMemberDAO
+                    .find {
+                        (ShopMemberTable.shopId eq invitation.shopId) and (ShopMemberTable.userId eq user.id)
+                    }.firstOrNull() ?: ShopMemberDAO.new {
                     shopId = invitation.shopId
                     this.userId = user.id
                     status = MembershipStatus.ACTIVE
@@ -181,7 +188,8 @@ class ShopMembershipService {
             "shop=${acceptedShopId.orEmpty()}",
         )
         return query {
-            ShopMemberDAO.findById(memberId)
+            ShopMemberDAO
+                .findById(memberId)
                 ?.let { it.toMember().copy(roles = memberRoleCodes(memberId)) }
                 ?: memberId.throwNotFound("Shop member")
         }
@@ -248,15 +256,19 @@ class ShopMembershipService {
             // Only the seller who owns the shop, or a member explicitly marked
             // isOwner, may manage staff/roles.
             val ownShop =
-                SellerDAO.find { SellerTable.userId eq actorUserId.entityID(UserTable) }
-                    .firstOrNull()?.shopId?.value
+                SellerDAO
+                    .find { SellerTable.userId eq actorUserId.entityID(UserTable) }
+                    .firstOrNull()
+                    ?.shopId
+                    ?.value
             if (ownShop != null) return@query ownShop
             val ownerMembership =
-                ShopMemberDAO.find {
-                    (ShopMemberTable.userId eq actorUserId.entityID(UserTable)) and
-                        (ShopMemberTable.isOwner eq true) and
-                        (ShopMemberTable.status eq MembershipStatus.ACTIVE)
-                }.firstOrNull()
+                ShopMemberDAO
+                    .find {
+                        (ShopMemberTable.userId eq actorUserId.entityID(UserTable)) and
+                            (ShopMemberTable.isOwner eq true) and
+                            (ShopMemberTable.status eq MembershipStatus.ACTIVE)
+                    }.firstOrNull()
             ownerMembership?.shopId?.value
                 ?: throw ValidationException("Seller has no shop yet")
         }

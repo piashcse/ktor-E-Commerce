@@ -72,7 +72,8 @@ class WarehouseAllocationIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -162,7 +163,11 @@ class WarehouseAllocationIntegrationTest {
                 )
             }
         val methodId =
-            kotlinx.coroutines.runBlocking { ShippingMethodRepositoryImpl().getShippingMethods(10, 0) }.data.first().id
+            kotlinx.coroutines
+                .runBlocking { ShippingMethodRepositoryImpl().getShippingMethods(10, 0) }
+                .data
+                .first()
+                .id
         kotlinx.coroutines.runBlocking { CartRepositoryImpl().createCart(customerId, productId, 2) }
         val checkout =
             CheckoutRequest(
@@ -172,17 +177,19 @@ class WarehouseAllocationIntegrationTest {
                 idempotencyKey = "alloc-$suffix",
             )
         val order =
-            kotlinx.coroutines.runBlocking {
-                OrderRepositoryImpl(
-                    OrderPlacementService(FxService(), TaxService(), PromotionService(), LoyaltyService(), DigitalDeliveryService()),
-                ).placeOrder(customerId, checkout)
-            }.first()
+            kotlinx.coroutines
+                .runBlocking {
+                    OrderRepositoryImpl(
+                        OrderPlacementService(FxService(), TaxService(), PromotionService(), LoyaltyService(), DigitalDeliveryService()),
+                    ).placeOrder(customerId, checkout)
+                }.first()
 
         transaction {
             val reservations =
-                StockReservationDAO.find {
-                    StockReservationTable.orderId eq order.orderId.entityID(OrderTable)
-                }.toList()
+                StockReservationDAO
+                    .find {
+                        StockReservationTable.orderId eq order.orderId.entityID(OrderTable)
+                    }.toList()
             assertEquals(2, reservations.size, "Each warehouse take produces one reservation")
             assertEquals(1, reservations.count { it.warehouseId?.value == firstWarehouse })
             assertEquals(1, reservations.count { it.warehouseId?.value == secondWarehouse })
@@ -198,14 +205,16 @@ class WarehouseAllocationIntegrationTest {
         assertEquals(OrderStatus.CANCELED, canceled.status)
         transaction {
             val byWarehouse =
-                InventoryDAO.find { InventoryTable.productId eq productId.entityID(com.piashcse.database.entities.ProductTable) }
+                InventoryDAO
+                    .find { InventoryTable.productId eq productId.entityID(com.piashcse.database.entities.ProductTable) }
                     .associate { it.warehouseId.value to it.stockQuantity }
             assertEquals(1, byWarehouse[firstWarehouse])
             assertEquals(1, byWarehouse[secondWarehouse])
             assertTrue(
-                StockReservationDAO.find {
-                    StockReservationTable.orderId eq order.orderId.entityID(OrderTable)
-                }.all { it.restoredQuantity == it.quantity },
+                StockReservationDAO
+                    .find {
+                        StockReservationTable.orderId eq order.orderId.entityID(OrderTable)
+                    }.all { it.restoredQuantity == it.quantity },
             )
         }
     }
@@ -213,7 +222,8 @@ class WarehouseAllocationIntegrationTest {
     @Test
     fun `restore uses explicit inactive warehouse and writes movement ledger`() {
         PostgresTestSupport.withDatabase { jdbcUrl, user, password ->
-            Flyway.configure()
+            Flyway
+                .configure()
                 .dataSource(jdbcUrl, user, password)
                 .locations("classpath:db/migration")
                 .load()
@@ -290,39 +300,44 @@ class WarehouseAllocationIntegrationTest {
                 assertEquals(3, rows[inactiveWarehouse])
                 assertEquals(0, rows[activeWarehouse])
                 assertTrue(
-                    InventoryMovementDAO.find {
-                        (InventoryMovementTable.productId eq productId.entityID(ProductTable)) and
-                            (
-                                InventoryMovementTable.warehouseId eq
-                                    inactiveWarehouse.entityID(
-                                        com.piashcse.database.entities.WarehouseTable,
-                                    )
-                            )
-                    }.any { it.delta == 3 && it.reason == "TEST_RESTORE" },
+                    InventoryMovementDAO
+                        .find {
+                            (InventoryMovementTable.productId eq productId.entityID(ProductTable)) and
+                                (
+                                    InventoryMovementTable.warehouseId eq
+                                        inactiveWarehouse.entityID(
+                                            com.piashcse.database.entities.WarehouseTable,
+                                        )
+                                )
+                        }.any { it.delta == 3 && it.reason == "TEST_RESTORE" },
                     "Explicit warehouse restore must be recorded in the movement ledger",
                 )
                 assertEquals(
                     0,
-                    OutboxDAO.find {
-                        (OutboxTable.eventType eq "BACK_IN_STOCK") and
-                            (OutboxTable.aggregateId eq productId)
-                    }.count().toInt(),
+                    OutboxDAO
+                        .find {
+                            (OutboxTable.eventType eq "BACK_IN_STOCK") and
+                                (OutboxTable.aggregateId eq productId)
+                        }.count()
+                        .toInt(),
                     "Inactive warehouse restore must not emit a back-in-stock event",
                 )
 
                 product.restoreStockFor(null, 2, activeWarehouse, reason = "TEST_RESTORE")
                 val activeRow =
-                    InventoryDAO.find {
-                        (InventoryTable.productId eq productId.entityID(ProductTable)) and
-                            (InventoryTable.warehouseId eq activeWarehouse.entityID(com.piashcse.database.entities.WarehouseTable))
-                    }.single()
+                    InventoryDAO
+                        .find {
+                            (InventoryTable.productId eq productId.entityID(ProductTable)) and
+                                (InventoryTable.warehouseId eq activeWarehouse.entityID(com.piashcse.database.entities.WarehouseTable))
+                        }.single()
                 assertEquals(2, activeRow.stockQuantity)
                 assertTrue(activeRow.lastRestocked != null)
                 assertTrue(
-                    OutboxDAO.find {
-                        (OutboxTable.eventType eq "BACK_IN_STOCK") and
-                            (OutboxTable.aggregateId eq productId)
-                    }.count() >= 1,
+                    OutboxDAO
+                        .find {
+                            (OutboxTable.eventType eq "BACK_IN_STOCK") and
+                                (OutboxTable.aggregateId eq productId)
+                        }.count() >= 1,
                     "Active warehouse restock from zero must emit back-in-stock",
                 )
             }
@@ -332,7 +347,8 @@ class WarehouseAllocationIntegrationTest {
     @Test
     fun `rma replacement restores original warehouse allocation once`() {
         PostgresTestSupport.withDatabase { jdbcUrl, user, password ->
-            Flyway.configure()
+            Flyway
+                .configure()
                 .dataSource(jdbcUrl, user, password)
                 .locations("classpath:db/migration")
                 .load()
@@ -427,7 +443,10 @@ class WarehouseAllocationIntegrationTest {
                     this.warehouseId = warehouse.id
                     quantity = 2
                     restoredQuantity = 0
-                    expiresAt = com.piashcse.database.entities.base.currentUtc().plusDays(1)
+                    expiresAt =
+                        com.piashcse.database.entities.base
+                            .currentUtc()
+                            .plusDays(1)
                 }
                 val replacement =
                     OrderDAO.new {
@@ -494,20 +513,23 @@ class WarehouseAllocationIntegrationTest {
             assertEquals(replacementOrderId, completed.replacementOrderId)
             transaction {
                 val row =
-                    InventoryDAO.find {
-                        (InventoryTable.productId eq productId.entityID(ProductTable)) and
-                            (InventoryTable.warehouseId eq warehouseId.entityID(com.piashcse.database.entities.WarehouseTable))
-                    }.single()
+                    InventoryDAO
+                        .find {
+                            (InventoryTable.productId eq productId.entityID(ProductTable)) and
+                                (InventoryTable.warehouseId eq warehouseId.entityID(com.piashcse.database.entities.WarehouseTable))
+                        }.single()
                 assertEquals(1, row.stockQuantity)
                 val reservation =
-                    StockReservationDAO.find {
-                        StockReservationTable.orderId eq orderId.entityID(OrderTable)
-                    }.single()
+                    StockReservationDAO
+                        .find {
+                            StockReservationTable.orderId eq orderId.entityID(OrderTable)
+                        }.single()
                 assertEquals(1, reservation.restoredQuantity)
                 assertTrue(
-                    InventoryMovementDAO.find {
-                        InventoryMovementTable.reason eq "RMA_REPLACEMENT"
-                    }.any { it.delta == 1 },
+                    InventoryMovementDAO
+                        .find {
+                            InventoryMovementTable.reason eq "RMA_REPLACEMENT"
+                        }.any { it.delta == 1 },
                 )
             }
         }

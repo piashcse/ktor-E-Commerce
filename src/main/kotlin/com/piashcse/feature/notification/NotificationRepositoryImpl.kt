@@ -56,15 +56,16 @@ class NotificationRepositoryImpl(
         offset: Int,
         unreadOnly: Boolean,
     ) = readQuery {
-        NotificationTable.selectAll().andWhere { NotificationTable.userId eq userId }
+        NotificationTable
+            .selectAll()
+            .andWhere { NotificationTable.userId eq userId }
             .also { q ->
                 // Legacy preference rows share this table; they are never
                 // user-visible notifications.
                 q.andWhere { NotificationTable.type neq PREFS_TYPE }
                 if (unreadOnly) q.andWhere { NotificationTable.isRead eq false }
                 q.orderBy(NotificationTable.createdAt to SortOrder.DESC)
-            }
-            .toPaginatedResponse(limit, offset) { NotificationDAO.wrapRow(it).toResponse() }
+            }.toPaginatedResponse(limit, offset) { NotificationDAO.wrapRow(it).toResponse() }
     }
 
     override suspend fun listCursor(
@@ -86,11 +87,12 @@ class NotificationRepositoryImpl(
 
     override suspend fun unreadCount(userId: String): Long =
         readQuery {
-            NotificationDAO.find {
-                (NotificationTable.userId eq userId) and
-                    (NotificationTable.isRead eq false) and
-                    (NotificationTable.type neq PREFS_TYPE)
-            }.count()
+            NotificationDAO
+                .find {
+                    (NotificationTable.userId eq userId) and
+                        (NotificationTable.isRead eq false) and
+                        (NotificationTable.type neq PREFS_TYPE)
+                }.count()
         }
 
     override suspend fun markRead(
@@ -106,11 +108,12 @@ class NotificationRepositoryImpl(
     override suspend fun markAllRead(userId: String): Long =
         query {
             val unread =
-                NotificationDAO.find {
-                    (NotificationTable.userId eq userId) and
-                        (NotificationTable.isRead eq false) and
-                        (NotificationTable.type neq PREFS_TYPE)
-                }.toList()
+                NotificationDAO
+                    .find {
+                        (NotificationTable.userId eq userId) and
+                            (NotificationTable.isRead eq false) and
+                            (NotificationTable.type neq PREFS_TYPE)
+                    }.toList()
             unread.forEach { it.isRead = true }
             unread.size.toLong()
         }
@@ -142,10 +145,11 @@ class NotificationRepositoryImpl(
                             requireSellerByUserId(actorUserId).shopId?.value
                                 ?: throw ForbiddenException("Seller has no shop")
                         val orderedFromShop =
-                            OrderDAO.find {
-                                (OrderTable.userId eq userId.entityID(UserTable)) and
-                                    (OrderTable.shopId eq shopId.entityID(ShopTable))
-                            }.firstOrNull() != null
+                            OrderDAO
+                                .find {
+                                    (OrderTable.userId eq userId.entityID(UserTable)) and
+                                        (OrderTable.shopId eq shopId.entityID(ShopTable))
+                                }.firstOrNull() != null
                         if (!orderedFromShop) {
                             throw ForbiddenException("Seller may only notify customers of their own shop")
                         }

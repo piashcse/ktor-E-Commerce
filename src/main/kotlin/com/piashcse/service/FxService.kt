@@ -26,7 +26,8 @@ class FxService {
             val target = targetCurrency.uppercase()
             if (target == AppConstants.DEFAULT_CURRENCY) return@query BigDecimal.ONE
             val rate =
-                FxRateDAO.find { FxRateTable.targetCurrency eq target }
+                FxRateDAO
+                    .find { FxRateTable.targetCurrency eq target }
                     .firstOrNull() ?: throw ValidationException("FX rate unavailable for $target")
             val ageHours = Duration.between(rate.effectiveAt, currentUtc()).toHours()
             if (maxAgeHours > 0 && ageHours > maxAgeHours) {
@@ -60,7 +61,8 @@ class FxService {
     suspend fun history(targetCurrency: String? = null): List<FxRateResponse> =
         query {
             val filter = targetCurrency?.trim()?.takeIf { it.isNotBlank() }?.uppercase()
-            FxRateHistoryDAO.all()
+            FxRateHistoryDAO
+                .all()
                 .filter { filter == null || it.targetCurrency == filter }
                 .sortedByDescending { it.effectiveAt }
                 .map { FxRateResponse(it.targetCurrency, it.rate.toPlainString(), it.effectiveAt.toString()) }
@@ -78,9 +80,10 @@ class FxService {
             }
             val target = targetCurrency.uppercase()
             val existing =
-                FxRateDAO.find {
-                    (FxRateTable.baseCurrency eq AppConstants.DEFAULT_CURRENCY) and (FxRateTable.targetCurrency eq target)
-                }.firstOrNull()
+                FxRateDAO
+                    .find {
+                        (FxRateTable.baseCurrency eq AppConstants.DEFAULT_CURRENCY) and (FxRateTable.targetCurrency eq target)
+                    }.firstOrNull()
             val effectiveAt = currentUtc()
             val dao =
                 existing?.apply {

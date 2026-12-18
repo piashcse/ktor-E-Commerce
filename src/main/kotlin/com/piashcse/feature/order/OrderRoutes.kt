@@ -263,15 +263,16 @@ fun Route.orderSellerRoutes() {
                 "orders.csv",
                 orderCsvHeaders,
                 fetch = { limit, offset ->
-                    orderRepo.getSellerOrders(
-                        call.currentUserId,
-                        limit,
-                        offset,
-                        call.request.queryParameters["status"],
-                        call.request.queryParameters["q"],
-                        call.queryInstant("from"),
-                        call.queryInstant("to"),
-                    ).data
+                    orderRepo
+                        .getSellerOrders(
+                            call.currentUserId,
+                            limit,
+                            offset,
+                            call.request.queryParameters["status"],
+                            call.request.queryParameters["q"],
+                            call.queryInstant("from"),
+                            call.queryInstant("to"),
+                        ).data
                 },
                 row = { it.toOrderCsvRow() },
             )
@@ -381,14 +382,15 @@ fun Route.orderAdminRoutes() {
                 "orders.csv",
                 orderCsvHeaders,
                 fetch = { limit, offset ->
-                    orderRepo.getAdminOrders(
-                        limit,
-                        offset,
-                        call.request.queryParameters["status"],
-                        call.queryInstant("startDate"),
-                        call.queryInstant("endDate"),
-                        call.request.queryParameters["q"],
-                    ).data
+                    orderRepo
+                        .getAdminOrders(
+                            limit,
+                            offset,
+                            call.request.queryParameters["status"],
+                            call.queryInstant("startDate"),
+                            call.queryInstant("endDate"),
+                            call.request.queryParameters["q"],
+                        ).data
                 },
                 row = { it.toOrderCsvRow() },
             )

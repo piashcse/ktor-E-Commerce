@@ -34,10 +34,11 @@ internal object CouponCheckoutSupport {
                 ?: throw ValidationException(Message.Orders.INVALID_COUPON)
         val usedByUser =
             userId?.let {
-                CouponUsageDAO.find {
-                    (CouponUsageTable.couponId eq coupon.id) and
-                        (CouponUsageTable.userId eq it.entityID(UserTable))
-                }.toList()
+                CouponUsageDAO
+                    .find {
+                        (CouponUsageTable.couponId eq coupon.id) and
+                            (CouponUsageTable.userId eq it.entityID(UserTable))
+                    }.toList()
                     .map { row -> row.checkoutReference ?: row.id.value }
                     .distinct()
                     .size
@@ -69,7 +70,8 @@ internal object CouponCheckoutSupport {
         val eligibleUsd = eligibleSubtotalUsd(coupon, lines)
         CouponRules.eligibilityError(coupon, eligibleUsd)?.let { throw ValidationException(it) }
         val eligibleShopCount =
-            lines.filter { CouponRules.matches(coupon, it.shopId, it.categoryId) }
+            lines
+                .filter { CouponRules.matches(coupon, it.shopId, it.categoryId) }
                 .map { it.shopId }
                 .distinct()
                 .size

@@ -43,10 +43,11 @@ class PaymentIntentService(
         key: String,
         callerUserId: String,
     ): PaymentDAO? =
-        PaymentDAO.find {
-            (PaymentTable.userId eq callerUserId.entityID(UserTable)) and
-                (PaymentTable.idempotencyKey eq key)
-        }.firstOrNull()
+        PaymentDAO
+            .find {
+                (PaymentTable.userId eq callerUserId.entityID(UserTable)) and
+                    (PaymentTable.idempotencyKey eq key)
+            }.firstOrNull()
 
     private fun findPaymentByTxForCaller(
         txId: String,
@@ -177,12 +178,13 @@ class PaymentIntentService(
         // Offline orders already have a server-created PENDING payment row.
         val offlinePayment =
             query {
-                PaymentDAO.find {
-                    (PaymentTable.orderId eq orderEntityId) and
-                        (PaymentTable.userId eq userEntityId) and
-                        (PaymentTable.status eq PaymentStatus.PENDING) and
-                        (PaymentTable.provider eq PaymentProvider.MANUAL)
-                }.firstOrNull()
+                PaymentDAO
+                    .find {
+                        (PaymentTable.orderId eq orderEntityId) and
+                            (PaymentTable.userId eq userEntityId) and
+                            (PaymentTable.status eq PaymentStatus.PENDING) and
+                            (PaymentTable.provider eq PaymentProvider.MANUAL)
+                    }.firstOrNull()
             }
         if (offlinePayment != null) {
             requireSameAmountAndMethod(
@@ -197,12 +199,13 @@ class PaymentIntentService(
         // Never leave two live provider intents for the same order.
         val openIntent =
             query {
-                PaymentDAO.find {
-                    (PaymentTable.orderId eq orderEntityId) and
-                        (PaymentTable.userId eq userEntityId) and
-                        (PaymentTable.status eq PaymentStatus.PENDING) and
-                        (PaymentTable.providerReference.isNotNull())
-                }.firstOrNull()
+                PaymentDAO
+                    .find {
+                        (PaymentTable.orderId eq orderEntityId) and
+                            (PaymentTable.userId eq userEntityId) and
+                            (PaymentTable.status eq PaymentStatus.PENDING) and
+                            (PaymentTable.providerReference.isNotNull())
+                    }.firstOrNull()
             }
         if (openIntent == null) return null
         if (openIntent.amount.compareTo(paymentRequest.amount) == 0) return openIntent.toPaymentResponse()
@@ -234,10 +237,11 @@ class PaymentIntentService(
                         } ?: paymentRequest.transactionId?.let { tx ->
                             findPaymentByTxForCaller(tx, callerUserId, paymentRequest.orderId)
                         } ?: charge.gatewayTransactionId?.let { reference ->
-                            PaymentDAO.find {
-                                (PaymentTable.providerReference eq reference) or
-                                    (PaymentTable.transactionId eq reference)
-                            }.firstOrNull()
+                            PaymentDAO
+                                .find {
+                                    (PaymentTable.providerReference eq reference) or
+                                        (PaymentTable.transactionId eq reference)
+                                }.firstOrNull()
                         }
                     }
                 if (winner == null) throw e

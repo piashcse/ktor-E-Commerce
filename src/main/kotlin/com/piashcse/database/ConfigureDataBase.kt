@@ -48,7 +48,8 @@ fun configureDatabase() {
     val primaryUrl = "jdbc:postgresql://${DotEnvConfig.dbHost}:${DotEnvConfig.dbPort}/${DotEnvConfig.dbName}"
     hikariDataSource = createDataSource(primaryUrl)
     val flyway =
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(hikariDataSource)
             .locations("classpath:db/migration")
             .baselineOnMigrate(true)

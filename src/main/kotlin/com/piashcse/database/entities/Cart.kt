@@ -15,7 +15,9 @@ object CartItemTable : BaseIdTable("cart_item") {
     val quantity = integer("quantity").default(1)
 }
 
-class CartItemDAO(id: EntityID<String>) : BaseEntity(id, CartItemTable) {
+class CartItemDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, CartItemTable) {
     companion object : BaseEntityClass<CartItemDAO>(CartItemTable, CartItemDAO::class.java)
 
     var userId by CartItemTable.userId

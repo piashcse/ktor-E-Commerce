@@ -202,15 +202,17 @@ internal object CheckoutContextLoader {
 
     private fun loadCartCatalog(cartItems: List<CartItemDAO>): Pair<Map<String, ProductDAO>, Map<String, ProductVariantDAO>> {
         val productsMap =
-            ProductDAO.find {
-                ProductTable.id inList cartItems.map { it.productId.value }.distinct()
-            }.associateBy { it.id.value }
+            ProductDAO
+                .find {
+                    ProductTable.id inList cartItems.map { it.productId.value }.distinct()
+                }.associateBy { it.id.value }
         val variantIds = cartItems.mapNotNull { it.variantId?.value }.distinct()
         val variantsMap =
             if (variantIds.isNotEmpty()) {
-                ProductVariantDAO.find {
-                    ProductVariantTable.id inList variantIds.map { it.entityID(ProductVariantTable) }
-                }.associateBy { it.id.value }
+                ProductVariantDAO
+                    .find {
+                        ProductVariantTable.id inList variantIds.map { it.entityID(ProductVariantTable) }
+                    }.associateBy { it.id.value }
             } else {
                 emptyMap()
             }
@@ -220,7 +222,8 @@ internal object CheckoutContextLoader {
     private fun validateShopsApproved(shopIds: Set<String>) {
         if (shopIds.isEmpty()) return
         val shops =
-            ShopDAO.find { ShopTable.id inList shopIds.map { it.entityID(ShopTable) } }
+            ShopDAO
+                .find { ShopTable.id inList shopIds.map { it.entityID(ShopTable) } }
                 .associateBy { it.id.value }
         shopIds.forEach { shopId ->
             val shop = shops[shopId] ?: throw ValidationException(Message.Orders.SHOP_NOT_FOUND)

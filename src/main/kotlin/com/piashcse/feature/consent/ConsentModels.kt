@@ -6,7 +6,9 @@ import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class ConsentCheckResponse(val hasConsented: Boolean)
+data class ConsentCheckResponse(
+    val hasConsented: Boolean,
+)
 
 @Serializable
 data class RequiredPolicyResponse(

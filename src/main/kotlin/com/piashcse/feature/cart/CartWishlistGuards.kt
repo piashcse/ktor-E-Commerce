@@ -106,22 +106,24 @@ fun requireCartItem(
     productId: String,
     variantId: String? = null,
 ): CartItemDAO =
-    CartItemDAO.find {
-        (CartItemTable.userId eq userId) and
-            (CartItemTable.productId eq productId) and
-            (
-                if (variantId == null) {
-                    CartItemTable.variantId.isNull()
-                } else {
-                    CartItemTable.variantId eq variantId.entityID(ProductVariantTable)
-                }
-            )
-    }.singleOrNull() ?: productId.throwNotFound("Product")
+    CartItemDAO
+        .find {
+            (CartItemTable.userId eq userId) and
+                (CartItemTable.productId eq productId) and
+                (
+                    if (variantId == null) {
+                        CartItemTable.variantId.isNull()
+                    } else {
+                        CartItemTable.variantId eq variantId.entityID(ProductVariantTable)
+                    }
+                )
+        }.singleOrNull() ?: productId.throwNotFound("Product")
 
 fun requireWishlistItem(
     userId: String,
     productId: String,
 ): WishlistDAO =
-    WishlistDAO.find {
-        WishlistTable.userId eq userId and (WishlistTable.productId eq productId)
-    }.firstOrNull() ?: productId.throwNotFound("ProductResponse")
+    WishlistDAO
+        .find {
+            WishlistTable.userId eq userId and (WishlistTable.productId eq productId)
+        }.firstOrNull() ?: productId.throwNotFound("ProductResponse")

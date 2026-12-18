@@ -4,4 +4,6 @@ import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class RequeueDeadLettersRequest(val ids: List<String>)
+data class RequeueDeadLettersRequest(
+    val ids: List<String>,
+)

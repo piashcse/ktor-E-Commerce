@@ -63,23 +63,27 @@ class ShopRepositoryImpl : ShopRepository {
                     }
 
                 val existingShop =
-                    ShopDAO.find {
-                        ShopTable.userId eq userId
-                    }.firstOrNull()
+                    ShopDAO
+                        .find {
+                            ShopTable.userId eq userId
+                        }.firstOrNull()
 
                 if (existingShop != null) {
                     throw ConflictException(Message.Shops.ALREADY_EXISTS)
                 }
                 val activeMembership =
-                    ShopMemberDAO.find {
-                        (ShopMemberTable.userId eq userId.entityID(UserTable)) and
-                            (ShopMemberTable.status eq MembershipStatus.ACTIVE)
-                    }.firstOrNull()
+                    ShopMemberDAO
+                        .find {
+                            (ShopMemberTable.userId eq userId.entityID(UserTable)) and
+                                (ShopMemberTable.status eq MembershipStatus.ACTIVE)
+                        }.firstOrNull()
                 if (activeMembership != null) {
                     throw ConflictException(Message.Shops.ALREADY_EXISTS)
                 }
 
-                ShopCategoryTable.selectAll().andWhere { ShopCategoryTable.id eq shopRequest.categoryId.entityID(ShopCategoryTable) }
+                ShopCategoryTable
+                    .selectAll()
+                    .andWhere { ShopCategoryTable.id eq shopRequest.categoryId.entityID(ShopCategoryTable) }
                     .firstOrNull() ?: throw NotFoundException("Shop category not found")
 
                 val shop =
@@ -171,11 +175,13 @@ class ShopRepositoryImpl : ShopRepository {
         // Active shop staff see the inviting shop as well as any shop they own.
         val sellerShopId = findSellerByUserId(userId)?.shopId?.value
         val memberShopIds =
-            ShopMemberTable.select(ShopMemberTable.shopId)
+            ShopMemberTable
+                .select(ShopMemberTable.shopId)
                 .where {
                     (ShopMemberTable.userId eq userId.entityID(UserTable)) and
                         (ShopMemberTable.status eq MembershipStatus.ACTIVE)
-                }.map { it[ShopMemberTable.shopId].value }.toSet() +
+                }.map { it[ShopMemberTable.shopId].value }
+                .toSet() +
                 listOfNotNull(sellerShopId)
         andWhere {
             if (memberShopIds.isEmpty()) {
@@ -264,15 +270,18 @@ class ShopRepositoryImpl : ShopRepository {
                 shops.andWhere { ShopTable.name.lowerCase() like pattern }
             }
             val (total, rows) =
-                shops.orderBy(ShopTable.createdAt to SortOrder.DESC)
+                shops
+                    .orderBy(ShopTable.createdAt to SortOrder.DESC)
                     .toPaginatedList(limit, offset) { ShopDAO.wrapRow(it) }
             val sellers =
-                SellerDAO.find { SellerTable.shopId inList rows.map { it.id } }
+                SellerDAO
+                    .find { SellerTable.shopId inList rows.map { it.id } }
                     .associateBy { it.shopId?.value }
             val users =
-                UserDAO.find {
-                    UserTable.id inList sellers.values.map { it.userId }.distinct()
-                }.associateBy { it.id.value }
+                UserDAO
+                    .find {
+                        UserTable.id inList sellers.values.map { it.userId }.distinct()
+                    }.associateBy { it.id.value }
             PaginatedResponse(
                 rows.map { shop ->
                     val seller = sellers[shop.id.value]

@@ -25,7 +25,9 @@ object B2bAccountTable : BaseIdTable("b2b_account") {
     val approvedAt = datetime("approved_at").nullable()
 }
 
-class B2bAccountDAO(id: EntityID<String>) : BaseEntity(id, B2bAccountTable) {
+class B2bAccountDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, B2bAccountTable) {
     companion object : BaseEntityClass<B2bAccountDAO>(B2bAccountTable, B2bAccountDAO::class.java)
 
     var userId by B2bAccountTable.userId
@@ -54,7 +56,9 @@ object B2bQuoteTable : BaseIdTable("b2b_quote") {
     val respondedAt = datetime("responded_at").nullable()
 }
 
-class B2bQuoteDAO(id: EntityID<String>) : BaseEntity(id, B2bQuoteTable) {
+class B2bQuoteDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, B2bQuoteTable) {
     companion object : BaseEntityClass<B2bQuoteDAO>(B2bQuoteTable, B2bQuoteDAO::class.java)
 
     var buyerUserId by B2bQuoteTable.buyerUserId
@@ -78,7 +82,9 @@ object B2bQuoteItemTable : BaseIdTable("b2b_quote_item") {
     val total = decimal("total", 12, 2)
 }
 
-class B2bQuoteItemDAO(id: EntityID<String>) : BaseEntity(id, B2bQuoteItemTable) {
+class B2bQuoteItemDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, B2bQuoteItemTable) {
     companion object : BaseEntityClass<B2bQuoteItemDAO>(B2bQuoteItemTable, B2bQuoteItemDAO::class.java)
 
     var quoteId by B2bQuoteItemTable.quoteId
@@ -104,7 +110,9 @@ object B2bPurchaseOrderTable : BaseIdTable("b2b_purchase_order") {
     val canceledAt = datetime("canceled_at").nullable()
 }
 
-class B2bPurchaseOrderDAO(id: EntityID<String>) : BaseEntity(id, B2bPurchaseOrderTable) {
+class B2bPurchaseOrderDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, B2bPurchaseOrderTable) {
     companion object : BaseEntityClass<B2bPurchaseOrderDAO>(B2bPurchaseOrderTable, B2bPurchaseOrderDAO::class.java)
 
     var quoteId by B2bPurchaseOrderTable.quoteId
@@ -139,7 +147,9 @@ object B2bInvoiceTable : BaseIdTable("b2b_invoice") {
     val nextReminderAt = datetime("next_reminder_at").nullable()
 }
 
-class B2bInvoiceDAO(id: EntityID<String>) : BaseEntity(id, B2bInvoiceTable) {
+class B2bInvoiceDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, B2bInvoiceTable) {
     companion object : BaseEntityClass<B2bInvoiceDAO>(B2bInvoiceTable, B2bInvoiceDAO::class.java)
 
     var purchaseOrderId by B2bInvoiceTable.purchaseOrderId

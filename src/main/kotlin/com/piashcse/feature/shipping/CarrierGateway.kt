@@ -148,7 +148,8 @@ class JdkCarrierHttpTransport(
     ): CarrierHttpResponse =
         withContext(Dispatchers.IO) {
             val request =
-                HttpRequest.newBuilder(URI.create(url))
+                HttpRequest
+                    .newBuilder(URI.create(url))
                     .timeout(timeout)
                     .header("Content-Type", "application/json")
                     .apply { headers.forEach { (key, value) -> header(key, value) } }

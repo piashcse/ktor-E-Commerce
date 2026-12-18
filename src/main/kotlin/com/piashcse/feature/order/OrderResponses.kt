@@ -10,5 +10,6 @@ internal fun List<OrderItemDAO>.toItemResponses(): List<OrderItemResponse> = map
 
 /** Batch-loads order lines so list endpoints never issue one query per order. */
 internal fun loadItemsForOrders(orders: List<OrderDAO>): Map<String, List<OrderItemResponse>> =
-    OrderItemDAO.itemsForOrders(orders.map { it.id })
+    OrderItemDAO
+        .itemsForOrders(orders.map { it.id })
         .mapValues { (_, items) -> items.toItemResponses() }

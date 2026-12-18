@@ -27,7 +27,8 @@ class RegistrationService {
 
         return query {
             val existingUser =
-                UserDAO.find { UserTable.email eq normalizedEmail and (UserTable.userType eq userTypeEnum) }
+                UserDAO
+                    .find { UserTable.email eq normalizedEmail and (UserTable.userType eq userTypeEnum) }
                     .firstOrNull()
 
             val otp = generateOTP()

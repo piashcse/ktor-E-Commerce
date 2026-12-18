@@ -22,19 +22,21 @@ object SellerScope {
     fun sellersForUserId(userId: String): List<SellerDAO> {
         val userIdEntity = userId.entityID(UserTable)
         val memberShopIds =
-            ShopMemberTable.select(ShopMemberTable.shopId)
+            ShopMemberTable
+                .select(ShopMemberTable.shopId)
                 .where {
                     (ShopMemberTable.userId eq userIdEntity) and
                         (ShopMemberTable.status eq MembershipStatus.ACTIVE)
-                }
-                .map { it[ShopMemberTable.shopId] }
+                }.map { it[ShopMemberTable.shopId] }
         val condition =
             if (memberShopIds.isEmpty()) {
                 SellerTable.userId eq userIdEntity
             } else {
                 (SellerTable.userId eq userIdEntity) or (SellerTable.shopId inList memberShopIds)
             }
-        return SellerDAO.find { condition }.toList()
+        return SellerDAO
+            .find { condition }
+            .toList()
             .sortedBy { if (it.userId.value == userId) 0 else 1 }
     }
 

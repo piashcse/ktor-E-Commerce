@@ -7,7 +7,9 @@ import org.valiktor.functions.isNotNull
 import org.valiktor.validate
 
 @Serializable
-data class RefreshTokenRequest(val refreshToken: String) {
+data class RefreshTokenRequest(
+    val refreshToken: String,
+) {
     init {
         validate(this) {
             validate(RefreshTokenRequest::refreshToken).isNotNull().isNotEmpty()
@@ -16,7 +18,9 @@ data class RefreshTokenRequest(val refreshToken: String) {
 }
 
 @Serializable
-data class LogoutRequest(val refreshToken: String = "")
+data class LogoutRequest(
+    val refreshToken: String = "",
+)
 
 @Serializable
 data class ChangePasswordRequest(

@@ -20,7 +20,9 @@ object ApiKeyTable : BaseIdTable("api_key") {
     val expiresAt = datetime("expires_at").nullable()
 }
 
-class ApiKeyDAO(id: EntityID<String>) : BaseEntity(id, ApiKeyTable) {
+class ApiKeyDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ApiKeyTable) {
     companion object : BaseEntityClass<ApiKeyDAO>(ApiKeyTable, ApiKeyDAO::class.java)
 
     var userId by ApiKeyTable.userId

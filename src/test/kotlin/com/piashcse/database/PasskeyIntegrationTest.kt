@@ -40,7 +40,8 @@ class PasskeyIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -128,7 +129,13 @@ class PasskeyIntegrationTest {
             }
         assertTrue(login.accessToken.isNotBlank())
         assertTrue(login.refreshToken.isNotBlank())
-        assertEquals(credentialId, kotlinx.coroutines.runBlocking { service.list(userId) }.single().credentialId)
+        assertEquals(
+            credentialId,
+            kotlinx.coroutines
+                .runBlocking { service.list(userId) }
+                .single()
+                .credentialId,
+        )
 
         // Replaying the same authenticator counter must be rejected as a possible clone.
         val replayOptions =

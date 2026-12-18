@@ -39,7 +39,8 @@ class CmsIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -67,16 +68,17 @@ class CmsIntegrationTest {
                 }
             val category = ProductCategoryDAO.new { name = "CMS Cat $suffix" }
             productId =
-                ProductDAO.new {
-                    userId = seller.id
-                    shopId = shop.id
-                    categoryId = category.id
-                    name = "CMS Product $suffix"
-                    description = "Sitemap product"
-                    sku = "CMS-$suffix"
-                    price = BigDecimal("10.00")
-                    status = ProductStatus.ACTIVE
-                }.id.value
+                ProductDAO
+                    .new {
+                        userId = seller.id
+                        shopId = shop.id
+                        categoryId = category.id
+                        name = "CMS Product $suffix"
+                        description = "Sitemap product"
+                        sku = "CMS-$suffix"
+                        price = BigDecimal("10.00")
+                        status = ProductStatus.ACTIVE
+                    }.id.value
         }
 
         val cms = CmsService(CmsRepositoryImpl())
@@ -108,7 +110,13 @@ class CmsIntegrationTest {
                 )
             }
         assertEquals(CmsPageStatus.DRAFT, draft.status)
-        assertEquals(1, kotlinx.coroutines.runBlocking { cms.publicPages(100, 0) }.data.count { it.slug == "about-$suffix" })
+        assertEquals(
+            1,
+            kotlinx.coroutines
+                .runBlocking { cms.publicPages(100, 0) }
+                .data
+                .count { it.slug == "about-$suffix" },
+        )
         assertEquals("About Us", kotlinx.coroutines.runBlocking { cms.publicPage("about-$suffix") }.title)
         assertFailsWith<NotFoundException> {
             kotlinx.coroutines.runBlocking { cms.publicPage("draft-$suffix") }
@@ -142,6 +150,12 @@ class CmsIntegrationTest {
 
         val archived = kotlinx.coroutines.runBlocking { cms.archive(published.id) }
         assertTrue(archived)
-        assertEquals(0, kotlinx.coroutines.runBlocking { cms.publicPages(100, 0) }.data.count { it.slug == "about-$suffix" })
+        assertEquals(
+            0,
+            kotlinx.coroutines
+                .runBlocking { cms.publicPages(100, 0) }
+                .data
+                .count { it.slug == "about-$suffix" },
+        )
     }
 }

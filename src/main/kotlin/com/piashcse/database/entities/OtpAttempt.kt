@@ -18,7 +18,9 @@ object OtpAttemptTable : BaseIdTable("otp_attempt") {
     }
 }
 
-class OtpAttemptDAO(id: EntityID<String>) : BaseEntity(id, OtpAttemptTable) {
+class OtpAttemptDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, OtpAttemptTable) {
     companion object : BaseEntityClass<OtpAttemptDAO>(OtpAttemptTable, OtpAttemptDAO::class.java)
 
     var userId by OtpAttemptTable.userId

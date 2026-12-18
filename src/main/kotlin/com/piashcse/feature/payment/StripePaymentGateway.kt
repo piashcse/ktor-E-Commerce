@@ -256,7 +256,8 @@ class StripePaymentGateway(
     ): Boolean {
         if (signature.isNullOrBlank() || webhookSecret.isBlank()) return false
         val parts =
-            signature.split(',')
+            signature
+                .split(',')
                 .mapNotNull { part ->
                     val index = part.indexOf('=')
                     if (index <= 0) null else part.substring(0, index) to part.substring(index + 1)
@@ -282,7 +283,8 @@ class StripePaymentGateway(
             val disputeId = obj?.string("id")
             val disputeCurrency = obj?.string("currency")?.uppercase(java.util.Locale.ROOT)
             val dueBy =
-                obj?.get("evidence_details")
+                obj
+                    ?.get("evidence_details")
                     ?.jsonObject
                     ?.get("due_by")
                     ?.jsonPrimitive
@@ -376,9 +378,13 @@ class StripePaymentGateway(
                 },
             providerStatus = intentStatus,
             metadata =
-                obj?.get("metadata")?.jsonObject?.mapValues {
-                    it.value.jsonPrimitive.contentOrNull.orEmpty()
-                }.orEmpty(),
+                obj
+                    ?.get("metadata")
+                    ?.jsonObject
+                    ?.mapValues {
+                        it.value.jsonPrimitive.contentOrNull
+                            .orEmpty()
+                    }.orEmpty(),
         )
     }
 
@@ -394,7 +400,12 @@ class StripePaymentGateway(
         body: JsonObject?,
         statusCode: Int,
     ): String =
-        body?.get("error")?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
+        body
+            ?.get("error")
+            ?.jsonObject
+            ?.get("message")
+            ?.jsonPrimitive
+            ?.contentOrNull
             ?: "Stripe request failed with HTTP $statusCode"
 
     private fun JsonObject.string(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull

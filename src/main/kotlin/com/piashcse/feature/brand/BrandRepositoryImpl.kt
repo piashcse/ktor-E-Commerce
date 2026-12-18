@@ -65,10 +65,11 @@ class BrandRepositoryImpl : BrandRepository {
                 findById = { BrandDAO.findById(it) },
                 rename = { brand, newName ->
                     val conflict =
-                        BrandDAO.find {
-                            (BrandTable.name.lowerCase() eq cleanName.lowercase()) and
-                                (BrandTable.id neq brand.id)
-                        }.firstOrNull()
+                        BrandDAO
+                            .find {
+                                (BrandTable.name.lowerCase() eq cleanName.lowercase()) and
+                                    (BrandTable.id neq brand.id)
+                            }.firstOrNull()
                     if (conflict != null) throw cleanName.throwConflict("Brand")
                     brand.name = newName
                 },
@@ -96,9 +97,10 @@ class BrandRepositoryImpl : BrandRepository {
                 guard = {
                     // Guard vs ON DELETE SET NULL/CASCADE data loss: block while
                     // non-deleted products still reference this brand.
-                    if (!ProductDAO.find {
-                            (ProductTable.brandId eq brandId) and ProductTable.deletedAt.isNull()
-                        }.empty()
+                    if (!ProductDAO
+                            .find {
+                                (ProductTable.brandId eq brandId) and ProductTable.deletedAt.isNull()
+                            }.empty()
                     ) {
                         throw ConflictException(
                             "Cannot delete brand: products still reference it. Reassign or soft-delete products first.",

@@ -87,33 +87,36 @@ internal object PayoutBalanceService {
                 // rows bound to the existing request, without re-publishing events.
                 if (requestKey != null) {
                     val existing =
-                        PayoutRequestDAO.find {
-                            (PayoutRequestTable.sellerId eq lockedSeller.id) and
-                                (PayoutRequestTable.idempotencyKey eq requestKey)
-                        }.firstOrNull()
+                        PayoutRequestDAO
+                            .find {
+                                (PayoutRequestTable.sellerId eq lockedSeller.id) and
+                                    (PayoutRequestTable.idempotencyKey eq requestKey)
+                            }.firstOrNull()
                     if (existing != null) {
                         return@retryQuery replayResult(existing, amount, normalizedCurrency)
                     }
                 }
 
                 val openRequest =
-                    PayoutRequestDAO.find {
-                        (PayoutRequestTable.sellerId eq lockedSeller.id) and
-                            (
-                                PayoutRequestTable.status inList
-                                    listOf(PayoutStatus.REQUESTED.name, PayoutStatus.APPROVED.name)
-                            )
-                    }.firstOrNull()
+                    PayoutRequestDAO
+                        .find {
+                            (PayoutRequestTable.sellerId eq lockedSeller.id) and
+                                (
+                                    PayoutRequestTable.status inList
+                                        listOf(PayoutStatus.REQUESTED.name, PayoutStatus.APPROVED.name)
+                                )
+                        }.firstOrNull()
                 if (openRequest != null) {
                     throw ConflictException("An open payout request already exists for this seller")
                 }
 
                 val available =
-                    SellerPayoutDAO.find {
-                        (SellerPayoutTable.sellerId eq lockedSeller.id) and
-                            (SellerPayoutTable.status eq PayoutStatus.PENDING.name) and
-                            (SellerPayoutTable.requestedAt.isNull())
-                    }.forUpdate()
+                    SellerPayoutDAO
+                        .find {
+                            (SellerPayoutTable.sellerId eq lockedSeller.id) and
+                                (SellerPayoutTable.status eq PayoutStatus.PENDING.name) and
+                                (SellerPayoutTable.requestedAt.isNull())
+                        }.forUpdate()
                         .orderBy(SellerPayoutTable.createdAt to SortOrder.ASC)
                         .toList()
                         .filter { normalizedCurrency == null || it.currency.equals(normalizedCurrency, ignoreCase = true) }
@@ -153,10 +156,11 @@ internal object PayoutBalanceService {
                         // Unique (seller, key) race: validate replay params and return winner's rows.
                         if (requestKey != null) {
                             val winner =
-                                PayoutRequestDAO.find {
-                                    (PayoutRequestTable.sellerId eq lockedSeller.id) and
-                                        (PayoutRequestTable.idempotencyKey eq requestKey)
-                                }.firstOrNull()
+                                PayoutRequestDAO
+                                    .find {
+                                        (PayoutRequestTable.sellerId eq lockedSeller.id) and
+                                            (PayoutRequestTable.idempotencyKey eq requestKey)
+                                    }.firstOrNull()
                             if (winner != null) {
                                 return@retryQuery replayResult(winner, amount, normalizedCurrency)
                             }
@@ -232,9 +236,10 @@ internal object PayoutBalanceService {
             throw ConflictException("Idempotency-Key was already used with a different currency")
         }
         val rows =
-            SellerPayoutDAO.find {
-                SellerPayoutTable.payoutRequestId eq request.id
-            }.map { it.toPayoutResponse() }
+            SellerPayoutDAO
+                .find {
+                    SellerPayoutTable.payoutRequestId eq request.id
+                }.map { it.toPayoutResponse() }
         return RequestResult(rows, created = false)
     }
 
@@ -247,7 +252,8 @@ internal object PayoutBalanceService {
         rows: List<SellerPayoutDAO>,
     ) {
         val debtByCurrency =
-            PayoutSupport.outstandingDebtByCurrencyTx(listOf(sellerId.entityID(SellerTable)))
+            PayoutSupport
+                .outstandingDebtByCurrencyTx(listOf(sellerId.entityID(SellerTable)))
                 .toMutableMap()
         if (debtByCurrency.isEmpty()) return
         rows.forEach { row ->

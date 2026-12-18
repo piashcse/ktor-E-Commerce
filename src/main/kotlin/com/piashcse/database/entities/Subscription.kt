@@ -22,7 +22,9 @@ object SubscriptionPlanTable : BaseIdTable("subscription_plan") {
     val isActive = bool("is_active").default(true)
 }
 
-class SubscriptionPlanDAO(id: EntityID<String>) : BaseEntity(id, SubscriptionPlanTable) {
+class SubscriptionPlanDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, SubscriptionPlanTable) {
     companion object : BaseEntityClass<SubscriptionPlanDAO>(SubscriptionPlanTable, SubscriptionPlanDAO::class.java)
 
     var name by SubscriptionPlanTable.name
@@ -50,7 +52,9 @@ object SubscriptionTable : BaseIdTable("subscription") {
     val graceUntil = datetime("grace_until").nullable()
 }
 
-class SubscriptionDAO(id: EntityID<String>) : BaseEntity(id, SubscriptionTable) {
+class SubscriptionDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, SubscriptionTable) {
     companion object : BaseEntityClass<SubscriptionDAO>(SubscriptionTable, SubscriptionDAO::class.java)
 
     var userId by SubscriptionTable.userId
@@ -82,7 +86,9 @@ object SubscriptionInvoiceTable : BaseIdTable("subscription_invoice") {
     val failureReason = text("failure_reason").nullable()
 }
 
-class SubscriptionInvoiceDAO(id: EntityID<String>) : BaseEntity(id, SubscriptionInvoiceTable) {
+class SubscriptionInvoiceDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, SubscriptionInvoiceTable) {
     companion object : BaseEntityClass<SubscriptionInvoiceDAO>(SubscriptionInvoiceTable, SubscriptionInvoiceDAO::class.java)
 
     var subscriptionId by SubscriptionInvoiceTable.subscriptionId
@@ -112,7 +118,9 @@ object DigitalEntitlementTable : BaseIdTable("digital_entitlement") {
     val expiresAt = datetime("expires_at").nullable()
 }
 
-class DigitalEntitlementDAO(id: EntityID<String>) : BaseEntity(id, DigitalEntitlementTable) {
+class DigitalEntitlementDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, DigitalEntitlementTable) {
     companion object : BaseEntityClass<DigitalEntitlementDAO>(DigitalEntitlementTable, DigitalEntitlementDAO::class.java)
 
     var userId by DigitalEntitlementTable.userId

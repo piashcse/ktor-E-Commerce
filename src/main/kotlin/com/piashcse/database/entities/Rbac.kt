@@ -20,7 +20,9 @@ object AuthRoleTable : BaseIdTable("auth_role") {
     val isSystem = bool("is_system").default(false)
 }
 
-class AuthRoleDAO(id: EntityID<String>) : BaseEntity(id, AuthRoleTable) {
+class AuthRoleDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, AuthRoleTable) {
     companion object : BaseEntityClass<AuthRoleDAO>(AuthRoleTable, AuthRoleDAO::class.java)
 
     var code by AuthRoleTable.code
@@ -38,7 +40,9 @@ object AuthPermissionTable : BaseIdTable("auth_permission") {
     val isSystem = bool("is_system").default(true)
 }
 
-class AuthPermissionDAO(id: EntityID<String>) : BaseEntity(id, AuthPermissionTable) {
+class AuthPermissionDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, AuthPermissionTable) {
     companion object : BaseEntityClass<AuthPermissionDAO>(AuthPermissionTable, AuthPermissionDAO::class.java)
 
     var code by AuthPermissionTable.code
@@ -78,7 +82,9 @@ object ShopMemberTable : BaseIdTable("shop_member") {
     }
 }
 
-class ShopMemberDAO(id: EntityID<String>) : BaseEntity(id, ShopMemberTable) {
+class ShopMemberDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ShopMemberTable) {
     companion object : BaseEntityClass<ShopMemberDAO>(ShopMemberTable, ShopMemberDAO::class.java)
 
     var shopId by ShopMemberTable.shopId
@@ -107,7 +113,9 @@ object ShopInvitationTable : BaseIdTable("shop_invitation") {
     val acceptedAt = datetime("accepted_at").nullable()
 }
 
-class ShopInvitationDAO(id: EntityID<String>) : BaseEntity(id, ShopInvitationTable) {
+class ShopInvitationDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ShopInvitationTable) {
     companion object : BaseEntityClass<ShopInvitationDAO>(ShopInvitationTable, ShopInvitationDAO::class.java)
 
     var shopId by ShopInvitationTable.shopId

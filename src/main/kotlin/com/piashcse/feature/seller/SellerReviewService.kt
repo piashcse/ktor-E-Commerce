@@ -51,10 +51,11 @@ internal class SellerReviewService {
                 val seller =
                     SellerDAO.find { SellerTable.shopId eq shopId.entityID(ShopTable) }.firstOrNull()
                         ?: throw ValidationException("Seller not found")
-                if (SellerReviewDAO.find {
-                        (SellerReviewTable.userId eq userId.entityID(UserTable)) and
-                            (SellerReviewTable.orderId eq order.id)
-                    }.any()
+                if (SellerReviewDAO
+                        .find {
+                            (SellerReviewTable.userId eq userId.entityID(UserTable)) and
+                                (SellerReviewTable.orderId eq order.id)
+                        }.any()
                 ) {
                     throw ValidationException("This order has already been reviewed")
                 }
@@ -99,7 +100,8 @@ internal class SellerReviewService {
             // before opening one resulted in "No transaction in context" (500s).
             requireSellerByUserId(sellerUserId)
             val sellerIds = SellerScope.sellerIdsForUserId(sellerUserId)
-            SellerReviewTable.selectAll()
+            SellerReviewTable
+                .selectAll()
                 .where {
                     (SellerReviewTable.sellerId inList sellerIds) and
                         (SellerReviewTable.status eq ReviewStatus.ACTIVE)
@@ -115,7 +117,8 @@ internal class SellerReviewService {
         offset: Int,
         includePrivate: Boolean = true,
     ): PaginatedResponse<SellerReviewResponse> =
-        SellerReviewTable.selectAll()
+        SellerReviewTable
+            .selectAll()
             .where {
                 (SellerReviewTable.sellerId eq sellerId.entityID(SellerTable)) and
                     (SellerReviewTable.status eq ReviewStatus.ACTIVE)
@@ -131,7 +134,8 @@ internal class SellerReviewService {
         offset: Int,
     ): PaginatedResponse<SellerReviewResponse> =
         query {
-            SellerReviewTable.selectAll()
+            SellerReviewTable
+                .selectAll()
                 .where {
                     (SellerReviewTable.shopId eq shopId.entityID(ShopTable)) and
                         (SellerReviewTable.status eq ReviewStatus.ACTIVE)
@@ -148,7 +152,8 @@ internal class SellerReviewService {
         offset: Int,
     ): PaginatedResponse<SellerReviewResponse> =
         query {
-            SellerReviewTable.selectAll()
+            SellerReviewTable
+                .selectAll()
                 .where { SellerReviewTable.userId eq userId.entityID(UserTable) }
                 .orderBy(SellerReviewTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { SellerReviewDAO.wrapRow(it).toResponse() }
@@ -160,7 +165,8 @@ internal class SellerReviewService {
         offset: Int,
     ): PaginatedResponse<SellerReviewResponse> =
         query {
-            SellerReviewTable.selectAll()
+            SellerReviewTable
+                .selectAll()
                 .also { query ->
                     status?.let { query.andWhere { SellerReviewTable.status eq it } }
                     query.orderBy(SellerReviewTable.createdAt to SortOrder.DESC)
@@ -224,9 +230,10 @@ internal class SellerReviewService {
         if (shopId == null) return
         val shop = ShopDAO.findById(shopId) ?: return
         val active =
-            SellerReviewDAO.find {
-                (SellerReviewTable.shopId eq shop.id) and (SellerReviewTable.status eq ReviewStatus.ACTIVE)
-            }.toList()
+            SellerReviewDAO
+                .find {
+                    (SellerReviewTable.shopId eq shop.id) and (SellerReviewTable.status eq ReviewStatus.ACTIVE)
+                }.toList()
         shop.totalReviews = active.size
         shop.rating =
             if (active.isEmpty()) {

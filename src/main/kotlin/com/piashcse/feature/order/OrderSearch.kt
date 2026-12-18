@@ -32,9 +32,10 @@ object OrderSearch {
     ): List<EntityID<String>>? =
         search?.takeIf { it.isNotBlank() }?.let { term ->
             val pattern = likePattern(term)
-            OrderDAO.find {
-                (OrderTable.shopId eq shopId) and orderSearchPredicate(pattern)
-            }.map { it.id }
+            OrderDAO
+                .find {
+                    (OrderTable.shopId eq shopId) and orderSearchPredicate(pattern)
+                }.map { it.id }
         }
 
     private fun likePattern(term: String): String = "%${term.trim().lowercase().escapeLike()}%"

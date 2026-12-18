@@ -55,11 +55,20 @@ class DocumentationContractTest {
     }
 
     private fun documentedPaths(): Set<String> =
-        File("docs").walkTopDown()
+        File("docs")
+            .walkTopDown()
             .filter { it.isFile && it.extension == "md" }
             .flatMap { file ->
-                docPath.findAll(file.readText())
-                    .map { it.value.split('?').first().split('#').first().trimEnd('.', ',', ';', ':', ')', ']', '`') }
+                docPath
+                    .findAll(file.readText())
+                    .map {
+                        it.value
+                            .split('?')
+                            .first()
+                            .split('#')
+                            .first()
+                            .trimEnd('.', ',', ';', ':', ')', ']', '`')
+                    }
             }.filter { it.length > "/api/v1".length }
             .toSet()
 

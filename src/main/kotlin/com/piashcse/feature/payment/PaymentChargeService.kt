@@ -93,10 +93,11 @@ internal class PaymentChargeService(
         // example an idempotent retry sharing the same gateway charge).
         val liveShared =
             query {
-                PaymentDAO.find {
-                    (PaymentTable.providerReference eq reference) or
-                        (PaymentTable.transactionId eq reference)
-                }.firstOrNull { it.status == PaymentStatus.PENDING || it.status == PaymentStatus.COMPLETED }
+                PaymentDAO
+                    .find {
+                        (PaymentTable.providerReference eq reference) or
+                            (PaymentTable.transactionId eq reference)
+                    }.firstOrNull { it.status == PaymentStatus.PENDING || it.status == PaymentStatus.COMPLETED }
             }
         if (liveShared != null) {
             log.info(

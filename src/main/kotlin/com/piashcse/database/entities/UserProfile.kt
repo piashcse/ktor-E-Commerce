@@ -29,7 +29,9 @@ object UserProfileTable : BaseIdTable("user_profile") {
     // createdAt and updatedAt are inherited from BaseIdTable
 }
 
-class UserProfileDAO(id: EntityID<String>) : BaseEntity(id, UserProfileTable) {
+class UserProfileDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, UserProfileTable) {
     companion object : BaseEntityClass<UserProfileDAO>(UserProfileTable, UserProfileDAO::class.java)
 
     var userId by UserProfileTable.userId

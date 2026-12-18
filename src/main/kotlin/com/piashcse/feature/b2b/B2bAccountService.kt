@@ -32,7 +32,8 @@ class B2bAccountService {
     ): B2bAccountResponse =
         query {
             val existing =
-                B2bAccountDAO.find { B2bAccountTable.userId eq userId.entityID(UserTable) }
+                B2bAccountDAO
+                    .find { B2bAccountTable.userId eq userId.entityID(UserTable) }
                     .firstOrNull()
             val account =
                 existing?.apply {
@@ -59,7 +60,8 @@ class B2bAccountService {
         offset: Int,
     ): PaginatedResponse<B2bAccountResponse> =
         query {
-            B2bAccountTable.selectAll()
+            B2bAccountTable
+                .selectAll()
                 .also { query ->
                     status?.let { query.andWhere { B2bAccountTable.status eq it } }
                     query.orderBy(B2bAccountTable.createdAt to SortOrder.DESC)
@@ -99,7 +101,8 @@ class B2bAccountService {
         }
 
     private fun accountFor(userId: String): B2bAccountDAO =
-        B2bAccountDAO.find { B2bAccountTable.userId eq userId.entityID(UserTable) }
+        B2bAccountDAO
+            .find { B2bAccountTable.userId eq userId.entityID(UserTable) }
             .firstOrNull() ?: throw ValidationException("B2B account not found")
 
     private fun B2bAccountDAO.toAccountResponse() =

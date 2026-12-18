@@ -19,7 +19,10 @@ import java.util.LinkedHashMap
 object DatabaseLeadership {
     private val log = LoggerFactory.getLogger(DatabaseLeadership::class.java)
 
-    private data class Lease(val connection: Connection, val lockId: Long)
+    private data class Lease(
+        val connection: Connection,
+        val lockId: Long,
+    )
 
     private val leases = LinkedHashMap<String, Lease>()
     private val knownNames = linkedSetOf<String>()

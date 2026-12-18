@@ -97,7 +97,8 @@ class CmsRepositoryImpl : CmsRepository {
         offset: Int,
     ): PaginatedResponse<CmsPageResponse> =
         readQuery {
-            CmsPageTable.selectAll()
+            CmsPageTable
+                .selectAll()
                 .where { CmsPageTable.status eq CmsPageStatus.PUBLISHED }
                 .orderBy(CmsPageTable.publishedAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { CmsPageDAO.wrapRow(it).toResponse() }
@@ -111,7 +112,8 @@ class CmsRepositoryImpl : CmsRepository {
         offset: Int,
     ): PaginatedResponse<CmsPageResponse> =
         readQuery {
-            CmsPageTable.selectAll()
+            CmsPageTable
+                .selectAll()
                 .also { query ->
                     status?.let { query.andWhere { CmsPageTable.status eq it } }
                     query.orderBy(CmsPageTable.createdAt to SortOrder.DESC)
@@ -128,10 +130,11 @@ class CmsRepositoryImpl : CmsRepository {
         sanitizedBody: String,
     ): CmsPageResponse =
         query {
-            CmsPageDAO.new {
-                applyRequest(request, sanitizedBody)
-                publishedAt = if (request.status == CmsPageStatus.PUBLISHED) currentUtc() else null
-            }.toResponse()
+            CmsPageDAO
+                .new {
+                    applyRequest(request, sanitizedBody)
+                    publishedAt = if (request.status == CmsPageStatus.PUBLISHED) currentUtc() else null
+                }.toResponse()
         }
 
     override suspend fun update(
@@ -141,11 +144,12 @@ class CmsRepositoryImpl : CmsRepository {
     ): CmsPageResponse? =
         query {
             val page = CmsPageDAO.findById(id) ?: return@query null
-            page.apply {
-                applyRequest(request, sanitizedBody)
-                if (request.status == CmsPageStatus.PUBLISHED && publishedAt == null) publishedAt = currentUtc()
-                if (request.status != CmsPageStatus.PUBLISHED) publishedAt = null
-            }.toResponse()
+            page
+                .apply {
+                    applyRequest(request, sanitizedBody)
+                    if (request.status == CmsPageStatus.PUBLISHED && publishedAt == null) publishedAt = currentUtc()
+                    if (request.status != CmsPageStatus.PUBLISHED) publishedAt = null
+                }.toResponse()
         }
 
     override suspend fun archive(id: String): Boolean =
@@ -161,18 +165,22 @@ class CmsRepositoryImpl : CmsRepository {
         locale: String,
     ): SeoMetadataResponse? =
         readQuery {
-            SeoMetadataDAO.find {
-                (SeoMetadataTable.entityType eq entityType) and
-                    (SeoMetadataTable.entityId eq entityId) and
-                    (SeoMetadataTable.locale eq locale)
-            }.firstOrNull()?.toResponse()
+            SeoMetadataDAO
+                .find {
+                    (SeoMetadataTable.entityType eq entityType) and
+                        (SeoMetadataTable.entityId eq entityId) and
+                        (SeoMetadataTable.locale eq locale)
+                }.firstOrNull()
+                ?.toResponse()
         }
 
     override suspend fun findPublishedPage(slug: String): CmsPageResponse? =
         readQuery {
-            CmsPageDAO.find {
-                (CmsPageTable.slug eq slug) and (CmsPageTable.status eq CmsPageStatus.PUBLISHED)
-            }.firstOrNull()?.toResponse()
+            CmsPageDAO
+                .find {
+                    (CmsPageTable.slug eq slug) and (CmsPageTable.status eq CmsPageStatus.PUBLISHED)
+                }.firstOrNull()
+                ?.toResponse()
         }
 
     override suspend fun upsertSeo(
@@ -181,11 +189,12 @@ class CmsRepositoryImpl : CmsRepository {
     ): SeoMetadataResponse =
         query {
             val existing =
-                SeoMetadataDAO.find {
-                    (SeoMetadataTable.entityType eq request.entityType) and
-                        (SeoMetadataTable.entityId eq request.entityId) and
-                        (SeoMetadataTable.locale eq locale)
-                }.firstOrNull()
+                SeoMetadataDAO
+                    .find {
+                        (SeoMetadataTable.entityType eq request.entityType) and
+                            (SeoMetadataTable.entityId eq request.entityId) and
+                            (SeoMetadataTable.locale eq locale)
+                    }.firstOrNull()
             val row =
                 existing?.apply {
                     applyRequest(request)
@@ -201,19 +210,23 @@ class CmsRepositoryImpl : CmsRepository {
     override suspend fun sitemapData(): SitemapData =
         readQuery {
             val approvedShops =
-                ShopDAO.find { ShopTable.status eq ShopStatus.APPROVED }
+                ShopDAO
+                    .find { ShopTable.status eq ShopStatus.APPROVED }
                     .map { it.id }
                     .toSet()
             val products =
-                ProductDAO.find {
-                    (ProductTable.status eq ProductStatus.ACTIVE) and
-                        (ProductTable.deletedAt.isNull()) and
-                        (ProductTable.shopId inList approvedShops)
-                }.limit(5000).toList()
+                ProductDAO
+                    .find {
+                        (ProductTable.status eq ProductStatus.ACTIVE) and
+                            (ProductTable.deletedAt.isNull()) and
+                            (ProductTable.shopId inList approvedShops)
+                    }.limit(5000)
+                    .toList()
             val categories = ProductCategoryTable.selectAll().limit(1000).map { it[ProductCategoryTable.id].value }
             val pages = CmsPageDAO.find { CmsPageTable.status eq CmsPageStatus.PUBLISHED }.limit(1000).toList()
             val noIndex =
-                SeoMetadataDAO.find { SeoMetadataTable.noIndex eq true }
+                SeoMetadataDAO
+                    .find { SeoMetadataTable.noIndex eq true }
                     .mapNotNull { it.entityId }
                     .toSet()
             SitemapData(

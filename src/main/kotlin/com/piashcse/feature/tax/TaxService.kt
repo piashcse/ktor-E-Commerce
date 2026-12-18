@@ -39,7 +39,8 @@ class TaxService {
         val normalizedCountry = country?.trim()?.uppercase()
         val normalizedTaxId = businessTaxId?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
         val normalizedUser = userId?.takeIf { it.isNotBlank() }
-        return TaxExemptionDAO.find { TaxExemptionTable.isActive eq true }
+        return TaxExemptionDAO
+            .find { TaxExemptionTable.isActive eq true }
             .firstOrNull { exemption ->
                 exemption.isLive() &&
                     (exemption.country == null || exemption.country?.uppercase() == normalizedCountry) &&
@@ -53,7 +54,11 @@ class TaxService {
         businessTaxId: String?,
     ): Boolean {
         val exemptionUserId = exemption.userId?.value
-        val exemptionTaxId = exemption.businessTaxId?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+        val exemptionTaxId =
+            exemption.businessTaxId
+                ?.trim()
+                ?.uppercase()
+                ?.takeIf { it.isNotEmpty() }
         if (exemptionUserId != null) {
             if (userId == null || exemptionUserId != userId) return false
             return exemptionTaxId == null || exemptionTaxId == businessTaxId
@@ -77,9 +82,10 @@ class TaxService {
         }
 
         val matchingZones =
-            TaxZoneDAO.find {
-                (TaxZoneTable.country eq normalized) and (TaxZoneTable.isActive eq true)
-            }.filter { it.region == null || it.region.equals(region, ignoreCase = true) }
+            TaxZoneDAO
+                .find {
+                    (TaxZoneTable.country eq normalized) and (TaxZoneTable.isActive eq true)
+                }.filter { it.region == null || it.region.equals(region, ignoreCase = true) }
         // A region-specific zone outranks a country-wide fallback regardless of
         // priority; priority only breaks ties within the same specificity.
         val (regionalZones, countryZones) = matchingZones.partition { it.region != null }
@@ -94,14 +100,15 @@ class TaxService {
         val classId = taxClassId?.takeIf { it.isNotBlank() }
         val category = categoryId?.takeIf { it.isNotBlank() }
         val candidates =
-            TaxRuleDAO.find {
-                (TaxRuleTable.country eq normalized) and (TaxRuleTable.isActive eq true)
-            }.filter { rule ->
-                val zoneOk = rule.zoneId == null || rule.zoneId?.value == zone?.id?.value
-                val classOk = rule.taxClassId == null || rule.taxClassId?.value == classId
-                val categoryOk = rule.categoryId == null || rule.categoryId?.value == category
-                zoneOk && classOk && categoryOk
-            }
+            TaxRuleDAO
+                .find {
+                    (TaxRuleTable.country eq normalized) and (TaxRuleTable.isActive eq true)
+                }.filter { rule ->
+                    val zoneOk = rule.zoneId == null || rule.zoneId?.value == zone?.id?.value
+                    val classOk = rule.taxClassId == null || rule.taxClassId?.value == classId
+                    val categoryOk = rule.categoryId == null || rule.categoryId?.value == category
+                    zoneOk && classOk && categoryOk
+                }
         val best = candidates.minWithOrNull(rulePrecedence)
         if (best != null) {
             return TaxQuote(best.rate, best.isInclusive, best.taxClassId?.value ?: classId)
@@ -109,7 +116,8 @@ class TaxService {
 
         val taxClass =
             classId?.let { id ->
-                TaxClassDAO.find { TaxClassTable.id eq id.entityID(TaxClassTable) }
+                TaxClassDAO
+                    .find { TaxClassTable.id eq id.entityID(TaxClassTable) }
                     .firstOrNull()
                     ?.takeIf { it.isActive }
             }

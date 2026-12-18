@@ -13,7 +13,9 @@ object OrderInvoiceTable : BaseIdTable("order_invoice") {
     val issuedBy = reference("issued_by", com.piashcse.database.entities.UserTable.id).nullable()
 }
 
-class OrderInvoiceDAO(id: EntityID<String>) : BaseEntity(id, OrderInvoiceTable) {
+class OrderInvoiceDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, OrderInvoiceTable) {
     companion object : BaseEntityClass<OrderInvoiceDAO>(OrderInvoiceTable, OrderInvoiceDAO::class.java)
 
     var orderId by OrderInvoiceTable.orderId

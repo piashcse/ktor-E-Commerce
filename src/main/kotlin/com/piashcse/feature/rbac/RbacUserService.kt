@@ -37,7 +37,9 @@ class RbacUserService {
     suspend fun activeShopIds(
         userId: String,
         authzVersion: Int? = null,
-    ): Set<String> = com.piashcse.feature.rbac.activeShopIds(userId, authzVersion)
+    ): Set<String> =
+        com.piashcse.feature.rbac
+            .activeShopIds(userId, authzVersion)
 
     suspend fun permissionsForShop(
         userId: String,
@@ -53,7 +55,8 @@ class RbacUserService {
         val permissions =
             query {
                 val roleId =
-                    AuthRoleTable.selectAll()
+                    AuthRoleTable
+                        .selectAll()
                         .where { AuthRoleTable.code eq roleCode }
                         .firstOrNull()
                         ?.get(AuthRoleTable.id)
@@ -128,13 +131,15 @@ class RbacUserService {
         val (roles, memberships) =
             query {
                 val platformRoleIds =
-                    AuthUserRoleTable.selectAll()
+                    AuthUserRoleTable
+                        .selectAll()
                         .where { AuthUserRoleTable.userId eq user.id }
                         .map { it[AuthUserRoleTable.roleId].value }
                 val roles = rolesByIds(platformRoleIds).values.map { it.toRoleRef() }.sortedBy { it.code }
 
                 val memberRows =
-                    ShopMemberTable.selectAll()
+                    ShopMemberTable
+                        .selectAll()
                         .where { (ShopMemberTable.userId eq user.id) and (ShopMemberTable.status neq MembershipStatus.REMOVED) }
                         .orderBy(ShopMemberTable.createdAt to SortOrder.ASC)
                         .toList()
@@ -146,7 +151,8 @@ class RbacUserService {
                     if (shopIds.isEmpty()) {
                         emptyMap()
                     } else {
-                        ShopTable.selectAll()
+                        ShopTable
+                            .selectAll()
                             .where { ShopTable.id inList shopIds.entityIDs(ShopTable) }
                             .associate { it[ShopTable.id].value to it[ShopTable.name] }
                     }

@@ -70,7 +70,10 @@ class ApiKeyService {
                 ?.map { Permission.fromString(it)?.code ?: it.trim() }
                 ?.filter { it.isNotBlank() }
                 ?.toSet()
-                ?: Permission.entries.filter { it.code in allowed }.map { it.code }.toSet()
+                ?: Permission.entries
+                    .filter { it.code in allowed }
+                    .map { it.code }
+                    .toSet()
         val invalid = requested.filter { it !in allowed }
         if (invalid.isNotEmpty()) {
             throw ValidationException("Requested scopes exceed the ${user.userType} role: ${invalid.joinToString()}")
@@ -109,7 +112,8 @@ class ApiKeyService {
 
     suspend fun list(userId: String): List<ApiKeyResponse> =
         query {
-            ApiKeyDAO.find { ApiKeyTable.userId eq userId }
+            ApiKeyDAO
+                .find { ApiKeyTable.userId eq userId }
                 .orderBy(ApiKeyTable.createdAt to SortOrder.DESC)
                 .map { it.toResponse() }
         }
@@ -137,9 +141,10 @@ class ApiKeyService {
         val resolved =
             query {
                 val key =
-                    ApiKeyDAO.find {
-                        (ApiKeyTable.keyHash eq sha256Hex(rawKey)) and (ApiKeyTable.isActive eq true)
-                    }.firstOrNull() ?: return@query null
+                    ApiKeyDAO
+                        .find {
+                            (ApiKeyTable.keyHash eq sha256Hex(rawKey)) and (ApiKeyTable.isActive eq true)
+                        }.firstOrNull() ?: return@query null
                 if (key.expiresAt?.isBefore(currentUtc()) == true) return@query null
                 val user = UserDAO.findById(key.userId.value) ?: return@query null
                 if (!user.isActiveAndVerified()) return@query null
@@ -155,7 +160,8 @@ class ApiKeyService {
         // A key can outlive a role change. Keep only scopes the current effective
         // permissions still allow; demotion must never preserve elevated access.
         val scopes =
-            key.scopes.split(',')
+            key.scopes
+                .split(',')
                 .filter { it.isNotBlank() }
                 .filter { it in allowed || Permission.fromString(it)?.code in allowed }
                 .toSet()

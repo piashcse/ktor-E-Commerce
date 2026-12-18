@@ -116,7 +116,11 @@ class AnalyticsRepositoryImpl : AnalyticsRepository {
             events.forEach { event ->
                 val occurredAt = parseOccurredAt(event.occurredAt, now)
                 val valueOk = event.value == null || (event.value >= BigDecimal.ZERO && event.value <= maxValue)
-                val rawCurrency = event.currency?.trim()?.takeIf { it.isNotBlank() }?.uppercase()
+                val rawCurrency =
+                    event.currency
+                        ?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                        ?.uppercase()
                 val currencyOk = rawCurrency == null || currencyPattern.matches(rawCurrency)
                 val sessionOk = event.sessionId.isNotBlank() && event.sessionId.length <= 100
                 val occurredAtOk =
@@ -176,7 +180,8 @@ class AnalyticsRepositoryImpl : AnalyticsRepository {
                     AnalyticsEventType.CHECKOUT_START,
                 )
             val sessions = types.associateWith { mutableSetOf<String>() }
-            AnalyticsEventTable.select(AnalyticsEventTable.eventType, AnalyticsEventTable.sessionId)
+            AnalyticsEventTable
+                .select(AnalyticsEventTable.eventType, AnalyticsEventTable.sessionId)
                 .withDistinct()
                 .where {
                     (AnalyticsEventTable.occurredAt greaterEq start) and
@@ -206,14 +211,19 @@ class AnalyticsRepositoryImpl : AnalyticsRepository {
             if (trackedSessions.isEmpty()) {
                 return@readQuery 0L
             }
-            trackedSessions.toList().chunked(500).flatMap { chunk ->
-                OrderTable.select(OrderTable.attributionSessionId)
-                    .where {
-                        completedOrderRange(start, end) and
-                            (OrderTable.attributionSessionId inList chunk)
-                    }
-                    .mapNotNull { it[OrderTable.attributionSessionId] }
-            }.distinct().size.toLong()
+            trackedSessions
+                .toList()
+                .chunked(500)
+                .flatMap { chunk ->
+                    OrderTable
+                        .select(OrderTable.attributionSessionId)
+                        .where {
+                            completedOrderRange(start, end) and
+                                (OrderTable.attributionSessionId inList chunk)
+                        }.mapNotNull { it[OrderTable.attributionSessionId] }
+                }.distinct()
+                .size
+                .toLong()
         }
 
     override suspend fun attributionOrders(
@@ -228,7 +238,8 @@ class AnalyticsRepositoryImpl : AnalyticsRepository {
                     OrderTable.attributionCampaign,
                     OrderTable.total,
                     OrderTable.fxRate,
-                ).where { completedOrderRange(start, end) }.map {
+                ).where { completedOrderRange(start, end) }
+                .map {
                     AnalyticsAttributionOrder(
                         source = it[OrderTable.attributionSource],
                         medium = it[OrderTable.attributionMedium],
@@ -269,15 +280,17 @@ class AnalyticsRepositoryImpl : AnalyticsRepository {
         end: LocalDateTime,
     ): List<AnalyticsOrderRef> =
         readQuery {
-            OrderTable.select(OrderTable.id, OrderTable.fxRate, OrderTable.attributionSessionId).where {
-                completedOrderRange(start, end)
-            }.map {
-                AnalyticsOrderRef(
-                    id = it[OrderTable.id].value,
-                    fxRate = it[OrderTable.fxRate],
-                    attributionSessionId = it[OrderTable.attributionSessionId],
-                )
-            }
+            OrderTable
+                .select(OrderTable.id, OrderTable.fxRate, OrderTable.attributionSessionId)
+                .where {
+                    completedOrderRange(start, end)
+                }.map {
+                    AnalyticsOrderRef(
+                        id = it[OrderTable.id].value,
+                        fxRate = it[OrderTable.fxRate],
+                        attributionSessionId = it[OrderTable.attributionSessionId],
+                    )
+                }
         }
 
     override suspend fun orderItems(orderIds: List<String>): List<AnalyticsOrderItem> =
@@ -286,7 +299,8 @@ class AnalyticsRepositoryImpl : AnalyticsRepository {
                 emptyList()
             } else {
                 orderIds.distinct().chunked(500).flatMap { chunk ->
-                    OrderItemDAO.find { OrderItemTable.orderId inList chunk.map { it.entityID(OrderTable) } }
+                    OrderItemDAO
+                        .find { OrderItemTable.orderId inList chunk.map { it.entityID(OrderTable) } }
                         .map {
                             AnalyticsOrderItem(
                                 productId = it.productId.value,
@@ -308,17 +322,18 @@ class AnalyticsRepositoryImpl : AnalyticsRepository {
             } else {
                 val totals = mutableMapOf<String, BigDecimal>()
                 orderIds.distinct().chunked(500).forEach { chunk ->
-                    RefundRequestTable.select(
-                        RefundRequestTable.orderItemId,
-                        RefundRequestTable.refundAmount,
-                    ).where {
-                        (RefundRequestTable.orderId inList chunk.map { it.entityID(OrderTable) }) and
-                            (RefundRequestTable.status eq RefundStatus.REFUNDED)
-                    }.forEach { row ->
-                        val orderItemId = row[RefundRequestTable.orderItemId].value
-                        val amount = (row[RefundRequestTable.refundAmount] ?: BigDecimal.ZERO).max(BigDecimal.ZERO)
-                        totals[orderItemId] = (totals[orderItemId] ?: BigDecimal.ZERO).add(amount)
-                    }
+                    RefundRequestTable
+                        .select(
+                            RefundRequestTable.orderItemId,
+                            RefundRequestTable.refundAmount,
+                        ).where {
+                            (RefundRequestTable.orderId inList chunk.map { it.entityID(OrderTable) }) and
+                                (RefundRequestTable.status eq RefundStatus.REFUNDED)
+                        }.forEach { row ->
+                            val orderItemId = row[RefundRequestTable.orderItemId].value
+                            val amount = (row[RefundRequestTable.refundAmount] ?: BigDecimal.ZERO).max(BigDecimal.ZERO)
+                            totals[orderItemId] = (totals[orderItemId] ?: BigDecimal.ZERO).add(amount)
+                        }
                 }
                 totals
             }
@@ -329,10 +344,14 @@ class AnalyticsRepositoryImpl : AnalyticsRepository {
             if (productIds.isEmpty()) {
                 emptyMap()
             } else {
-                productIds.toList().chunked(500).flatMap { chunk ->
-                    ProductDAO.find { ProductTable.id inList chunk.map { it.entityID(ProductTable) } }
-                        .map { it.id.value to it.name }
-                }.toMap()
+                productIds
+                    .toList()
+                    .chunked(500)
+                    .flatMap { chunk ->
+                        ProductDAO
+                            .find { ProductTable.id inList chunk.map { it.entityID(ProductTable) } }
+                            .map { it.id.value to it.name }
+                    }.toMap()
             }
         }
 }

@@ -27,26 +27,73 @@ class B2bRoutesTest {
 
     private fun account() =
         B2bAccountResponse(
-            "acc-1", "user-1", "Acme Ltd", "TAX-1", "Alice", "123", "1000.00", 30,
-            B2bAccountStatus.APPROVED, null, null,
+            "acc-1",
+            "user-1",
+            "Acme Ltd",
+            "TAX-1",
+            "Alice",
+            "123",
+            "1000.00",
+            30,
+            B2bAccountStatus.APPROVED,
+            null,
+            null,
         )
 
     private fun quote() =
         QuoteResponse(
-            "quote-1", "user-1", "seller-1", "shop-1", B2bQuoteStatus.SENT, "USD",
-            "100.00", "0.00", "100.00", null, null, null, emptyList(),
+            "quote-1",
+            "user-1",
+            "seller-1",
+            "shop-1",
+            B2bQuoteStatus.SENT,
+            "USD",
+            "100.00",
+            "0.00",
+            "100.00",
+            null,
+            null,
+            null,
+            emptyList(),
         )
 
     private fun po() =
         PurchaseOrderResponse(
-            "po-1", "quote-1", null, "user-1", "seller-1", "shop-1", "PO-1", PurchaseOrderStatus.OPEN,
-            "USD", "100.00", 30, null, null, null, null, "invoice-1",
+            "po-1",
+            "quote-1",
+            null,
+            "user-1",
+            "seller-1",
+            "shop-1",
+            "PO-1",
+            PurchaseOrderStatus.OPEN,
+            "USD",
+            "100.00",
+            30,
+            null,
+            null,
+            null,
+            null,
+            "invoice-1",
         )
 
     private fun invoice() =
         B2bInvoiceResponse(
-            "invoice-1", "po-1", "order-1", "INV-1", "user-1", "seller-1", B2bInvoiceStatus.PENDING,
-            "USD", "100.00", "2026-06-01T00:00:00Z", null, null, 0, null, null,
+            "invoice-1",
+            "po-1",
+            "order-1",
+            "INV-1",
+            "user-1",
+            "seller-1",
+            B2bInvoiceStatus.PENDING,
+            "USD",
+            "100.00",
+            "2026-06-01T00:00:00Z",
+            null,
+            null,
+            0,
+            null,
+            null,
         )
 
     private fun ApplicationTestBuilder.setup() {

@@ -49,4 +49,6 @@ fun AppException.toErrorResponse(requestId: String? = null): Pair<HttpStatusCode
 
 /** Standard success message envelope — replaces ad-hoc mapOf("message" to ...) for OpenAPI schema. */
 @Serializable
-data class MessageResponse(val message: String)
+data class MessageResponse(
+    val message: String,
+)

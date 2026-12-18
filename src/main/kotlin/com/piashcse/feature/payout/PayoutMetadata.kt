@@ -51,9 +51,10 @@ internal object PayoutRequestMetadataStore {
         fallback[requestIdValue] = updated
         if (!SellerSchemaSupport.tableExists("payout_request_metadata")) return updated
         val row =
-            PayoutRequestMetadataDAO.find {
-                PayoutRequestMetadataTable.requestId eq requestIdValue.entityID(PayoutRequestTable)
-            }.firstOrNull()
+            PayoutRequestMetadataDAO
+                .find {
+                    PayoutRequestMetadataTable.requestId eq requestIdValue.entityID(PayoutRequestTable)
+                }.firstOrNull()
         if (row == null) {
             PayoutRequestMetadataDAO.new {
                 this.requestId = requestIdValue.entityID(PayoutRequestTable)
@@ -68,9 +69,10 @@ internal object PayoutRequestMetadataStore {
 
     private fun findRowTx(requestId: String): PayoutRequestMetadataDAO? {
         if (!SellerSchemaSupport.tableExists("payout_request_metadata")) return null
-        return PayoutRequestMetadataDAO.find {
-            PayoutRequestMetadataTable.requestId eq requestId.entityID(PayoutRequestTable)
-        }.firstOrNull()
+        return PayoutRequestMetadataDAO
+            .find {
+                PayoutRequestMetadataTable.requestId eq requestId.entityID(PayoutRequestTable)
+            }.firstOrNull()
     }
 
     private fun PayoutRequestMetadataDAO.applyMeta(updated: PayoutRequestMeta) {

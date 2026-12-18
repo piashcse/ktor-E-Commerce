@@ -76,7 +76,8 @@ fun Route.seoRoutes() {
     get("metadata") {
         val entityType =
             call.request.queryParameters["entityType"]?.parseEnum<SeoEntityType>("entity type")
-                ?: throw com.piashcse.utils.validator.ValidationException("entityType is required")
+                ?: throw com.piashcse.utils.validator
+                    .ValidationException("entityType is required")
         call.respondOk(
             service.seo(
                 entityType = entityType,

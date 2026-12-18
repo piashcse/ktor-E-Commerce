@@ -62,7 +62,11 @@ object PricingService {
         val normalizedTax = Money.scale2(taxAmount.max(BigDecimal.ZERO))
         val total =
             Money.scale2(
-                subTotal.add(shippingTotal).add(normalizedTax).subtract(discount).max(BigDecimal.ZERO),
+                subTotal
+                    .add(shippingTotal)
+                    .add(normalizedTax)
+                    .subtract(discount)
+                    .max(BigDecimal.ZERO),
             )
         return PriceBreakdown(
             subTotal = Money.scale2(subTotal),

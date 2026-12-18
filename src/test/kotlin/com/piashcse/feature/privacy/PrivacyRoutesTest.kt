@@ -43,7 +43,8 @@ class PrivacyRoutesTest {
     fun `erase with wrong password returns 401`() =
         testApplication {
             coEvery { privacyService.erase("user-1", "wrong") } throws
-                com.piashcse.utils.validator.UnauthorizedException()
+                com.piashcse.utils.validator
+                    .UnauthorizedException()
             setup()
             val res =
                 client.post("/api/v1/privacy/erase") {

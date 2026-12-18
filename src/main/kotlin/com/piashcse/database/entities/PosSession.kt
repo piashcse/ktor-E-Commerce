@@ -26,7 +26,9 @@ object PosSessionTable : BaseIdTable("pos_session") {
     val closeNotes = text("close_notes").nullable()
 }
 
-class PosSessionDAO(id: EntityID<String>) : BaseEntity(id, PosSessionTable) {
+class PosSessionDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, PosSessionTable) {
     companion object : BaseEntityClass<PosSessionDAO>(PosSessionTable, PosSessionDAO::class.java)
 
     var shopId by PosSessionTable.shopId

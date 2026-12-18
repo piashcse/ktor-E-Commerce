@@ -62,7 +62,8 @@ class FraudService {
             if (now - loadedAt < RULE_CACHE_TTL_MS) return rules
         }
         val rules =
-            FraudRuleDAO.find { FraudRuleTable.isActive eq true }
+            FraudRuleDAO
+                .find { FraudRuleTable.isActive eq true }
                 .orderBy(FraudRuleTable.priority to SortOrder.DESC)
                 .map {
                     RuleSnapshot(
@@ -100,19 +101,20 @@ class FraudService {
         // Push active/expiry/value filters into SQL instead of scanning the whole
         // blocklist table on every payment attempt.
         val blocklisted =
-            BlocklistEntryDAO.find {
-                (BlocklistEntryTable.isActive eq true) and
-                    (BlocklistEntryTable.expiresAt.isNull() or (BlocklistEntryTable.expiresAt greater now)) and
-                    (BlocklistEntryTable.value inList candidateValues)
-            }.firstOrNull { entry ->
-                entry.isLive() &&
-                    when (entry.type) {
-                        BlocklistType.USER -> entry.value == context.userId
-                        BlocklistType.EMAIL ->
-                            normalizedEmail != null && entry.value.lowercase() == normalizedEmail
-                        BlocklistType.IP -> entry.value == context.ipAddress
-                    }
-            }
+            BlocklistEntryDAO
+                .find {
+                    (BlocklistEntryTable.isActive eq true) and
+                        (BlocklistEntryTable.expiresAt.isNull() or (BlocklistEntryTable.expiresAt greater now)) and
+                        (BlocklistEntryTable.value inList candidateValues)
+                }.firstOrNull { entry ->
+                    entry.isLive() &&
+                        when (entry.type) {
+                            BlocklistType.USER -> entry.value == context.userId
+                            BlocklistType.EMAIL ->
+                                normalizedEmail != null && entry.value.lowercase() == normalizedEmail
+                            BlocklistType.IP -> entry.value == context.ipAddress
+                        }
+                }
         if (blocklisted != null) {
             return RiskAssessment(
                 decision = RiskDecision.BLOCK,
@@ -223,9 +225,10 @@ class FraudService {
     ): FraudRuleResponse =
         query {
             val rule = FraudRuleDAO.findById(id) ?: id.throwNotFound("Fraud rule")
-            rule.apply {
-                applyRequest(request)
-            }.toResponse()
+            rule
+                .apply {
+                    applyRequest(request)
+                }.toResponse()
         }.also { rulesCache = null }
 
     private fun FraudRuleDAO.applyRequest(request: FraudRuleRequest) {
@@ -250,17 +253,19 @@ class FraudService {
     suspend fun createBlocklistEntry(request: BlocklistRequest): BlocklistResponse =
         query {
             val existing =
-                BlocklistEntryDAO.find {
-                    (BlocklistEntryTable.type eq request.type) and (BlocklistEntryTable.value eq request.value)
-                }.firstOrNull()
+                BlocklistEntryDAO
+                    .find {
+                        (BlocklistEntryTable.type eq request.type) and (BlocklistEntryTable.value eq request.value)
+                    }.firstOrNull()
             if (existing != null) throw ValidationException("Blocklist entry already exists")
-            BlocklistEntryDAO.new {
-                type = request.type
-                value = request.value
-                reason = request.reason
-                isActive = request.isActive
-                expiresAt = DateTimes.parseFlexibleOrNull(request.expiresAt, "expiresAt")
-            }.toResponse()
+            BlocklistEntryDAO
+                .new {
+                    type = request.type
+                    value = request.value
+                    reason = request.reason
+                    isActive = request.isActive
+                    expiresAt = DateTimes.parseFlexibleOrNull(request.expiresAt, "expiresAt")
+                }.toResponse()
         }
 
     suspend fun deleteBlocklistEntry(id: String): Boolean =
@@ -275,7 +280,8 @@ class FraudService {
         offset: Int,
     ): PaginatedResponse<com.piashcse.model.response.PaymentResponse> =
         query {
-            PaymentTable.selectAll()
+            PaymentTable
+                .selectAll()
                 .andWhere { PaymentTable.riskDecision inList HIGH_RISK_DECISIONS }
                 .toPaginatedResponse(limit, offset) {
                     PaymentDAO.wrapRow(it).toPaymentResponse().copy(
@@ -295,32 +301,35 @@ class FraudService {
         return when (metric) {
             FraudMetric.ORDER_COUNT ->
                 BigDecimal(
-                    OrderDAO.find {
-                        (OrderTable.userId eq userId) and
-                            (OrderTable.createdAt greaterEq since)
-                    }.count(),
+                    OrderDAO
+                        .find {
+                            (OrderTable.userId eq userId) and
+                                (OrderTable.createdAt greaterEq since)
+                        }.count(),
                 )
             FraudMetric.ORDER_AMOUNT ->
-                OrderDAO.find {
-                    (OrderTable.userId eq userId) and
-                        (OrderTable.createdAt greaterEq since) and
-                        (OrderTable.status neq OrderStatus.CANCELED)
-                }.fold(BigDecimal.ZERO) { acc, order ->
-                    val usd =
-                        if (order.fxRate > BigDecimal.ZERO) {
-                            order.total.divide(order.fxRate, 2, RoundingMode.HALF_UP)
-                        } else {
-                            order.total
-                        }
-                    acc.add(usd)
-                }
+                OrderDAO
+                    .find {
+                        (OrderTable.userId eq userId) and
+                            (OrderTable.createdAt greaterEq since) and
+                            (OrderTable.status neq OrderStatus.CANCELED)
+                    }.fold(BigDecimal.ZERO) { acc, order ->
+                        val usd =
+                            if (order.fxRate > BigDecimal.ZERO) {
+                                order.total.divide(order.fxRate, 2, RoundingMode.HALF_UP)
+                            } else {
+                                order.total
+                            }
+                        acc.add(usd)
+                    }
             FraudMetric.PAYMENT_ATTEMPTS ->
                 BigDecimal(
-                    PaymentDAO.find {
-                        (PaymentTable.userId eq userId) and
-                            (PaymentTable.createdAt greaterEq since) and
-                            (PaymentTable.status neq PaymentStatus.REFUNDED)
-                    }.count(),
+                    PaymentDAO
+                        .find {
+                            (PaymentTable.userId eq userId) and
+                                (PaymentTable.createdAt greaterEq since) and
+                                (PaymentTable.status neq PaymentStatus.REFUNDED)
+                        }.count(),
                 )
         }
     }

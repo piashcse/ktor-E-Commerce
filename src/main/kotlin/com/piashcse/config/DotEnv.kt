@@ -34,7 +34,10 @@ object DotEnv {
         return value.toIntOrNull() ?: error("$key must be an integer (was '$value').")
     }
 
-    data class RateLimitConfig(val limit: Int, val refillMinutes: Long)
+    data class RateLimitConfig(
+        val limit: Int,
+        val refillMinutes: Long,
+    )
 
     fun getRateLimit(
         key: String,

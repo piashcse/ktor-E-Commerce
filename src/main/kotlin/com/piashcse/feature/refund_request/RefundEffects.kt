@@ -97,7 +97,8 @@ internal object RefundEffects {
         val full = payment.amount > BigDecimal.ZERO && amount >= payment.amount
         val ratio =
             if (payment.amount > BigDecimal.ZERO) {
-                amount.divide(payment.amount, 8, RoundingMode.HALF_UP)
+                amount
+                    .divide(payment.amount, 8, RoundingMode.HALF_UP)
                     .min(BigDecimal.ONE)
                     .max(BigDecimal.ZERO)
             } else {
@@ -125,17 +126,19 @@ internal object RefundEffects {
     }
 
     private fun refundedQuantitiesByItem(order: OrderDAO): Map<String, Int> =
-        RefundRequestDAO.find {
-            (RefundRequestTable.orderId eq order.id) and
-                (RefundRequestTable.status eq RefundStatus.REFUNDED)
-        }.groupBy { it.orderItemId.value }
+        RefundRequestDAO
+            .find {
+                (RefundRequestTable.orderId eq order.id) and
+                    (RefundRequestTable.status eq RefundStatus.REFUNDED)
+            }.groupBy { it.orderItemId.value }
             .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
 
     private fun reverseOrderPaymentEffects(order: OrderDAO) {
         order.paymentStatus = PaymentStatus.REFUNDED
-        PaymentDAO.find {
-            (PaymentTable.orderId eq order.id) and (PaymentTable.status eq PaymentStatus.COMPLETED)
-        }.forEach { it.status = PaymentStatus.REFUNDED }
+        PaymentDAO
+            .find {
+                (PaymentTable.orderId eq order.id) and (PaymentTable.status eq PaymentStatus.COMPLETED)
+            }.forEach { it.status = PaymentStatus.REFUNDED }
         OrderCancellation.reverseCouponUsageForOrder(order.id.value)
         PromotionService().reverseForOrderTx(order.id.value)
         LoyaltyService().reverseOrderTx(order.userId.value, order.id.value)
@@ -178,7 +181,8 @@ internal object RefundEffects {
         // created before allocation tracking.
         ProductDAO.findById(orderItem.productId.value)?.takeUnless { it.isDigital }?.let { product ->
             val reservations =
-                StockReservationDAO.find { StockReservationTable.orderItemId eq orderItem.id }
+                StockReservationDAO
+                    .find { StockReservationTable.orderItemId eq orderItem.id }
                     .orderBy(StockReservationTable.createdAt to SortOrder.ASC)
                     .toList()
             var remaining = quantity
@@ -228,11 +232,12 @@ internal object RefundEffects {
             val reason = "chargeback:$chargebackId"
             if (payout.status == PayoutStatus.PAID.name) {
                 val alreadyAdjusted =
-                    SellerBalanceAdjustmentDAO.find {
-                        (SellerBalanceAdjustmentTable.sellerId eq payout.sellerId) and
-                            (SellerBalanceAdjustmentTable.orderId eq payout.orderId) and
-                            (SellerBalanceAdjustmentTable.reason eq reason)
-                    }.any()
+                    SellerBalanceAdjustmentDAO
+                        .find {
+                            (SellerBalanceAdjustmentTable.sellerId eq payout.sellerId) and
+                                (SellerBalanceAdjustmentTable.orderId eq payout.orderId) and
+                                (SellerBalanceAdjustmentTable.reason eq reason)
+                        }.any()
                 if (!alreadyAdjusted) {
                     SellerBalanceAdjustmentDAO.new {
                         this.sellerId = payout.sellerId
@@ -249,7 +254,8 @@ internal object RefundEffects {
                 if (payout.payoutAmount.compareTo(BigDecimal.ZERO) <= 0) {
                     payout.payoutAmount = BigDecimal.ZERO.setScale(2)
                     payout.status = PayoutStatus.REFUNDED.name
-                    com.piashcse.feature.seller.PayoutLedger.detachFromRequestTx(payout)
+                    com.piashcse.feature.seller.PayoutLedger
+                        .detachFromRequestTx(payout)
                 }
             }
             totalSales = totalSales.add(salesShare)

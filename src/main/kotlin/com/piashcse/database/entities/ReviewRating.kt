@@ -28,7 +28,9 @@ object ReviewRatingTable : BaseIdTable("review_rating") {
     // createdAt and updatedAt are inherited from BaseIdTable
 }
 
-class ReviewRatingDAO(id: EntityID<String>) : BaseEntity(id, ReviewRatingTable) {
+class ReviewRatingDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ReviewRatingTable) {
     companion object : BaseEntityClass<ReviewRatingDAO>(ReviewRatingTable, ReviewRatingDAO::class.java)
 
     var userId by ReviewRatingTable.userId

@@ -50,7 +50,8 @@ internal object PostgresTestSupport {
      */
     fun <T> withMigratedDatabase(block: () -> T): T =
         withCredentials { credentials ->
-            Flyway.configure()
+            Flyway
+                .configure()
                 .dataSource(credentials.jdbcUrl, credentials.user, credentials.password)
                 .locations("classpath:db/migration")
                 .load()

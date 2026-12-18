@@ -45,7 +45,8 @@ internal object ShipmentAllocation {
         // Lock the order before reading shipment quantities so concurrent label
         // purchases cannot allocate the same units.
         val order =
-            OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
+            OrderDAO
+                .find { OrderTable.id eq orderId.entityID(OrderTable) }
                 .forUpdate()
                 .firstOrNull()
                 ?: orderId.throwNotFound("Order")
@@ -91,12 +92,14 @@ internal object ShipmentAllocation {
 
     private fun shippedQuantities(orderId: org.jetbrains.exposed.v1.core.dao.id.EntityID<String>): Map<String, Int> {
         val shipmentIds =
-            ShipmentDAO.find {
-                (ShipmentTable.orderId eq orderId) and
-                    (ShipmentTable.status notInList listOf(ShipmentStatus.CANCELED, ShipmentStatus.FAILED))
-            }.map { it.id.value }
+            ShipmentDAO
+                .find {
+                    (ShipmentTable.orderId eq orderId) and
+                        (ShipmentTable.status notInList listOf(ShipmentStatus.CANCELED, ShipmentStatus.FAILED))
+                }.map { it.id.value }
         if (shipmentIds.isEmpty()) return emptyMap()
-        return ShipmentItemDAO.find { ShipmentItemTable.shipmentId inList shipmentIds }
+        return ShipmentItemDAO
+            .find { ShipmentItemTable.shipmentId inList shipmentIds }
             .groupBy { it.orderItemId.value }
             .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
     }

@@ -218,8 +218,18 @@ class CheckoutRoutesTest {
                 PaginatedResponse(
                     listOf(
                         ShippingAddressResponse(
-                            "a-1", "user-1", "John", "Doe", "t@t.com", "123",
-                            "1 Main St", "Dhaka", null, "BD", "1000", true,
+                            "a-1",
+                            "user-1",
+                            "John",
+                            "Doe",
+                            "t@t.com",
+                            "123",
+                            "1 Main St",
+                            "Dhaka",
+                            null,
+                            "BD",
+                            "1000",
+                            true,
                         ),
                     ),
                     PaginationMetadata(1, 20, 0),

@@ -4,7 +4,9 @@ import com.piashcse.model.response.UserProfileResponse
 import com.piashcse.service.UploadPurpose
 import com.piashcse.service.UploadService
 
-class ProfileService(private val repo: ProfileRepository) : ProfileRepository by repo {
+class ProfileService(
+    private val repo: ProfileRepository,
+) : ProfileRepository by repo {
     override suspend fun updateProfileImage(
         userId: String,
         imageUrl: String?,

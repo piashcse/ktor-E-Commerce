@@ -10,7 +10,9 @@ object ProductCategoryTable : BaseIdTable("category") {
     val image = text("image").nullable()
 }
 
-class ProductCategoryDAO(id: EntityID<String>) : BaseEntity(id, ProductCategoryTable) {
+class ProductCategoryDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ProductCategoryTable) {
     companion object : BaseEntityClass<ProductCategoryDAO>(ProductCategoryTable, ProductCategoryDAO::class.java)
 
     var name by ProductCategoryTable.name

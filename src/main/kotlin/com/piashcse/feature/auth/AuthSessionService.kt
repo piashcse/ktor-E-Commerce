@@ -27,7 +27,9 @@ class AuthSessionService {
     private val tokens = AuthTokenService()
 
     private sealed interface RefreshOutcome {
-        data class Success(val tokenPair: TokenPair) : RefreshOutcome
+        data class Success(
+            val tokenPair: TokenPair,
+        ) : RefreshOutcome
 
         data class Rejected(
             val failure: Exception,
@@ -144,10 +146,11 @@ class AuthSessionService {
         query {
             // Opportunistic purge keeps the table bounded; expired access tokens
             // are no longer accepted by the JWT verifier regardless.
-            BlacklistedTokenDAO.find {
-                (BlacklistedTokenTable.expiresAt less now) or
-                    ((BlacklistedTokenTable.expiresAt.isNull()) and (BlacklistedTokenTable.blacklistedAt less cutoff))
-            }.forEach { it.delete() }
+            BlacklistedTokenDAO
+                .find {
+                    (BlacklistedTokenTable.expiresAt less now) or
+                        ((BlacklistedTokenTable.expiresAt.isNull()) and (BlacklistedTokenTable.blacklistedAt less cutoff))
+                }.forEach { it.delete() }
             // Conflict-safe insert: two concurrent logouts of the same token are idempotent.
             BlacklistedTokenTable.insertIgnore {
                 it[BlacklistedTokenTable.id] = UUID.randomUUID().toString().entityID(BlacklistedTokenTable)

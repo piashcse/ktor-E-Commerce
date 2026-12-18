@@ -11,7 +11,9 @@ object ReviewImageTable : BaseIdTable("review_image") {
     val sortOrder = integer("sort_order").default(0)
 }
 
-class ReviewImageDAO(id: EntityID<String>) : BaseEntity(id, ReviewImageTable) {
+class ReviewImageDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ReviewImageTable) {
     companion object : BaseEntityClass<ReviewImageDAO>(ReviewImageTable, ReviewImageDAO::class.java)
 
     var reviewId by ReviewImageTable.reviewId

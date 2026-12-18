@@ -12,7 +12,9 @@ object FeatureFlagTable : BaseIdTable("feature_flag") {
     val description = text("description").nullable()
 }
 
-class FeatureFlagDAO(id: EntityID<String>) : BaseEntity(id, FeatureFlagTable) {
+class FeatureFlagDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, FeatureFlagTable) {
     companion object : BaseEntityClass<FeatureFlagDAO>(FeatureFlagTable, FeatureFlagDAO::class.java)
 
     var key by FeatureFlagTable.key

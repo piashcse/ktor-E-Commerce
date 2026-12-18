@@ -18,7 +18,13 @@ class DateTimesTest {
     fun `utc timestamps use an explicit offset`() {
         val value = LocalDateTime.of(2024, 5, 6, 12, 30, 15)
         assertEquals("2024-05-06T12:30:15Z", value.toUtcString())
-        assertEquals(ZoneOffset.UTC, DateTimes.FORMAT.parse("2024-05-06T12:30:15Z").query(java.time.temporal.TemporalQueries.offset()))
+        assertEquals(
+            ZoneOffset.UTC,
+            DateTimes.FORMAT.parse("2024-05-06T12:30:15Z").query(
+                java.time.temporal.TemporalQueries
+                    .offset(),
+            ),
+        )
     }
 
     @Test

@@ -68,7 +68,8 @@ class LoginAttemptService {
     ): LoginAttemptDAO {
         val normalized = normalizeEmail(email)
         val predicate = attemptPredicate(normalized, userType, ipAddress)
-        LoginAttemptDAO.find { predicate }
+        LoginAttemptDAO
+            .find { predicate }
             .forUpdate()
             .singleOrNull()
             ?.let {
@@ -84,7 +85,8 @@ class LoginAttemptService {
             it[LoginAttemptTable.ipAddress] = ipAddress
             it[LoginAttemptTable.attemptCount] = 0
         }
-        return LoginAttemptDAO.find { predicate }
+        return LoginAttemptDAO
+            .find { predicate }
             .forUpdate()
             .single()
     }
@@ -141,7 +143,9 @@ class LoginAttemptService {
             }
             // Legacy rows created before account-level tracking only have an IP row.
             if (ipAddress != null) {
-                LoginAttemptDAO.find { loginAttemptPredicate(email, userType, ipAddress) }.singleOrNull()
+                LoginAttemptDAO
+                    .find { loginAttemptPredicate(email, userType, ipAddress) }
+                    .singleOrNull()
                     ?.also { decayIfNeeded(it) }
             } else {
                 null

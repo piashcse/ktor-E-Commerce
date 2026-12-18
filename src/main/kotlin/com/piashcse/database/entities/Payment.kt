@@ -46,7 +46,9 @@ object PaymentTable : BaseIdTable("payment") {
     val threeDsEnforced = bool("three_ds_enforced").default(false)
 }
 
-class PaymentDAO(id: EntityID<String>) : BaseEntity(id, PaymentTable) {
+class PaymentDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, PaymentTable) {
     companion object : BaseEntityClass<PaymentDAO>(PaymentTable, PaymentDAO::class.java)
 
     var paymentId by PaymentTable.id

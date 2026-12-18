@@ -6,8 +6,17 @@ import com.piashcse.utils.common.DateTimes.toUtcString
 
 fun AuditLogDAO.toAuditLogResponse() =
     AuditLogResponse(
-        id.value, actorId.value, actorEmail, actorRole, action, resourceType, resourceId,
-        details, ipAddress, userAgent, outcome,
+        id.value,
+        actorId.value,
+        actorEmail,
+        actorRole,
+        action,
+        resourceType,
+        resourceId,
+        details,
+        ipAddress,
+        userAgent,
+        outcome,
         executedAt.toUtcString(),
         createdAt.toUtcString(),
     )

@@ -20,7 +20,9 @@ object WalletAccountTable : BaseIdTable("wallet_account") {
     val referralCode = varchar("referral_code", 20).uniqueIndex()
 }
 
-class WalletAccountDAO(id: EntityID<String>) : BaseEntity(id, WalletAccountTable) {
+class WalletAccountDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, WalletAccountTable) {
     companion object : BaseEntityClass<WalletAccountDAO>(WalletAccountTable, WalletAccountDAO::class.java)
 
     var userId by WalletAccountTable.userId
@@ -40,7 +42,9 @@ object WalletLedgerTable : BaseIdTable("wallet_ledger") {
     val note = text("note").nullable()
 }
 
-class WalletLedgerDAO(id: EntityID<String>) : BaseEntity(id, WalletLedgerTable) {
+class WalletLedgerDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, WalletLedgerTable) {
     companion object : BaseEntityClass<WalletLedgerDAO>(WalletLedgerTable, WalletLedgerDAO::class.java)
 
     var userId by WalletLedgerTable.userId
@@ -62,7 +66,9 @@ object ReferralTable : BaseIdTable("referral") {
     val completedAt = datetime("completed_at").nullable()
 }
 
-class ReferralDAO(id: EntityID<String>) : BaseEntity(id, ReferralTable) {
+class ReferralDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, ReferralTable) {
     companion object : BaseEntityClass<ReferralDAO>(ReferralTable, ReferralDAO::class.java)
 
     var referrerUserId by ReferralTable.referrerUserId
@@ -84,7 +90,9 @@ object GiftCardTable : BaseIdTable("gift_card") {
     val expiresAt = datetime("expires_at").nullable()
 }
 
-class GiftCardDAO(id: EntityID<String>) : BaseEntity(id, GiftCardTable) {
+class GiftCardDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, GiftCardTable) {
     companion object : BaseEntityClass<GiftCardDAO>(GiftCardTable, GiftCardDAO::class.java)
 
     var code by GiftCardTable.code
@@ -109,7 +117,9 @@ object GiftCardRedemptionTable : BaseIdTable("gift_card_redemption") {
     val reversedAt = datetime("reversed_at").nullable()
 }
 
-class GiftCardRedemptionDAO(id: EntityID<String>) : BaseEntity(id, GiftCardRedemptionTable) {
+class GiftCardRedemptionDAO(
+    id: EntityID<String>,
+) : BaseEntity(id, GiftCardRedemptionTable) {
     companion object : BaseEntityClass<GiftCardRedemptionDAO>(GiftCardRedemptionTable, GiftCardRedemptionDAO::class.java)
 
     var giftCardId by GiftCardRedemptionTable.giftCardId

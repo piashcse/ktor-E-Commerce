@@ -76,7 +76,8 @@ class AfterSalesIntegrationTest {
         user: String,
         dbPassword: String,
     ) {
-        Flyway.configure()
+        Flyway
+            .configure()
             .dataSource(jdbcUrl, user, dbPassword)
             .locations("classpath:db/migration")
             .load()
@@ -130,7 +131,8 @@ class AfterSalesIntegrationTest {
                     commissionRate = BigDecimal("10.00")
                 }
             val category =
-                ProductCategoryDAO.find { com.piashcse.database.entities.ProductCategoryTable.name eq "Electronics" }
+                ProductCategoryDAO
+                    .find { com.piashcse.database.entities.ProductCategoryTable.name eq "Electronics" }
                     .firstOrNull()
                     ?: ProductCategoryDAO.new { name = "Electronics" }
             val product =
@@ -165,12 +167,18 @@ class AfterSalesIntegrationTest {
 
         val addressId =
             kotlinx.coroutines.runBlocking {
-                ShippingAddressRepositoryImpl().createShippingAddress(
-                    customerId,
-                    ShippingAddressRequest("After", "Customer", "after@example.com", "123", "12 Main St", "Dhaka", null, "BD", "1207"),
-                ).id
+                ShippingAddressRepositoryImpl()
+                    .createShippingAddress(
+                        customerId,
+                        ShippingAddressRequest("After", "Customer", "after@example.com", "123", "12 Main St", "Dhaka", null, "BD", "1207"),
+                    ).id
             }
-        val methodId = kotlinx.coroutines.runBlocking { ShippingMethodRepositoryImpl().getShippingMethods(10, 0) }.data.first().id
+        val methodId =
+            kotlinx.coroutines
+                .runBlocking { ShippingMethodRepositoryImpl().getShippingMethods(10, 0) }
+                .data
+                .first()
+                .id
         val cart = CartRepositoryImpl()
         val orders =
             OrderRepositoryImpl(
@@ -216,11 +224,15 @@ class AfterSalesIntegrationTest {
         assertEquals(RefundStatus.PENDING, refund.status)
         assertEquals(
             1,
-            kotlinx.coroutines.runBlocking { refunds.getRefundsByOrderId(order.orderId, customerId, UserType.CUSTOMER) }.data.size,
+            kotlinx.coroutines
+                .runBlocking { refunds.getRefundsByOrderId(order.orderId, customerId, UserType.CUSTOMER) }
+                .data.size,
         )
         assertTrue(
-            kotlinx.coroutines.runBlocking { refunds.getRefundsByOrderId(order.orderId, sellerUserId, UserType.SELLER) }
-                .data.isNotEmpty(),
+            kotlinx.coroutines
+                .runBlocking { refunds.getRefundsByOrderId(order.orderId, sellerUserId, UserType.SELLER) }
+                .data
+                .isNotEmpty(),
         )
         assertNotNull(kotlinx.coroutines.runBlocking { refunds.getRefundById(refund.id, customerId, UserType.CUSTOMER) })
         val evidenced =
@@ -229,12 +241,16 @@ class AfterSalesIntegrationTest {
             }
         assertTrue(evidenced.images.orEmpty().contains("evidence-$suffix.png"))
         assertTrue(
-            kotlinx.coroutines.runBlocking { refunds.listForSeller(sellerUserId, RefundStatus.PENDING) }
-                .data.any { it.id == refund.id },
+            kotlinx.coroutines
+                .runBlocking { refunds.listForSeller(sellerUserId, RefundStatus.PENDING) }
+                .data
+                .any { it.id == refund.id },
         )
         assertTrue(
-            kotlinx.coroutines.runBlocking { refunds.listAll(RefundStatus.PENDING) }
-                .data.any { it.id == refund.id },
+            kotlinx.coroutines
+                .runBlocking { refunds.listAll(RefundStatus.PENDING) }
+                .data
+                .any { it.id == refund.id },
         )
 
         val amount = BigDecimal(refund.refundAmount ?: order.items!!.first().total)
@@ -333,8 +349,10 @@ class AfterSalesIntegrationTest {
         assertEquals(
             RefundStatus.REFUNDED,
             transaction {
-                RefundRequestDAO.find { com.piashcse.database.entities.RefundRequestTable.providerRefundId eq providerRefundId }
-                    .single().status
+                RefundRequestDAO
+                    .find { com.piashcse.database.entities.RefundRequestTable.providerRefundId eq providerRefundId }
+                    .single()
+                    .status
             },
         )
         assertFalse(kotlinx.coroutines.runBlocking { refunds.reconcileProviderRefund("missing-$suffix", "succeeded", null) })
@@ -380,15 +398,19 @@ class AfterSalesIntegrationTest {
         val requestId = requested.first().payoutRequestId
         assertNotNull(requestId)
         assertTrue(
-            kotlinx.coroutines.runBlocking {
-                payouts.sellerPayoutRequests(sellerUserId, PayoutStatus.REQUESTED, 10, 0)
-            }.data.any { it.id == requestId },
+            kotlinx.coroutines
+                .runBlocking {
+                    payouts.sellerPayoutRequests(sellerUserId, PayoutStatus.REQUESTED, 10, 0)
+                }.data
+                .any { it.id == requestId },
         )
         assertNotNull(kotlinx.coroutines.runBlocking { payouts.sellerPayoutRequestDetail(sellerUserId, requestId) })
         assertNotNull(kotlinx.coroutines.runBlocking { payouts.adminPayoutRequestDetail(requestId) })
         assertTrue(
-            kotlinx.coroutines.runBlocking { payouts.allPayoutRequests(null, null, 10, 0) }
-                .data.any { it.id == requestId },
+            kotlinx.coroutines
+                .runBlocking { payouts.allPayoutRequests(null, null, 10, 0) }
+                .data
+                .any { it.id == requestId },
         )
         val approvedPayout = kotlinx.coroutines.runBlocking { payouts.approvePayout(requested.first().id) }
         assertEquals("APPROVED", approvedPayout.status)
@@ -396,12 +418,16 @@ class AfterSalesIntegrationTest {
         assertEquals("PAID", paid.status)
         assertNotNull(kotlinx.coroutines.runBlocking { payouts.statement(sellerUserId, null, null, null) })
         assertTrue(
-            kotlinx.coroutines.runBlocking { payouts.sellerPayouts(sellerUserId, 10, 0, PayoutStatus.PAID) }
-                .data.isNotEmpty(),
+            kotlinx.coroutines
+                .runBlocking { payouts.sellerPayouts(sellerUserId, 10, 0, PayoutStatus.PAID) }
+                .data
+                .isNotEmpty(),
         )
         assertTrue(
-            kotlinx.coroutines.runBlocking { payouts.allPayouts(10, 0, PayoutStatus.PAID) }
-                .data.isNotEmpty(),
+            kotlinx.coroutines
+                .runBlocking { payouts.allPayouts(10, 0, PayoutStatus.PAID) }
+                .data
+                .isNotEmpty(),
         )
 
         // A second ledger row exercises the rejection path without disturbing
@@ -418,15 +444,16 @@ class AfterSalesIntegrationTest {
                     paymentStatus = com.piashcse.constants.PaymentStatus.COMPLETED
                 }
             rejectPayoutId =
-                SellerPayoutDAO.new {
-                    this.sellerId = sellerId.entityID(com.piashcse.database.entities.SellerTable)
-                    this.orderId = rejectOrder.id
-                    subTotal = BigDecimal("20.00")
-                    commissionAmount = BigDecimal("2.00")
-                    payoutAmount = BigDecimal("18.00")
-                    currency = "USD"
-                    status = "PENDING"
-                }.id.value
+                SellerPayoutDAO
+                    .new {
+                        this.sellerId = sellerId.entityID(com.piashcse.database.entities.SellerTable)
+                        this.orderId = rejectOrder.id
+                        subTotal = BigDecimal("20.00")
+                        commissionAmount = BigDecimal("2.00")
+                        payoutAmount = BigDecimal("18.00")
+                        currency = "USD"
+                        status = "PENDING"
+                    }.id.value
         }
         val rejectRequest =
             kotlinx.coroutines.runBlocking {

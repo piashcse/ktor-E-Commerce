@@ -132,7 +132,8 @@ private fun pageRequest(
     return PageRequest(
         limit = query.intParam("limit", defaultPerPage).coerceIn(1, maxPerPage),
         offset =
-            query.intParam("offset", AppConstants.Pagination.DEFAULT_OFFSET)
+            query
+                .intParam("offset", AppConstants.Pagination.DEFAULT_OFFSET)
                 .coerceIn(0, AppConstants.Pagination.MAX_OFFSET),
     )
 }
