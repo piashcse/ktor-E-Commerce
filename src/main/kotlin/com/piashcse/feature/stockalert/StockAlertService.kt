@@ -2,7 +2,9 @@ package com.piashcse.feature.stockalert
 
 import com.piashcse.constants.ProductStatus
 import com.piashcse.database.entities.ProductDAO
+import com.piashcse.database.entities.ProductTable
 import com.piashcse.database.entities.ProductVariantDAO
+import com.piashcse.database.entities.ProductVariantTable
 import com.piashcse.database.entities.StockAlertDAO
 import com.piashcse.database.entities.StockAlertTable
 import com.piashcse.database.entities.UserTable
@@ -13,6 +15,7 @@ import com.piashcse.utils.extension.query
 import com.piashcse.utils.extension.throwNotFound
 import com.piashcse.utils.validator.ValidationException
 import kotlinx.serialization.Serializable
+import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.isNull
@@ -61,8 +64,7 @@ class StockAlertService {
         }
 
         val userEntityId = userId.entityID(UserTable)
-        val variantEntityId =
-            request.variantId?.entityID(com.piashcse.database.entities.ProductVariantTable)
+        val variantEntityId = request.variantId?.entityID(ProductVariantTable)
         val existing =
             StockAlertDAO.find {
                 (StockAlertTable.userId eq userEntityId) and
@@ -94,14 +96,12 @@ class StockAlertService {
         productId: String,
     ): Boolean =
         query {
-            val alerts =
+            deleteAlerts(
                 StockAlertDAO.find {
                     (StockAlertTable.userId eq userId.entityID(UserTable)) and
-                        (StockAlertTable.productId eq productId.entityID(com.piashcse.database.entities.ProductTable))
-                }.toList()
-            if (alerts.isEmpty()) return@query false
-            alerts.forEach { it.delete() }
-            true
+                        (StockAlertTable.productId eq productId.entityID(ProductTable))
+                }.toList(),
+            )
         }
 
     /**
@@ -118,24 +118,27 @@ class StockAlertService {
                 if (variantId == null) {
                     StockAlertTable.variantId.isNull()
                 } else {
-                    StockAlertTable.variantId eq
-                        variantId.entityID(com.piashcse.database.entities.ProductVariantTable)
+                    StockAlertTable.variantId eq variantId.entityID(ProductVariantTable)
                 }
-            val alerts =
+            deleteAlerts(
                 StockAlertDAO.find {
                     (StockAlertTable.userId eq userId.entityID(UserTable)) and
-                        (StockAlertTable.productId eq productId.entityID(com.piashcse.database.entities.ProductTable)) and
+                        (StockAlertTable.productId eq productId.entityID(ProductTable)) and
                         variantCondition
-                }.toList()
-            if (alerts.isEmpty()) return@query false
-            alerts.forEach { it.delete() }
-            true
+                }.toList(),
+            )
         }
+
+    private fun deleteAlerts(alerts: List<StockAlertDAO>): Boolean {
+        if (alerts.isEmpty()) return false
+        alerts.forEach { it.delete() }
+        return true
+    }
 
     suspend fun list(userId: String): List<StockAlertResponse> =
         query {
             StockAlertDAO.find { StockAlertTable.userId eq userId.entityID(UserTable) }
-                .orderBy(StockAlertTable.createdAt to org.jetbrains.exposed.v1.core.SortOrder.DESC)
+                .orderBy(StockAlertTable.createdAt to SortOrder.DESC)
                 .map { it.toResponse() }
         }
 

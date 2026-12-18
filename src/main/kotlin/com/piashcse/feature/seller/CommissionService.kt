@@ -165,16 +165,13 @@ class CommissionService {
         val products = ProductDAO.find { ProductTable.id inList productIds }.associateBy { it.id.value }
         val rules = CommissionRuleDAO.find { CommissionRuleTable.isActive eq true }.toList()
         val inclusiveTax =
-            items.filter { it.taxInclusive }
-                .fold(BigDecimal.ZERO) { acc, item -> acc.add(item.taxAmount) }
+            items.fold(BigDecimal.ZERO) { acc, item ->
+                if (item.taxInclusive) acc.add(item.taxAmount) else acc
+            }
         // Only seller-funded discounts (coupons/promotions) reduce the seller's
         // base. Wallet points/credit and gift cards are platform payment
         // instruments and must not change commission.
-        val sellerFundedDiscount =
-            order.discountAmount
-                .subtract(order.walletDiscount)
-                .subtract(order.giftCardDiscount)
-                .max(BigDecimal.ZERO)
+        val sellerFundedDiscount = SellerTotals.sellerFundedDiscount(order)
         val netTotal =
             order.subTotal
                 .subtract(sellerFundedDiscount)
@@ -341,7 +338,15 @@ class CommissionService {
         return persisted + fallback
     }
 
-    private fun versionForTx(ruleId: String): Int? = versionsByRuleTx()[ruleId] ?: versionFallback[ruleId]
+    private fun versionForTx(ruleId: String): Int? {
+        val fallback = versionFallback[ruleId]
+        if (!SellerSchemaSupport.tableExists("commission_rule_version")) return fallback
+        val persisted =
+            CommissionRuleVersionDAO.find {
+                CommissionRuleVersionTable.ruleId eq ruleId.entityID(CommissionRuleTable)
+            }.firstOrNull()?.version
+        return fallback ?: persisted
+    }
 
     private fun setVersionTx(
         ruleId: String,

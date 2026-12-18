@@ -47,12 +47,7 @@ internal object RefundEffects {
         // Full refund is decided by quantities, not a cash sum. Wallet/gift
         // payments make the cash total smaller than order.total even when every
         // unit has been returned.
-        val refundedByItem =
-            RefundRequestDAO.find {
-                (RefundRequestTable.orderId eq order.id) and
-                    (RefundRequestTable.status eq RefundStatus.REFUNDED)
-            }.groupBy { it.orderItemId.value }
-                .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+        val refundedByItem = refundedQuantitiesByItem(order)
         val fullyRefunded =
             OrderItemDAO.itemsForOrder(order.id).all { item ->
                 (refundedByItem[item.id.value] ?: 0) >= item.quantity
@@ -117,12 +112,7 @@ internal object RefundEffects {
         )
         if (!full) return
 
-        val alreadyRefundedByItem =
-            RefundRequestDAO.find {
-                (RefundRequestTable.orderId eq order.id) and
-                    (RefundRequestTable.status eq RefundStatus.REFUNDED)
-            }.groupBy { it.orderItemId.value }
-                .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+        val alreadyRefundedByItem = refundedQuantitiesByItem(order)
         OrderItemDAO.itemsForOrder(order.id).forEach { item ->
             val remaining = (item.quantity - (alreadyRefundedByItem[item.id.value] ?: 0)).coerceAtLeast(0)
             if (remaining > 0) {
@@ -133,6 +123,13 @@ internal object RefundEffects {
             reverseOrderPaymentEffects(order)
         }
     }
+
+    private fun refundedQuantitiesByItem(order: OrderDAO): Map<String, Int> =
+        RefundRequestDAO.find {
+            (RefundRequestTable.orderId eq order.id) and
+                (RefundRequestTable.status eq RefundStatus.REFUNDED)
+        }.groupBy { it.orderItemId.value }
+            .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
 
     private fun reverseOrderPaymentEffects(order: OrderDAO) {
         order.paymentStatus = PaymentStatus.REFUNDED

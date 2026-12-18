@@ -20,6 +20,7 @@ import com.piashcse.utils.common.DateTimes
 import com.piashcse.utils.extension.entityID
 import com.piashcse.utils.extension.query
 import com.piashcse.utils.extension.readQuery
+import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greaterEq
@@ -167,23 +168,34 @@ class AnalyticsRepositoryImpl : AnalyticsRepository {
         end: LocalDateTime,
     ): Map<AnalyticsEventType, Set<String>> =
         readQuery {
-            listOf(
-                AnalyticsEventType.PAGE_VIEW,
-                AnalyticsEventType.PRODUCT_VIEW,
-                AnalyticsEventType.ADD_TO_CART,
-                AnalyticsEventType.CHECKOUT_START,
-            ).associateWith { type ->
-                AnalyticsEventTable.select(AnalyticsEventTable.sessionId)
-                    .withDistinct()
-                    .where {
-                        (AnalyticsEventTable.occurredAt greaterEq start) and
-                            (AnalyticsEventTable.occurredAt lessEq end) and
-                            (AnalyticsEventTable.eventType eq type)
-                    }
-                    .map { it[AnalyticsEventTable.sessionId] }
-                    .toSet()
-            }
+            val types =
+                listOf(
+                    AnalyticsEventType.PAGE_VIEW,
+                    AnalyticsEventType.PRODUCT_VIEW,
+                    AnalyticsEventType.ADD_TO_CART,
+                    AnalyticsEventType.CHECKOUT_START,
+                )
+            val sessions = types.associateWith { mutableSetOf<String>() }
+            AnalyticsEventTable.select(AnalyticsEventTable.eventType, AnalyticsEventTable.sessionId)
+                .withDistinct()
+                .where {
+                    (AnalyticsEventTable.occurredAt greaterEq start) and
+                        (AnalyticsEventTable.occurredAt lessEq end) and
+                        (AnalyticsEventTable.eventType inList types)
+                }.forEach { row ->
+                    sessions.getValue(row[AnalyticsEventTable.eventType]).add(row[AnalyticsEventTable.sessionId])
+                }
+            sessions
         }
+
+    private fun completedOrderRange(
+        start: LocalDateTime,
+        end: LocalDateTime,
+    ): Op<Boolean> =
+        (OrderTable.paymentStatus eq PaymentStatus.COMPLETED) and
+            (OrderTable.status neq OrderStatus.CANCELED) and
+            (OrderTable.createdAt greaterEq start) and
+            (OrderTable.createdAt lessEq end)
 
     override suspend fun purchaseSessions(
         start: LocalDateTime,
@@ -197,10 +209,7 @@ class AnalyticsRepositoryImpl : AnalyticsRepository {
             trackedSessions.toList().chunked(500).flatMap { chunk ->
                 OrderTable.select(OrderTable.attributionSessionId)
                     .where {
-                        (OrderTable.paymentStatus eq PaymentStatus.COMPLETED) and
-                            (OrderTable.status neq OrderStatus.CANCELED) and
-                            (OrderTable.createdAt greaterEq start) and
-                            (OrderTable.createdAt lessEq end) and
+                        completedOrderRange(start, end) and
                             (OrderTable.attributionSessionId inList chunk)
                     }
                     .mapNotNull { it[OrderTable.attributionSessionId] }
@@ -219,12 +228,7 @@ class AnalyticsRepositoryImpl : AnalyticsRepository {
                     OrderTable.attributionCampaign,
                     OrderTable.total,
                     OrderTable.fxRate,
-                ).where {
-                    (OrderTable.paymentStatus eq PaymentStatus.COMPLETED) and
-                        (OrderTable.status neq OrderStatus.CANCELED) and
-                        (OrderTable.createdAt greaterEq start) and
-                        (OrderTable.createdAt lessEq end)
-                }.map {
+                ).where { completedOrderRange(start, end) }.map {
                     AnalyticsAttributionOrder(
                         source = it[OrderTable.attributionSource],
                         medium = it[OrderTable.attributionMedium],
@@ -266,10 +270,7 @@ class AnalyticsRepositoryImpl : AnalyticsRepository {
     ): List<AnalyticsOrderRef> =
         readQuery {
             OrderTable.select(OrderTable.id, OrderTable.fxRate, OrderTable.attributionSessionId).where {
-                (OrderTable.paymentStatus eq PaymentStatus.COMPLETED) and
-                    (OrderTable.status neq OrderStatus.CANCELED) and
-                    (OrderTable.createdAt greaterEq start) and
-                    (OrderTable.createdAt lessEq end)
+                completedOrderRange(start, end)
             }.map {
                 AnalyticsOrderRef(
                     id = it[OrderTable.id].value,

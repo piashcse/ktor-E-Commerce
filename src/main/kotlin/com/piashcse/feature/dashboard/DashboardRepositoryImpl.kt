@@ -32,33 +32,7 @@ class DashboardRepositoryImpl : DashboardRepository {
                     .orderBy(ProductTable.totalSales to SortOrder.DESC)
                     .limit(maxResults)
                     .toList()
-            if (topProducts.isEmpty()) return@readQuery emptyList<TopProductResponse>()
-
-            val productIds = topProducts.map { it.id }
-            val revenueByProduct = DashboardRevenue.productRevenueByProduct(productIds)
-
-            val inventoryMap =
-                if (productIds.isNotEmpty()) {
-                    InventoryDAO.find { InventoryTable.productId inList productIds }
-                        .groupBy { it.productId.value }
-                        .mapValues { (_, rows) -> rows.sumOf { it.stockQuantity } }
-                } else {
-                    emptyMap()
-                }
-
-            topProducts.map { p ->
-                val topStock = inventoryMap[p.id.value] ?: 0
-                TopProductResponse(
-                    p.id.value,
-                    p.name,
-                    p.sku,
-                    p.totalSales,
-                    Money.str(revenueByProduct[p.id.value] ?: BigDecimal.ZERO),
-                    topStock,
-                    Money.str(p.rating),
-                    p.status.name.lowercase(),
-                )
-            }
+            DashboardRevenue.topProductResponses(topProducts)
         }
 
     // Dashboard aggregates intentionally run in one read transaction; splitting the

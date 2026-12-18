@@ -62,8 +62,8 @@ class NotificationRepositoryImpl(
                 // user-visible notifications.
                 q.andWhere { NotificationTable.type neq PREFS_TYPE }
                 if (unreadOnly) q.andWhere { NotificationTable.isRead eq false }
+                q.orderBy(NotificationTable.createdAt to SortOrder.DESC)
             }
-            .also { q -> q.orderBy(NotificationTable.createdAt to SortOrder.DESC) }
             .toPaginatedResponse(limit, offset) { NotificationDAO.wrapRow(it).toResponse() }
     }
 

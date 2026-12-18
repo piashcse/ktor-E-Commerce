@@ -26,6 +26,7 @@ import com.piashcse.model.request.UpdateShopRequest
 import com.piashcse.model.response.ShopResponse
 import com.piashcse.service.CatalogCache
 import com.piashcse.utils.common.PaginatedResponse
+import com.piashcse.utils.common.PaginationMetadata
 import com.piashcse.utils.extension.*
 import com.piashcse.utils.validator.ConflictException
 import com.piashcse.utils.validator.ForbiddenException
@@ -46,6 +47,8 @@ import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 
 class ShopRepositoryImpl : ShopRepository {
+    private fun searchPattern(term: String) = "%${term.trim().lowercase().escapeLike()}%"
+
     override suspend fun createShop(
         userId: String,
         shopRequest: ShopRequest,
@@ -207,7 +210,7 @@ class ShopRepositoryImpl : ShopRepository {
         }
         category?.let { andWhere { ShopTable.categoryId eq it.entityID(ShopCategoryTable) } }
         search?.takeIf { it.isNotBlank() }?.let { term ->
-            val pattern = "%${term.trim().lowercase().escapeLike()}%"
+            val pattern = searchPattern(term)
             andWhere {
                 (ShopTable.name.lowerCase() like pattern) or
                     (ShopTable.description.lowerCase() like pattern)
@@ -257,7 +260,7 @@ class ShopRepositoryImpl : ShopRepository {
             val shops = ShopTable.selectAll()
             status?.let { shops.andWhere { ShopTable.status eq it } }
             search?.takeIf { it.isNotBlank() }?.let { term ->
-                val pattern = "%${term.trim().lowercase().escapeLike()}%"
+                val pattern = searchPattern(term)
                 shops.andWhere { ShopTable.name.lowerCase() like pattern }
             }
             val (total, rows) =
@@ -275,7 +278,7 @@ class ShopRepositoryImpl : ShopRepository {
                     val seller = sellers[shop.id.value]
                     shop.toShopResponse(users[seller?.userId?.value]?.email, seller?.kycStatus, includeInternal = true)
                 },
-                com.piashcse.utils.common.PaginationMetadata(total, limit, offset),
+                PaginationMetadata(total, limit, offset),
             )
         }
 

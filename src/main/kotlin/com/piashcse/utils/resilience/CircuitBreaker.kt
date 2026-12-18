@@ -92,7 +92,7 @@ object Retry {
         repeat(attempts) { index ->
             try {
                 return block(index + 1)
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 last = e

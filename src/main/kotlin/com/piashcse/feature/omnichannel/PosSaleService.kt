@@ -48,7 +48,6 @@ import com.piashcse.utils.extension.readQuery
 import com.piashcse.utils.extension.requireSellerByUserId
 import com.piashcse.utils.extension.throwNotFound
 import com.piashcse.utils.validator.ConflictException
-import com.piashcse.utils.validator.ForbiddenException
 import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
@@ -76,17 +75,15 @@ class PosSaleService(
         val result =
             try {
                 query {
-                    val seller = requireSellerByUserId(sellerUserId)
-                    val shopId = seller.shopId ?: throw ValidationException("Seller has no shop")
+                    val shopId = requireSellerShop(sellerUserId)
                     requireOperationalShop(shopId.value)
                     if (request.paymentMethod in listOf(PaymentMethod.CREDIT_CARD, PaymentMethod.PAYPAL)) {
                         throw ValidationException("POS card/PayPal processing is not configured; use COD or bank transfer")
                     }
-                    posIdempotencyKey(shopId.value, request.idempotencyKey)?.let { key ->
-                        findIdempotentPosSale(shopId.value, request.idempotencyKey)?.let {
-                            return@query it.toOrderResponse(includeSensitive = false)
+                    posIdempotencyKey(shopId.value, request.idempotencyKey)?.let {
+                        findIdempotentPosSale(shopId.value, request.idempotencyKey)?.let { order ->
+                            return@query order.toOrderResponse(includeSensitive = false)
                         }
-                        if (key.length > 100) throw ValidationException("idempotencyKey cannot exceed 100 characters")
                     }
                     val session = resolvePosSession(shopId.value, request.posSessionId)
                     val requestedWarehouseId = request.warehouseId
@@ -184,24 +181,19 @@ class PosSaleService(
         session: PosSessionDAO?,
     ): WarehouseDAO? {
         val resolvedId = warehouseId?.takeIf { it.isNotBlank() } ?: session?.warehouseId?.value
-        return resolvedId?.let { id ->
-            val row = WarehouseDAO.findById(id) ?: throw ValidationException("Warehouse not found")
-            if (row.shopId.value != shopId) throw ForbiddenException("Warehouse belongs to another shop")
-            if (!row.isActive) throw ValidationException("Warehouse is inactive")
-            if (!row.supportsPos) throw ValidationException("Warehouse does not support POS")
-            row
-        }
+        return resolvedId?.let { requirePosWarehouse(it, shopId) }
     }
 
     private fun loadPosCatalog(
         shopId: String,
         items: List<PosSaleItem>,
     ): PosCatalog {
+        val productIds = items.map { it.productId }.distinct()
         val products =
             ProductDAO.find {
-                ProductTable.id.inList(items.map { it.productId.entityID(ProductTable) })
+                ProductTable.id.inList(productIds.map { it.entityID(ProductTable) })
             }.associateBy { it.id.value }
-        if (products.size != items.map { it.productId }.distinct().size) {
+        if (products.size != productIds.size) {
             throw ValidationException("One or more products were not found")
         }
         if (products.values.any { it.shopId?.value != shopId }) {
@@ -258,6 +250,43 @@ class PosSaleService(
         }
     }
 
+    private fun ProductDAO.decrementPosStock(
+        warehouse: WarehouseDAO?,
+        variant: ProductVariantDAO?,
+        quantity: Int,
+        sellerUserId: String,
+        orderId: String,
+    ) {
+        if (warehouse != null) {
+            decrementStockAt(
+                warehouse.id.value,
+                variant?.id?.value,
+                quantity,
+                reason = "POS_SALE",
+                actorUserId = sellerUserId,
+                referenceType = "ORDER",
+                referenceId = orderId,
+            )
+        } else if (variant == null) {
+            decrementStock(
+                quantity,
+                reason = "POS_SALE",
+                actorUserId = sellerUserId,
+                referenceType = "ORDER",
+                referenceId = orderId,
+            )
+        } else {
+            decrementStockFor(
+                variant.id.value,
+                quantity,
+                reason = "POS_SALE",
+                actorUserId = sellerUserId,
+                referenceType = "ORDER",
+                referenceId = orderId,
+            )
+        }
+    }
+
     @Suppress("LongMethod")
     private fun completePosSale(
         sellerUserId: String,
@@ -302,34 +331,7 @@ class PosSaleService(
             val unit = Money.scale2(PricingService.unitPriceUsd(product, variant))
             val lineTotal = Money.scale2(unit.multiply(BigDecimal(item.quantity)))
             if (!product.isDigital) {
-                if (warehouse != null) {
-                    product.decrementStockAt(
-                        warehouse.id.value,
-                        variant?.id?.value,
-                        item.quantity,
-                        reason = "POS_SALE",
-                        actorUserId = sellerUserId,
-                        referenceType = "ORDER",
-                        referenceId = order.id.value,
-                    )
-                } else if (variant == null) {
-                    product.decrementStock(
-                        item.quantity,
-                        reason = "POS_SALE",
-                        actorUserId = sellerUserId,
-                        referenceType = "ORDER",
-                        referenceId = order.id.value,
-                    )
-                } else {
-                    product.decrementStockFor(
-                        variant.id.value,
-                        item.quantity,
-                        reason = "POS_SALE",
-                        actorUserId = sellerUserId,
-                        referenceType = "ORDER",
-                        referenceId = order.id.value,
-                    )
-                }
+                product.decrementPosStock(warehouse, variant, item.quantity, sellerUserId, order.id.value)
             }
             product.addSales(item.quantity)
             val quote =
@@ -400,8 +402,7 @@ class PosSaleService(
         orderId: String,
     ): String =
         query {
-            val seller = requireSellerByUserId(sellerUserId)
-            val shopId = seller.shopId ?: throw ValidationException("Seller has no shop")
+            val shopId = requireSellerShop(sellerUserId)
             val order =
                 OrderDAO.find {
                     (OrderTable.id eq orderId.entityID(OrderTable)) and
@@ -457,11 +458,10 @@ class PosSaleService(
         offset: Int,
     ): PaginatedResponse<OrderResponse> =
         readQuery {
-            val seller = requireSellerByUserId(sellerUserId)
-            val shopId = seller.shopId?.value ?: throw ValidationException("Seller has no shop")
+            val shopId = requireSellerShop(sellerUserId)
             OrderTable.selectAll()
                 .andWhere {
-                    (OrderTable.shopId eq shopId.entityID(ShopTable)) and
+                    (OrderTable.shopId eq shopId) and
                         (OrderTable.fulfillmentType eq FulfillmentType.POS)
                 }
                 .orderBy(OrderTable.createdAt to SortOrder.DESC)

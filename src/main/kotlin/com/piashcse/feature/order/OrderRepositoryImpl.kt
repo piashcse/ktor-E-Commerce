@@ -19,6 +19,26 @@ import java.util.*
 class OrderRepositoryImpl(
     private val placement: OrderPlacementService,
 ) : OrderRepository {
+    private val statusChangedEvents =
+        setOf(OrderStatus.SHIPPED, OrderStatus.DELIVERED, OrderStatus.RECEIVED, OrderStatus.CANCELED)
+
+    private fun findOrderForUpdate(orderId: String): OrderDAO =
+        OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
+            .forUpdate()
+            .firstOrNull()
+            ?: throw ValidationException(Message.Orders.NOT_FOUND)
+
+    private fun OrderDAO.isOfflineConfirmedShipment(): Boolean = status == OrderStatus.CONFIRMED && paymentMethod in offlinePaymentMethods
+
+    private fun OrderDAO.toStatusResponse(userType: UserType?): OrderResponse {
+        val forCustomer = userType == UserType.CUSTOMER
+        return toOrderResponse(
+            OrderItemDAO.itemsForOrder(id).toItemResponses(),
+            includeSensitive = forCustomer,
+            forCustomer = forCustomer,
+        )
+    }
+
     override suspend fun placeOrder(
         userId: String,
         checkoutRequest: CheckoutRequest,
@@ -66,19 +86,13 @@ class OrderRepositoryImpl(
                 userId.requireNotBlank("User ID")
                 orderId.requireNotBlank("Order ID")
 
-                val order =
-                    OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
-                        .forUpdate()
-                        .firstOrNull()
-                        ?: throw ValidationException(Message.Orders.NOT_FOUND)
+                val order = findOrderForUpdate(orderId)
                 val user = UserDAO.findById(userId) ?: throw ValidationException(Message.Errors.NOT_FOUND)
 
                 requireOrderAccess(order.userId.value, order.shopId?.value, userId, user.userType)
 
                 val offlineShipment =
-                    status == OrderStatus.SHIPPED &&
-                        order.status == OrderStatus.CONFIRMED &&
-                        order.paymentMethod in listOf(PaymentMethod.COD, PaymentMethod.BANK_TRANSFER)
+                    status == OrderStatus.SHIPPED && order.isOfflineConfirmedShipment()
                 if (!OrderStatus.canTransitionTo(order.status, status) && !offlineShipment) {
                     throw ValidationException(Message.Orders.INVALID_STATUS)
                 }
@@ -109,14 +123,10 @@ class OrderRepositoryImpl(
                     }
                     OrderStatusHistory.log(order.id.value, status, "Status updated by user", userId)
                 }
-                if (status in setOf(OrderStatus.SHIPPED, OrderStatus.DELIVERED, OrderStatus.RECEIVED, OrderStatus.CANCELED)) {
+                if (status in statusChangedEvents) {
                     OrderEvents.statusChangedTx(order, fromStatus, status, order.trackingNumber)
                 }
-                order.toOrderResponse(
-                    OrderItemDAO.itemsForOrder(order.id).toItemResponses(),
-                    includeSensitive = user.userType == UserType.CUSTOMER,
-                    forCustomer = user.userType == UserType.CUSTOMER,
-                )
+                order.toStatusResponse(user.userType)
             }
         CatalogCache.invalidate()
         return result
@@ -133,11 +143,7 @@ class OrderRepositoryImpl(
                 orderId.requireNotBlank("Order ID")
                 if (reason.isBlank()) throw ValidationException(Message.Orders.CANCEL_REASON_REQUIRED)
 
-                val order =
-                    OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
-                        .forUpdate()
-                        .firstOrNull()
-                        ?: throw ValidationException(Message.Orders.NOT_FOUND)
+                val order = findOrderForUpdate(orderId)
 
                 requireOrderAccess(order.userId.value, order.shopId?.value, userId, userType)
                 if (!OrderStatus.canBeCanceled(order.status)) throw ValidationException(Message.Orders.CANNOT_CANCEL)
@@ -145,11 +151,7 @@ class OrderRepositoryImpl(
                 val fromStatus = order.status
                 OrderCancellation.cancel(order, notes = reason, changedBy = userId)
                 OrderEvents.statusChangedTx(order, fromStatus, OrderStatus.CANCELED)
-                order.toOrderResponse(
-                    OrderItemDAO.itemsForOrder(order.id).toItemResponses(),
-                    includeSensitive = userType == UserType.CUSTOMER,
-                    forCustomer = userType == UserType.CUSTOMER,
-                )
+                order.toStatusResponse(userType)
             }
         CatalogCache.invalidate()
         return result
@@ -163,16 +165,10 @@ class OrderRepositoryImpl(
         trackingNumber.requireNotBlank("Tracking number")
         val result =
             query {
-                val order =
-                    OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
-                        .forUpdate()
-                        .firstOrNull()
-                        ?: throw ValidationException(Message.Orders.NOT_FOUND)
+                val order = findOrderForUpdate(orderId)
                 val user = UserDAO.findById(userId) ?: throw ValidationException(Message.Errors.NOT_FOUND)
                 requireOrderAccess(order.userId.value, order.shopId?.value, userId, user.userType)
-                val offlineShipment =
-                    order.status == OrderStatus.CONFIRMED &&
-                        order.paymentMethod in listOf(PaymentMethod.COD, PaymentMethod.BANK_TRANSFER)
+                val offlineShipment = order.isOfflineConfirmedShipment()
                 if (!OrderStatus.canTransitionTo(order.status, OrderStatus.SHIPPED) && !offlineShipment) {
                     throw ValidationException(Message.Orders.INVALID_STATUS)
                 }
@@ -182,10 +178,7 @@ class OrderRepositoryImpl(
                 order.trackingNumber = trackingNumber
                 OrderStatusHistory.log(order.id.value, OrderStatus.SHIPPED, "Shipped via $trackingNumber", userId)
                 OrderEvents.statusChangedTx(order, fromStatus, OrderStatus.SHIPPED, trackingNumber)
-                order.toOrderResponse(
-                    OrderItemDAO.itemsForOrder(order.id).toItemResponses(),
-                    includeSensitive = false,
-                )
+                order.toStatusResponse(null)
             }
         CatalogCache.invalidate()
         return result

@@ -177,10 +177,14 @@ class CmsService(
         value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
     private fun validateSlug(slug: String) {
-        if (!slug.matches(Regex("^[a-z0-9]+(?:-[a-z0-9]+)*$"))) {
+        if (!slugPattern.matches(slug)) {
             throw FieldValidationException(
                 listOf(FieldViolation("slug", "Slug must be lowercase letters, digits and hyphens")),
             )
         }
+    }
+
+    private companion object {
+        val slugPattern = Regex("^[a-z0-9]+(?:-[a-z0-9]+)*$")
     }
 }

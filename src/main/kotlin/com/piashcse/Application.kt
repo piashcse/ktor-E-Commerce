@@ -166,14 +166,14 @@ private fun Application.startWorkerReconciliation(bindings: List<WorkerBinding>)
     fun reconcile() {
         bindings.forEach { binding ->
             val leader = DatabaseLeadership.isLeader(binding.name)
-            if (!leader && binding.name in started) {
-                runCatching { binding.stop() }.onFailure { appLog.warn("Failed to stop worker '${binding.name}'", it) }
-                started.remove(binding.name)
-                appLog.warn("Stopped worker '${binding.name}' after leadership loss")
-                AppMetrics.workerLeadershipChanges.increment()
-            }
-            if (!DatabaseLeadership.isLeader(binding.name) && binding.name !in started) {
-                if (DatabaseLeadership.tryAcquire(binding.name, binding.lockId)) {
+            if (!leader) {
+                if (binding.name in started) {
+                    runCatching { binding.stop() }.onFailure { appLog.warn("Failed to stop worker '${binding.name}'", it) }
+                    started.remove(binding.name)
+                    appLog.warn("Stopped worker '${binding.name}' after leadership loss")
+                    AppMetrics.workerLeadershipChanges.increment()
+                }
+                if (binding.name !in started && DatabaseLeadership.tryAcquire(binding.name, binding.lockId)) {
                     runCatching { binding.start() }
                         .onSuccess {
                             started.add(binding.name)

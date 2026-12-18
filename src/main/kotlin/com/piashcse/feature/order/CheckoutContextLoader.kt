@@ -117,63 +117,21 @@ internal object CheckoutContextLoader {
         checkoutRequest: CheckoutRequest,
     ): Fulfillment {
         val pickup = checkoutRequest.fulfillmentType == FulfillmentType.PICKUP
-        val pickupWarehouse =
-            if (pickup) {
-                val id =
-                    checkoutRequest.pickupWarehouseId?.takeIf { it.isNotBlank() }
-                        ?: throw ValidationException("pickupWarehouseId is required for pickup orders")
-                val warehouse =
-                    WarehouseDAO.findById(id)
-                        ?: throw ValidationException("Pickup location not found")
-                if (!warehouse.isActive || !warehouse.supportsPickup) {
-                    throw ValidationException("Pickup location is not available")
-                }
-                warehouse
-            } else {
-                null
-            }
-
-        val shippingAddress =
-            if (pickup) {
-                null
-            } else {
-                val address =
-                    ShippingAddressDAO.findById(
-                        checkoutRequest.shippingAddressId
-                            ?: throw ValidationException(Message.Orders.SHIPPING_ADDRESS_NOT_FOUND),
-                    ) ?: throw ValidationException(Message.Orders.SHIPPING_ADDRESS_NOT_FOUND)
-                if (address.userId.value != userId) {
-                    throw ValidationException(Message.Orders.SHIPPING_ADDRESS_UNAUTHORIZED)
-                }
-                address
-            }
+        val pickupWarehouse = if (pickup) resolvePickupWarehouse(checkoutRequest) else null
+        val shippingAddress = if (pickup) null else resolveShippingAddress(userId, checkoutRequest)
         val shippingMethod =
             if (pickup) {
                 CheckoutShipping("PICKUP", BigDecimal.ZERO.setScale(2))
             } else {
-                val method =
-                    ShippingMethodDAO.findById(
-                        checkoutRequest.shippingMethodId
-                            ?: throw ValidationException(Message.Orders.SHIPPING_METHOD_NOT_FOUND),
-                    ) ?: throw ValidationException(Message.Orders.SHIPPING_METHOD_NOT_FOUND)
-                if (!method.isAvailable()) throw ValidationException(Message.Orders.SHIPPING_METHOD_NOT_FOUND)
-                CheckoutShipping(method.name, method.price, method.shopId?.value, method.id.value)
+                resolveShippingMethod(checkoutRequest)
             }
         val fullAddress =
             if (pickupWarehouse != null) {
-                buildString {
-                    append("Pickup at ${pickupWarehouse.name}\n")
-                    append("${pickupWarehouse.address ?: ""}, ${pickupWarehouse.city ?: ""}\n")
-                    append(pickupWarehouse.country ?: "")
-                }
+                formatPickupAddress(pickupWarehouse)
             } else {
-                val address = shippingAddress ?: throw ValidationException(Message.Orders.SHIPPING_ADDRESS_NOT_FOUND)
-                buildString {
-                    append("${address.firstName} ${address.lastName}\n")
-                    append("${address.streetAddress}, ${address.city}, ${address.state ?: ""}\n")
-                    append("${address.country}, ${address.zipCode}\n")
-                    append("Phone: ${maskPhone(address.phoneNumber)}")
-                }
+                formatShippingAddress(
+                    shippingAddress ?: throw ValidationException(Message.Orders.SHIPPING_ADDRESS_NOT_FOUND),
+                )
             }
         val taxCountry =
             pickupWarehouse?.country ?: shippingAddress?.country
@@ -188,6 +146,59 @@ internal object CheckoutContextLoader {
             taxRegion = if (pickup) null else shippingAddress?.state,
         )
     }
+
+    private fun resolvePickupWarehouse(checkoutRequest: CheckoutRequest): WarehouseDAO {
+        val id =
+            checkoutRequest.pickupWarehouseId?.takeIf { it.isNotBlank() }
+                ?: throw ValidationException("pickupWarehouseId is required for pickup orders")
+        val warehouse =
+            WarehouseDAO.findById(id)
+                ?: throw ValidationException("Pickup location not found")
+        if (!warehouse.isActive || !warehouse.supportsPickup) {
+            throw ValidationException("Pickup location is not available")
+        }
+        return warehouse
+    }
+
+    private fun resolveShippingAddress(
+        userId: String,
+        checkoutRequest: CheckoutRequest,
+    ): ShippingAddressDAO {
+        val address =
+            ShippingAddressDAO.findById(
+                checkoutRequest.shippingAddressId
+                    ?: throw ValidationException(Message.Orders.SHIPPING_ADDRESS_NOT_FOUND),
+            ) ?: throw ValidationException(Message.Orders.SHIPPING_ADDRESS_NOT_FOUND)
+        if (address.userId.value != userId) {
+            throw ValidationException(Message.Orders.SHIPPING_ADDRESS_UNAUTHORIZED)
+        }
+        return address
+    }
+
+    private fun resolveShippingMethod(checkoutRequest: CheckoutRequest): CheckoutShipping {
+        val method =
+            ShippingMethodDAO.findById(
+                checkoutRequest.shippingMethodId
+                    ?: throw ValidationException(Message.Orders.SHIPPING_METHOD_NOT_FOUND),
+            ) ?: throw ValidationException(Message.Orders.SHIPPING_METHOD_NOT_FOUND)
+        if (!method.isAvailable()) throw ValidationException(Message.Orders.SHIPPING_METHOD_NOT_FOUND)
+        return CheckoutShipping(method.name, method.price, method.shopId?.value, method.id.value)
+    }
+
+    private fun formatPickupAddress(warehouse: WarehouseDAO): String =
+        buildString {
+            append("Pickup at ${warehouse.name}\n")
+            append("${warehouse.address ?: ""}, ${warehouse.city ?: ""}\n")
+            append(warehouse.country ?: "")
+        }
+
+    private fun formatShippingAddress(address: ShippingAddressDAO): String =
+        buildString {
+            append("${address.firstName} ${address.lastName}\n")
+            append("${address.streetAddress}, ${address.city}, ${address.state ?: ""}\n")
+            append("${address.country}, ${address.zipCode}\n")
+            append("Phone: ${maskPhone(address.phoneNumber)}")
+        }
 
     private fun loadCartCatalog(cartItems: List<CartItemDAO>): Pair<Map<String, ProductDAO>, Map<String, ProductVariantDAO>> {
         val productsMap =
@@ -207,12 +218,10 @@ internal object CheckoutContextLoader {
     }
 
     private fun validateShopsApproved(shopIds: Set<String>) {
+        if (shopIds.isEmpty()) return
         val shops =
-            if (shopIds.isNotEmpty()) {
-                ShopDAO.find { ShopTable.id inList shopIds.map { it.entityID(ShopTable) } }.associateBy { it.id.value }
-            } else {
-                emptyMap()
-            }
+            ShopDAO.find { ShopTable.id inList shopIds.map { it.entityID(ShopTable) } }
+                .associateBy { it.id.value }
         shopIds.forEach { shopId ->
             val shop = shops[shopId] ?: throw ValidationException(Message.Orders.SHOP_NOT_FOUND)
             if (shop.status != ShopStatus.APPROVED) {

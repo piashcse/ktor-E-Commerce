@@ -36,7 +36,7 @@ internal object PaymentOrders {
                 ?: paymentRequest.orderId.throwNotFound("Order")
 
         if (order.userId.value != callerUserId) throw ForbiddenException(Message.Errors.FORBIDDEN)
-        if (order.status !in listOf(OrderStatus.PENDING, OrderStatus.CONFIRMED)) {
+        if (order.status != OrderStatus.PENDING && order.status != OrderStatus.CONFIRMED) {
             throw ValidationException("Order is not payable in status ${order.status}")
         }
         if (order.paymentStatus == PaymentStatus.COMPLETED || order.paymentStatus == PaymentStatus.REFUNDED) {

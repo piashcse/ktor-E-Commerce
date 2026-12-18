@@ -63,11 +63,7 @@ class StripePaymentGateway(
         val response =
             transport.postForm(
                 url = "$baseUrl/v1/payment_intents",
-                headers =
-                    buildMap {
-                        put("Authorization", "Bearer $secretKey")
-                        idempotencyKey?.let { put("Idempotency-Key", it) }
-                    },
+                headers = authHeaders(idempotencyKey),
                 form =
                     buildMap {
                         put("amount", amountToMinorUnits(amount, currency))
@@ -83,7 +79,7 @@ class StripePaymentGateway(
                     },
             )
 
-        val body = runCatching { json.parseToJsonElement(response.body).jsonObject }.getOrNull()
+        val body = parseResponseBody(response.body)
         if (response.status !in 200..299) {
             return GatewayChargeResult(false, message = stripeError(body, response.status))
         }
@@ -91,14 +87,7 @@ class StripePaymentGateway(
         val status = intent.string("status") ?: "unknown"
         val intentId = intent.string("id")
         val clientSecret = intent.string("client_secret")
-        val nextActionUrl =
-            intent["next_action"]
-                ?.jsonObject
-                ?.get("redirect_to_url")
-                ?.jsonObject
-                ?.get("url")
-                ?.jsonPrimitive
-                ?.contentOrNull
+        val nextActionUrl = intent.nextActionUrl()
 
         return when (status) {
             "succeeded" ->
@@ -165,28 +154,25 @@ class StripePaymentGateway(
         val response =
             transport.postForm(
                 url = "$baseUrl/v1/refunds",
-                headers =
-                    mapOf(
-                        "Authorization" to "Bearer $secretKey",
-                        "Idempotency-Key" to idempotencyKey,
-                    ),
+                headers = authHeaders(idempotencyKey),
                 form =
                     mapOf(
                         "payment_intent" to providerReference,
                         "amount" to amountToMinorUnits(amount, currency),
                     ),
             )
-        val body = runCatching { json.parseToJsonElement(response.body).jsonObject }.getOrNull()
+        val body = parseResponseBody(response.body)
         if (response.status !in 200..299) {
             return GatewayRefundResult(false, message = stripeError(body, response.status))
         }
         val refund = body ?: return GatewayRefundResult(false, message = "Invalid Stripe response")
         val status = refund.string("status") ?: "unknown"
+        val accepted = status in ACCEPTED_REFUND_STATUSES
         return GatewayRefundResult(
-            success = status in setOf("succeeded", "pending", "requires_action"),
+            success = accepted,
             providerRefundId = refund.string("id"),
             status = status,
-            message = if (status in setOf("succeeded", "pending", "requires_action")) null else "Refund failed: $status",
+            message = if (accepted) null else "Refund failed: $status",
         )
     }
 
@@ -206,11 +192,7 @@ class StripePaymentGateway(
         val response =
             transport.postForm(
                 url = "$baseUrl/v1/payment_intents",
-                headers =
-                    mapOf(
-                        "Authorization" to "Bearer $secretKey",
-                        "Idempotency-Key" to idempotencyKey,
-                    ),
+                headers = authHeaders(idempotencyKey),
                 form =
                     buildMap {
                         put("amount", amountToMinorUnits(amount, currency))
@@ -224,21 +206,14 @@ class StripePaymentGateway(
                         providerCustomerReference?.let { put("customer", it) }
                     },
             )
-        val body = runCatching { json.parseToJsonElement(response.body).jsonObject }.getOrNull()
+        val body = parseResponseBody(response.body)
         if (response.status !in 200..299) {
             return GatewayChargeResult(false, message = stripeError(body, response.status))
         }
         val intent = body ?: return GatewayChargeResult(false, message = "Invalid Stripe response")
         val status = intent.string("status") ?: "unknown"
         val intentId = intent.string("id")
-        val nextActionUrl =
-            intent["next_action"]
-                ?.jsonObject
-                ?.get("redirect_to_url")
-                ?.jsonObject
-                ?.get("url")
-                ?.jsonPrimitive
-                ?.contentOrNull
+        val nextActionUrl = intent.nextActionUrl()
         return when (status) {
             "succeeded" ->
                 GatewayChargeResult(
@@ -407,6 +382,14 @@ class StripePaymentGateway(
         )
     }
 
+    private fun parseResponseBody(raw: String): JsonObject? = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull()
+
+    private fun authHeaders(idempotencyKey: String?): Map<String, String> =
+        buildMap {
+            put("Authorization", "Bearer $secretKey")
+            idempotencyKey?.let { put("Idempotency-Key", it) }
+        }
+
     private fun stripeError(
         body: JsonObject?,
         statusCode: Int,
@@ -415,6 +398,15 @@ class StripePaymentGateway(
             ?: "Stripe request failed with HTTP $statusCode"
 
     private fun JsonObject.string(key: String): String? = this[key]?.jsonPrimitive?.contentOrNull
+
+    private fun JsonObject.nextActionUrl(): String? =
+        this["next_action"]
+            ?.jsonObject
+            ?.get("redirect_to_url")
+            ?.jsonObject
+            ?.get("url")
+            ?.jsonPrimitive
+            ?.contentOrNull
 
     private fun JsonObject.minorUnits(
         key: String,
@@ -440,6 +432,8 @@ class StripePaymentGateway(
         }
 
     companion object {
+        private val ACCEPTED_REFUND_STATUSES = setOf("succeeded", "pending", "requires_action")
+
         fun hmacSha256(
             secret: String,
             payload: String,

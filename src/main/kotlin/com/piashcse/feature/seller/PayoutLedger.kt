@@ -204,18 +204,14 @@ object PayoutLedger {
             }
         val memoryLine = memoryLines[payoutId]?.get(orderItemId)
         if (dbLine != null) {
-            val newQty = (dbLine.reversedQuantity + refundQuantity).coerceAtMost(dbLine.quantity)
-            val newReversedCommission =
-                if (dbLine.quantity > 0) {
-                    Money.scale2(
-                        dbLine.commissionAmount
-                            .multiply(BigDecimal(newQty))
-                            .divide(BigDecimal(dbLine.quantity), 6, RoundingMode.HALF_UP),
-                    )
-                } else {
-                    BigDecimal.ZERO.setScale(2)
-                }
-            val delta = newReversedCommission.subtract(dbLine.reversedCommissionAmount).max(BigDecimal.ZERO)
+            val (newQty, delta) =
+                nextReversal(
+                    dbLine.quantity,
+                    dbLine.commissionAmount,
+                    dbLine.reversedQuantity,
+                    dbLine.reversedCommissionAmount,
+                    refundQuantity,
+                )
             dbLine.reversedQuantity = newQty
             dbLine.reversedCommissionAmount = dbLine.reversedCommissionAmount.add(delta)
             memoryLine?.let {
@@ -225,18 +221,14 @@ object PayoutLedger {
             return delta
         }
         if (memoryLine != null) {
-            val newQty = (memoryLine.reversedQuantity + refundQuantity).coerceAtMost(memoryLine.quantity)
-            val newReversedCommission =
-                if (memoryLine.quantity > 0) {
-                    Money.scale2(
-                        memoryLine.commissionAmount
-                            .multiply(BigDecimal(newQty))
-                            .divide(BigDecimal(memoryLine.quantity), 6, RoundingMode.HALF_UP),
-                    )
-                } else {
-                    BigDecimal.ZERO.setScale(2)
-                }
-            val delta = newReversedCommission.subtract(memoryLine.reversedCommissionAmount).max(BigDecimal.ZERO)
+            val (newQty, delta) =
+                nextReversal(
+                    memoryLine.quantity,
+                    memoryLine.commissionAmount,
+                    memoryLine.reversedQuantity,
+                    memoryLine.reversedCommissionAmount,
+                    refundQuantity,
+                )
             memoryLine.reversedQuantity = newQty
             memoryLine.reversedCommissionAmount = memoryLine.reversedCommissionAmount.add(delta)
             return delta
@@ -250,6 +242,25 @@ object PayoutLedger {
                 ?: SellerDAO.findById(payout.sellerId.value)?.let { CommissionService().resolveRateTx(it, categoryId) }
                 ?: BigDecimal.ZERO
         return Money.commission(sellerRefundAmount, fallbackRate)
+    }
+
+    private fun nextReversal(
+        quantity: Int,
+        commissionAmount: BigDecimal,
+        reversedQuantity: Int,
+        reversedCommissionAmount: BigDecimal,
+        refundQuantity: Int,
+    ): Pair<Int, BigDecimal> {
+        val newQty = (reversedQuantity + refundQuantity).coerceAtMost(quantity)
+        val commission =
+            if (quantity > 0) {
+                Money.scale2(
+                    commissionAmount.multiply(BigDecimal(newQty)).divide(BigDecimal(quantity), 6, RoundingMode.HALF_UP),
+                )
+            } else {
+                BigDecimal.ZERO.setScale(2)
+            }
+        return newQty to commission.subtract(reversedCommissionAmount).max(BigDecimal.ZERO)
     }
 
     /**
@@ -293,15 +304,7 @@ object PayoutLedger {
                     (SellerPayoutTable.id neq payout.id) and
                     (SellerPayoutTable.status neq PayoutStatus.REFUNDED.name)
             }.toList()
-        val remainingSum =
-            remaining.fold(BigDecimal.ZERO) { acc, row -> acc.add(row.payoutAmount) }.max(BigDecimal.ZERO)
-        request.amount = Money.scale2(remainingSum)
-        if (remainingSum <= BigDecimal.ZERO &&
-            request.status in listOf(PayoutStatus.REQUESTED.name, PayoutStatus.APPROVED.name)
-        ) {
-            request.status = PayoutStatus.REJECTED.name
-            request.rejectionReason = request.rejectionReason?.takeIf { it.isNotBlank() } ?: "No payable rows remaining"
-        }
+        reconcileRequestTotalTx(request, remaining)
     }
 
     /** Keeps an open request's total equal to its attached non-refunded rows. */
@@ -313,6 +316,13 @@ object PayoutLedger {
                 (SellerPayoutTable.payoutRequestId eq requestId) and
                     (SellerPayoutTable.status neq PayoutStatus.REFUNDED.name)
             }.toList()
+        reconcileRequestTotalTx(request, rows)
+    }
+
+    private fun reconcileRequestTotalTx(
+        request: PayoutRequestDAO,
+        rows: List<SellerPayoutDAO>,
+    ) {
         val sum = rows.fold(BigDecimal.ZERO) { acc, row -> acc.add(row.payoutAmount) }.max(BigDecimal.ZERO)
         request.amount = Money.scale2(sum)
         if (sum <= BigDecimal.ZERO && request.status in listOf(PayoutStatus.REQUESTED.name, PayoutStatus.APPROVED.name)) {
@@ -397,7 +407,8 @@ object PayoutLedger {
         entries: List<Triple<String, String, BigDecimal>>,
     ) {
         if (!SellerSchemaSupport.tableExists("seller_ledger_entry")) return
-        entries.filter { it.third > BigDecimal.ZERO }.forEach { (account, direction, amount) ->
+        entries.forEach { (account, direction, amount) ->
+            if (amount <= BigDecimal.ZERO) return@forEach
             SellerLedgerEntryDAO.new {
                 this.sellerId = sellerId.entityID(SellerTable)
                 this.orderId = orderId?.entityID(com.piashcse.database.entities.OrderTable)

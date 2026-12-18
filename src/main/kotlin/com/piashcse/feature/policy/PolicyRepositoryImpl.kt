@@ -2,6 +2,8 @@ package com.piashcse.feature.policy
 
 import com.piashcse.constants.Message
 import com.piashcse.constants.PolicyType
+import com.piashcse.database.entities.PolicyConsentDAO
+import com.piashcse.database.entities.PolicyConsentTable
 import com.piashcse.database.entities.PolicyDocumentDAO
 import com.piashcse.database.entities.PolicyDocumentTable
 import com.piashcse.database.entities.base.currentUtc
@@ -32,12 +34,7 @@ class PolicyRepositoryImpl : PolicyRepository {
 
             // Deactivate before inserting when this policy becomes live, otherwise the
             // partial unique index on (type) WHERE is_active would reject the insert.
-            if (shouldBeActive) {
-                PolicyDocumentDAO.find {
-                    (PolicyDocumentTable.type eq createPolicyRequest.type) and
-                        (PolicyDocumentTable.isActive eq true)
-                }.forEach { it.isActive = false }
-            }
+            if (shouldBeActive) deactivateActivePolicies(createPolicyRequest.type)
 
             val policyDocument =
                 PolicyDocumentDAO.new {
@@ -67,8 +64,8 @@ class PolicyRepositoryImpl : PolicyRepository {
             updatePolicyRequest.version?.let { policyDocument.version = it }
             if (contentChanged) {
                 // Existing signatures must not count for text they never saw.
-                com.piashcse.database.entities.PolicyConsentDAO.find {
-                    com.piashcse.database.entities.PolicyConsentTable.policyId eq policyDocument.id
+                PolicyConsentDAO.find {
+                    PolicyConsentTable.policyId eq policyDocument.id
                 }.forEach { it.revokedAt = currentUtc() }
             }
             updatePolicyRequest.effectiveDate?.let {
@@ -81,11 +78,7 @@ class PolicyRepositoryImpl : PolicyRepository {
                 if (it) {
                     // Deactivate siblings before flipping this row active to satisfy
                     // the one-active-policy-per-type partial unique index.
-                    PolicyDocumentDAO.find {
-                        (PolicyDocumentTable.type eq policyDocument.type) and
-                            (PolicyDocumentTable.id neq policyDocument.id) and
-                            (PolicyDocumentTable.isActive eq true)
-                    }.forEach { otherPolicy -> otherPolicy.isActive = false }
+                    deactivateActivePolicies(policyDocument.type, except = policyDocument)
                 }
                 policyDocument.isActive = it
             }
@@ -166,13 +159,30 @@ class PolicyRepositoryImpl : PolicyRepository {
                     isScheduledForActivation(policy) &&
                         (currentActive == null || policy.effectiveDate.isAfter(currentActive.effectiveDate))
                 } ?: return false
-        PolicyDocumentDAO.find {
-            (PolicyDocumentTable.type eq type) and
-                (PolicyDocumentTable.isActive eq true) and
-                (PolicyDocumentTable.id neq candidate.id)
-        }.forEach { it.isActive = false }
+        deactivateActivePolicies(type, except = candidate)
         candidate.isActive = true
         return true
+    }
+
+    private fun deactivateActivePolicies(
+        type: PolicyType,
+        except: PolicyDocumentDAO? = null,
+    ) {
+        val exceptId = except?.id
+        val rows =
+            if (exceptId == null) {
+                PolicyDocumentDAO.find {
+                    (PolicyDocumentTable.type eq type) and
+                        (PolicyDocumentTable.isActive eq true)
+                }
+            } else {
+                PolicyDocumentDAO.find {
+                    (PolicyDocumentTable.type eq type) and
+                        (PolicyDocumentTable.isActive eq true) and
+                        (PolicyDocumentTable.id neq exceptId)
+                }
+            }
+        rows.forEach { it.isActive = false }
     }
 
     private fun isScheduledForActivation(policy: PolicyDocumentDAO): Boolean {

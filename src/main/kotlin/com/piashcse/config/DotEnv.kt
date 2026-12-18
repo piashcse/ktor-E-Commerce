@@ -16,20 +16,22 @@ object DotEnv {
 
     // 12-factor: process environment wins over a local .env file so container
     // deployments can always override a stale developer .env.
-    fun get(key: String): String? = System.getenv(key) ?: source[key]
+    private fun raw(key: String): String? = System.getenv(key) ?: source[key]
+
+    fun get(key: String): String? = raw(key)
 
     fun get(
         key: String,
         defaultValue: String,
-    ): String = System.getenv(key) ?: source[key] ?: defaultValue
+    ): String = raw(key) ?: defaultValue
 
     fun getInt(
         key: String,
         defaultValue: Int,
     ): Int {
-        val raw = (System.getenv(key) ?: source[key])?.trim() ?: return defaultValue
-        if (raw.isEmpty()) return defaultValue
-        return raw.toIntOrNull() ?: error("$key must be an integer (was '$raw').")
+        val value = raw(key)?.trim() ?: return defaultValue
+        if (value.isEmpty()) return defaultValue
+        return value.toIntOrNull() ?: error("$key must be an integer (was '$value').")
     }
 
     data class RateLimitConfig(val limit: Int, val refillMinutes: Long)
@@ -38,18 +40,15 @@ object DotEnv {
         key: String,
         defaultLimit: Int,
         defaultPeriodMinutes: Long,
-    ): RateLimitConfig {
-        val raw = (System.getenv(key) ?: source[key])?.trim()
-        return parseRateLimit(key, raw, defaultLimit, defaultPeriodMinutes)
-    }
+    ): RateLimitConfig = parseRateLimit(key, raw(key), defaultLimit, defaultPeriodMinutes)
 
     internal fun parseRateLimit(
         key: String,
-        raw: String?,
+        rawValue: String?,
         defaultLimit: Int,
         defaultPeriodMinutes: Long,
     ): RateLimitConfig {
-        val trimmed = raw?.trim()
+        val trimmed = rawValue?.trim()
         if (trimmed.isNullOrEmpty()) return RateLimitConfig(defaultLimit, defaultPeriodMinutes)
         val parts = trimmed.split(":")
         require(parts.size == 2) {
@@ -70,12 +69,12 @@ object DotEnv {
         key: String,
         defaultValue: Boolean,
     ): Boolean {
-        val raw = (System.getenv(key) ?: source[key])?.trim() ?: return defaultValue
-        if (raw.isEmpty()) return defaultValue
-        return when (raw.lowercase()) {
+        val value = raw(key)?.trim() ?: return defaultValue
+        if (value.isEmpty()) return defaultValue
+        return when (value.lowercase()) {
             "true", "1", "yes", "on" -> true
             "false", "0", "no", "off" -> false
-            else -> error("$key must be a boolean (true/false, was '$raw').")
+            else -> error("$key must be a boolean (true/false, was '$value').")
         }
     }
 }

@@ -47,7 +47,7 @@ class ShippoCarrierGateway(
                 headers = authHeaders(),
                 body = body.toString(),
             )
-        val root = runCatching { json.parseToJsonElement(response.body).jsonObject }.getOrNull()
+        val root = parseJsonObject(response.body)
         if (response.status !in 200..299) return emptyList()
         return root?.get("rates")?.jsonArray?.mapNotNull { element ->
             val rate = element.jsonObject
@@ -91,13 +91,12 @@ class ShippoCarrierGateway(
                 headers = headers,
                 body = body.toString(),
             )
-        val root = runCatching { json.parseToJsonElement(response.body).jsonObject }.getOrNull()
+        val root = parseJsonObject(response.body)
         if (response.status !in 200..299) {
-            val ambiguous = response.status >= 500 || response.status == 429
             return CarrierLabelResult(
                 false,
                 message = "Shippo label purchase failed (HTTP ${response.status})",
-                definitive = !ambiguous,
+                definitive = !isAmbiguousStatus(response.status),
             )
         }
         if (root == null) {
@@ -109,10 +108,7 @@ class ShippoCarrierGateway(
         }
         val status = root.string("status") ?: "UNKNOWN"
         if (status != "SUCCESS") {
-            val message =
-                root.get("messages")?.jsonArray?.joinToString("; ") {
-                    it.jsonObject.string("text") ?: ""
-                }?.takeIf { it.isNotBlank() } ?: "Shippo transaction returned $status"
+            val message = root.errorMessages("Shippo transaction returned $status")
             return CarrierLabelResult(
                 false,
                 message = message,
@@ -158,21 +154,17 @@ class ShippoCarrierGateway(
                     definitive = false,
                 )
             }
-        val root = runCatching { json.parseToJsonElement(response.body).jsonObject }.getOrNull()
+        val root = parseJsonObject(response.body)
         if (response.status !in 200..299) {
-            val ambiguous = response.status >= 500 || response.status == 429
             return CarrierCancelResult(
                 false,
                 "Shippo label cancellation failed (HTTP ${response.status})",
-                definitive = !ambiguous,
+                definitive = !isAmbiguousStatus(response.status),
             )
         }
         val status = root?.string("status")
         if (status == "ERROR" || status == "FAILED") {
-            val message =
-                root?.get("messages")?.jsonArray?.joinToString("; ") {
-                    it.jsonObject.string("text") ?: ""
-                }?.takeIf { it.isNotBlank() } ?: "Shippo refund returned $status"
+            val message = root.errorMessages("Shippo refund returned $status")
             return CarrierCancelResult(false, message, definitive = true)
         }
         return CarrierCancelResult(true)
@@ -193,7 +185,7 @@ class ShippoCarrierGateway(
     }
 
     override fun parseWebhook(payload: String): CarrierWebhookEvent {
-        val root = runCatching { json.parseToJsonElement(payload).jsonObject }.getOrNull()
+        val root = parseJsonObject(payload)
         val eventType = root?.string("event") ?: "unknown"
         val data = root?.get("data")?.jsonObject
         val tracking = data?.get("tracking_status")?.jsonObject
@@ -216,6 +208,15 @@ class ShippoCarrierGateway(
     }
 
     private fun authHeaders(): Map<String, String> = mapOf("Authorization" to "ShippoToken $apiToken")
+
+    private fun parseJsonObject(body: String): JsonObject? = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+
+    private fun isAmbiguousStatus(status: Int): Boolean = status >= 500 || status == 429
+
+    private fun JsonObject?.errorMessages(fallback: String): String =
+        this?.get("messages")?.jsonArray?.joinToString("; ") {
+            it.jsonObject.string("text") ?: ""
+        }?.takeIf { it.isNotBlank() } ?: fallback
 
     private fun JsonObjectBuilder.address(address: CarrierAddress) {
         put("name", address.name)

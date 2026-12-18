@@ -24,6 +24,7 @@ import com.piashcse.mapper.toProductResponse
 import com.piashcse.model.response.ProductResponse
 import com.piashcse.utils.extension.entityID
 import com.piashcse.utils.extension.query
+import org.jetbrains.exposed.v1.core.Op
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
@@ -91,6 +92,11 @@ interface RecommendationRepository {
 class RecommendationRepositoryImpl : RecommendationRepository {
     private fun approvedShopIdsQuery() = ShopTable.select(ShopTable.id).where { ShopTable.status eq ShopStatus.APPROVED }
 
+    private fun activeProductCondition(): Op<Boolean> =
+        (ProductTable.status eq ProductStatus.ACTIVE) and
+            ProductTable.deletedAt.isNull() and
+            (ProductTable.shopId inSubQuery approvedShopIdsQuery())
+
     override suspend fun findActive(productId: String): RecommendationProduct? =
         query {
             val product = ProductDAO.findById(productId) ?: return@query null
@@ -108,9 +114,7 @@ class RecommendationRepositoryImpl : RecommendationRepository {
             ProductDAO.find {
                 (ProductTable.categoryId eq categoryId.entityID(ProductCategoryTable)) and
                     (ProductTable.id neq excludeProductId.entityID(ProductTable)) and
-                    (ProductTable.status eq ProductStatus.ACTIVE) and
-                    ProductTable.deletedAt.isNull() and
-                    (ProductTable.shopId inSubQuery approvedShopIdsQuery())
+                    activeProductCondition()
             }.map { it.toRecommendationProduct() }
         }
 
@@ -131,20 +135,14 @@ class RecommendationRepositoryImpl : RecommendationRepository {
             } else {
                 ProductDAO.find {
                     (ProductTable.categoryId inList categoryIds.map { it.entityID(ProductCategoryTable) }) and
-                        (ProductTable.status eq ProductStatus.ACTIVE) and
-                        ProductTable.deletedAt.isNull() and
-                        (ProductTable.shopId inSubQuery approvedShopIdsQuery())
+                        activeProductCondition()
                 }.map { it.toRecommendationProduct() }
             }
         }
 
     override suspend fun activeProducts(): List<RecommendationProduct> =
         query {
-            ProductDAO.find {
-                (ProductTable.status eq ProductStatus.ACTIVE) and
-                    ProductTable.deletedAt.isNull() and
-                    (ProductTable.shopId inSubQuery approvedShopIdsQuery())
-            }.map { it.toRecommendationProduct() }
+            ProductDAO.find { activeProductCondition() }.map { it.toRecommendationProduct() }
         }
 
     override suspend fun bestSellers(
@@ -152,10 +150,7 @@ class RecommendationRepositoryImpl : RecommendationRepository {
         excludeIds: Collection<String>,
     ): List<RecommendationProduct> =
         query {
-            val baseCondition =
-                (ProductTable.status eq ProductStatus.ACTIVE) and
-                    ProductTable.deletedAt.isNull() and
-                    (ProductTable.shopId inSubQuery approvedShopIdsQuery())
+            val baseCondition = activeProductCondition()
             val query =
                 if (excludeIds.isEmpty()) {
                     ProductDAO.find { baseCondition }

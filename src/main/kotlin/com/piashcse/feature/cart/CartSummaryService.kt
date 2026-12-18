@@ -71,7 +71,7 @@ class CartSummaryService(
                 if (freeShipping || physicalShops == 0 || cheapestMethod == null) {
                     BigDecimal.ZERO.setScale(2)
                 } else {
-                    Money.scale2(cheapestMethod.price.multiply(BigDecimal(physicalShops)))
+                    PricingService.shipping(cheapestMethod.price, physicalShops)
                 }
             val shippingTaxQuote =
                 taxService.resolve(
@@ -102,11 +102,8 @@ class CartSummaryService(
                             shopId = shopId,
                             shopName = shopItems.firstOrNull()?.shopName,
                             subtotal =
-                                Money.scale2(
-                                    shopItems.fold(BigDecimal.ZERO) { acc, item ->
-                                        acc.add(Money.of(item.price).multiply(BigDecimal(item.quantity)))
-                                    },
-                                ).toPlainString(),
+                                PricingService.subtotal(shopItems.map { Money.of(it.price) to it.quantity })
+                                    .toPlainString(),
                             itemCount = shopItems.sumOf { it.quantity },
                         )
                     }
@@ -173,14 +170,10 @@ class CartSummaryService(
                 emptyList()
             }
 
-        fun stockFor(
-            productId: String,
-            variantId: String?,
-        ): Int =
+        val stockByProductVariant =
             inventoryRows
-                .filter {
-                    it.productId.value == productId && it.variantId?.value == variantId
-                }.sumOf { it.stockQuantity }
+                .groupBy { it.productId.value to it.variantId?.value }
+                .mapValues { (_, rows) -> rows.sumOf { it.stockQuantity } }
         val shops =
             if (shopIds.isNotEmpty()) {
                 ShopDAO.find { ShopTable.id inList shopIds }.associateBy { it.id.value }
@@ -197,7 +190,7 @@ class CartSummaryService(
                     product = product,
                     unitPrice = unitPrice,
                     image = variant?.imageUrl ?: imagesMap[product.id.value]?.firstOrNull(),
-                    stockQuantity = stockFor(product.id.value, variant?.id?.value),
+                    stockQuantity = stockByProductVariant[product.id.value to variant?.id?.value] ?: 0,
                     shopName = product.shopId?.value?.let { shops[it]?.name },
                     variant = variant,
                 )

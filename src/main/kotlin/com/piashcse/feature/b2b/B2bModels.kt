@@ -11,6 +11,8 @@ import kotlinx.serialization.Contextual
 import kotlinx.serialization.Serializable
 import java.math.BigDecimal
 
+private fun hasDuplicateProductIds(productIds: List<String>): Boolean = productIds.size != productIds.toSet().size
+
 @Serializable
 data class B2bAccountRequest(
     val companyName: String,
@@ -82,7 +84,7 @@ data class QuoteRequest(
             buildList {
                 if (items.isEmpty()) add(FieldViolation("items", "At least one item is required"))
                 if (validDays <= 0) add(FieldViolation("validDays", "validDays must be positive"))
-                if (items.groupBy { it.productId }.any { (_, lines) -> lines.size > 1 }) {
+                if (hasDuplicateProductIds(items.map { it.productId })) {
                     add(FieldViolation("items", "Duplicate product lines are not allowed"))
                 }
             }
@@ -118,7 +120,7 @@ data class QuoteRespondRequest(
             buildList {
                 items?.let { lines ->
                     if (lines.isEmpty()) add(FieldViolation("items", "At least one item is required"))
-                    if (lines.groupBy { it.productId }.any { (_, duplicates) -> duplicates.size > 1 }) {
+                    if (hasDuplicateProductIds(lines.map { it.productId })) {
                         add(FieldViolation("items", "Duplicate product lines are not allowed"))
                     }
                 }

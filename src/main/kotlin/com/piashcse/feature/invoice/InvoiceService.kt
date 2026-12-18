@@ -9,6 +9,7 @@ import com.piashcse.database.entities.RefundRequestDAO
 import com.piashcse.database.entities.RefundRequestTable
 import com.piashcse.database.entities.ShopDAO
 import com.piashcse.database.entities.UserDAO
+import com.piashcse.database.entities.UserTable
 import com.piashcse.feature.seller.SellerSchemaSupport
 import com.piashcse.utils.common.DateTimes.toUtcString
 import com.piashcse.utils.common.Money
@@ -86,12 +87,16 @@ class InvoiceService {
             OrderInvoiceDAO.new {
                 this.orderId = order.id
                 this.invoiceNumber = number
-                this.issuedBy = issuedBy?.entityID(com.piashcse.database.entities.UserTable)
+                this.issuedBy = issuedBy?.entityID(UserTable)
             }
             return number
         }
         return "INV-${order.id.value}"
     }
+
+    private fun resolveContactEmail(order: OrderDAO): String? = order.contactEmail ?: UserDAO.findById(order.userId.value)?.email
+
+    private fun resolveShopName(order: OrderDAO): String? = order.shopId?.value?.let { ShopDAO.findById(it)?.name }
 
     private fun renderInvoice(order: OrderDAO): String {
         val invoiceNumber = invoiceNumberForTx(order)
@@ -101,8 +106,8 @@ class InvoiceService {
             items.filter { it.taxInclusive }.fold(BigDecimal.ZERO) { acc, item -> acc.add(item.taxAmount) }
         val exclusiveTaxTotal =
             items.filterNot { it.taxInclusive }.fold(BigDecimal.ZERO) { acc, item -> acc.add(item.taxAmount) }
-        val shopName = order.shopId?.value?.let { ShopDAO.findById(it)?.name }
-        val email = order.contactEmail ?: UserDAO.findById(order.userId.value)?.email
+        val shopName = resolveShopName(order)
+        val email = resolveContactEmail(order)
         val taxGroups = taxBreakdown(items)
 
         return page(
@@ -197,7 +202,7 @@ class InvoiceService {
             }
         val taxRefunded =
             refunds.fold(BigDecimal.ZERO) { acc, refund -> acc.add(refund.taxRefund) }
-        val email = order.contactEmail ?: UserDAO.findById(order.userId.value)?.email
+        val email = resolveContactEmail(order)
         return page(
             title = "Credit note $creditNumber",
             body =
@@ -261,7 +266,7 @@ class InvoiceService {
         query {
             val order = loadOrder(orderId, callerId, userType)
             val items = OrderItemDAO.itemsForOrder(order.id)
-            val shopName = order.shopId?.value?.let { ShopDAO.findById(it)?.name }
+            val shopName = resolveShopName(order)
 
             page(
                 title = "Packing slip ${order.orderNumber}",
@@ -309,7 +314,7 @@ class InvoiceService {
         lines += "Invoice number: $invoiceNumber"
         lines += "Order: ${order.orderNumber}"
         lines += "Date: ${order.createdAt.toUtcString()}"
-        lines += "Email: ${order.contactEmail ?: UserDAO.findById(order.userId.value)?.email.orEmpty()}"
+        lines += "Email: ${resolveContactEmail(order).orEmpty()}"
         lines += "Ship to: ${(order.shippingAddress ?: "-").replace('\n', ' ')}"
         lines += "----------------------------------------"
         items.forEach { item ->

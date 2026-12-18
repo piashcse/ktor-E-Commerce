@@ -3,7 +3,6 @@ package com.piashcse.feature.order
 import com.piashcse.constants.AppConstants
 import com.piashcse.constants.Message
 import com.piashcse.feature.config.StorefrontSettings
-import com.piashcse.feature.coupon.CouponLine
 import com.piashcse.feature.coupon.CouponRules
 import com.piashcse.feature.coupon.CouponSnapshot
 import com.piashcse.feature.coupon.toSnapshot
@@ -14,7 +13,6 @@ import com.piashcse.feature.promotion.PromotionService
 import com.piashcse.feature.tax.TaxService
 import com.piashcse.model.request.CheckoutRequest
 import com.piashcse.model.response.CheckoutSummaryResponse
-import com.piashcse.model.response.TaxLineResponse
 import com.piashcse.service.FxService
 import com.piashcse.service.PricingService
 import com.piashcse.utils.common.Money
@@ -31,41 +29,6 @@ internal class CheckoutPreviewService(
     private val loyaltyService: LoyaltyService,
 ) {
     private val i18n = I18nService()
-
-    private fun pricingLines(
-        context: CheckoutContext,
-        userId: String,
-        businessTaxId: String?,
-    ): List<PricingLineInput> =
-        context.cartItems.map { cartItem ->
-            val product =
-                context.productsMap[cartItem.productId.value]
-                    ?: throw ValidationException(Message.Orders.PRODUCT_NOT_FOUND)
-            val variant = cartItem.variantId?.value?.let(context.variantsMap::get)
-            val shopId =
-                product.shopId?.value
-                    ?: throw ValidationException(Message.Orders.productDoesNotBelongToShop(product.id.value))
-            val quote =
-                taxService.resolve(
-                    country = context.taxCountry,
-                    region = context.taxRegion,
-                    categoryId = product.categoryId.value,
-                    taxClassId = product.taxClassId?.value,
-                    userId = userId,
-                    businessTaxId = businessTaxId,
-                )
-            PricingLineInput(
-                key = cartItem.id.value,
-                shopId = shopId,
-                productId = product.id.value,
-                categoryId = product.categoryId.value,
-                taxQuote = quote,
-                unitPriceUsd = PricingService.unitPriceUsd(product, variant),
-                quantity = cartItem.quantity,
-                isDigital = product.isDigital,
-                freeShipping = product.freeShipping,
-            )
-        }
 
     private fun applyWalletPreview(
         response: CheckoutSummaryResponse,
@@ -137,18 +100,12 @@ internal class CheckoutPreviewService(
         val fxRate = if (currency != AppConstants.DEFAULT_CURRENCY) fxService.rateTo(currency) else BigDecimal.ONE
         return query {
             val context = CheckoutContextLoader.load(userId, checkoutRequest)
-            val lines = pricingLines(context, userId, checkoutRequest.businessTaxId)
+            val lines =
+                CheckoutPricing.pricingLines(context, taxService, userId, checkoutRequest.businessTaxId)
             if (lines.isEmpty()) throw ValidationException(Message.Cart.EMPTY_CART)
             val subtotalUsd = PricingService.subtotal(lines.map { it.unitPriceUsd to it.quantity })
             val shippingTaxQuote =
-                taxService.resolve(
-                    country = context.taxCountry,
-                    region = context.taxRegion,
-                    categoryId = null,
-                    taxClassId = null,
-                    userId = userId,
-                    businessTaxId = checkoutRequest.businessTaxId,
-                )
+                CheckoutPricing.shippingTaxQuote(context, taxService, userId, checkoutRequest.businessTaxId)
 
             val rawCoupon = checkoutRequest.couponCode?.trim()?.takeIf { it.isNotBlank() }
             val normalizedCoupon = rawCoupon?.let { CouponRules.normalize(it) }
@@ -161,47 +118,15 @@ internal class CheckoutPreviewService(
                 try {
                     val coupon = CouponCheckoutSupport.load(normalizedCoupon, userId = userId)
                     val snapshot = coupon.toSnapshot()
-                    val couponLines =
-                        lines.map {
-                            CouponLine(
-                                productShopId = it.shopId,
-                                productCategoryId = it.categoryId,
-                                unitPriceUsd = it.unitPriceUsd,
-                                quantity = it.quantity,
-                            )
-                        }
-                    val eligibleUsd = CouponRules.eligibleSubtotalUsd(snapshot, couponLines)
-                    CouponRules.eligibilityError(snapshot, eligibleUsd)?.let { throw ValidationException(it) }
-                    val eligibleShopCount =
-                        lines.filter { CouponRules.matches(snapshot, it.shopId, it.categoryId) }
-                            .map { it.shopId }
-                            .distinct()
-                            .size
-                    if (snapshot.usageLimit != null && snapshot.usageCount + eligibleShopCount > snapshot.usageLimit) {
-                        throw ValidationException(Message.Orders.COUPON_LIMIT_REACHED)
-                    }
+                    val discountUsd = CouponCheckoutSupport.quoteDiscount(snapshot, lines)
                     couponSnapshot = snapshot
-                    couponDiscountUsd = CouponRules.discountUsd(snapshot, eligibleUsd)
+                    couponDiscountUsd = discountUsd
                 } catch (error: ValidationException) {
                     couponError = error.message ?: "Coupon is not valid"
                 }
             } else {
-                val shopSubtotalsUsd =
-                    lines.groupBy { it.shopId }
-                        .mapValues { (_, shopLines) ->
-                            PricingService.subtotal(shopLines.map { it.unitPriceUsd to it.quantity })
-                        }
-                val rawMatches = promotionService.evaluateForShopsTx(shopSubtotalsUsd)
-                // Preview only displays a promotion when its remaining usage can
-                // cover every matched split order (placement reserves atomically).
                 promotionByShop =
-                    rawMatches.entries
-                        .groupBy { it.value.id }
-                        .flatMap { (_, entries) ->
-                            val limit = entries.first().value.usageLimit
-                            val used = entries.first().value.usageCount
-                            if (limit == null || used + entries.size <= limit) entries else emptyList()
-                        }.associate { it.key to it.value }
+                    promotionService.evaluatePreviewForShopsTx(CheckoutPricing.shopSubtotalsUsd(lines))
             }
 
             val pricing =
@@ -219,35 +144,19 @@ internal class CheckoutPreviewService(
                     promotionByShop = promotionByShop,
                 )
 
-            val lineOrder = lines.mapIndexed { index, line -> line.key to index }.toMap()
-            val taxLines =
-                pricing.orders.flatMap { it.lines }
-                    .sortedBy { lineOrder[it.key] ?: Int.MAX_VALUE }
-                    .map { line ->
-                        TaxLineResponse(
-                            productId = line.productId,
-                            taxClassId = line.taxClassId,
-                            rate = line.taxRate.toPlainString(),
-                            inclusive = line.taxInclusive,
-                            netAmount = line.netAmount.toPlainString(),
-                            taxAmount = line.taxAmount.toPlainString(),
-                            grossAmount = line.taxGrossAmount.toPlainString(),
-                        )
-                    }
-            val subTotal = pricing.orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(order.subTotal) }
-            val shippingCost = pricing.orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(order.shippingCost) }
-            val taxAmount = pricing.orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(order.taxAmount) }
-            val discountAmount = pricing.orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(order.discountAmount) }
-            val total = pricing.orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(order.total) }
+            val taxLines = CheckoutPricing.taxLines(lines, pricing.orders)
+            val totals = CheckoutPricing.totals(pricing.orders)
 
             var response =
                 CheckoutSummaryResponse(
-                    subTotal = subTotal.toPlainString(),
-                    shippingCost = shippingCost.toPlainString(),
-                    taxAmount = taxAmount.toPlainString(),
-                    taxInclusive = taxLines.any { it.inclusive } || (shippingCost > BigDecimal.ZERO && shippingTaxQuote.inclusive),
-                    discountAmount = discountAmount.toPlainString(),
-                    total = total.toPlainString(),
+                    subTotal = totals.subTotal.toPlainString(),
+                    shippingCost = totals.shippingCost.toPlainString(),
+                    taxAmount = totals.taxAmount.toPlainString(),
+                    taxInclusive =
+                        taxLines.any { it.inclusive } ||
+                            (totals.shippingCost > BigDecimal.ZERO && shippingTaxQuote.inclusive),
+                    discountAmount = totals.discountAmount.toPlainString(),
+                    total = totals.total.toPlainString(),
                     itemCount = context.cartItems.sumOf { it.quantity },
                     currency = currency,
                     taxLines = taxLines,

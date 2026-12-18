@@ -196,9 +196,7 @@ class ChargebackService {
         if (chargeback.status == request.status) {
             // Idempotent retry / duplicate provider delivery: update descriptive fields
             // only and never apply loss effects twice.
-            request.outcome?.let { chargeback.outcome = it }
-            request.reason?.let { chargeback.reason = it }
-            request.evidenceUrl?.takeIf { it.isNotBlank() }?.let { chargeback.evidenceUrl = validateEvidenceUrl(it) }
+            chargeback.applyDescriptiveFields(request)
             return chargeback.toResponse()
         }
         if (chargeback.isResolved()) throw ValidationException("Chargeback is already resolved")
@@ -206,10 +204,8 @@ class ChargebackService {
             throw ValidationException("Invalid chargeback transition: ${chargeback.status} -> ${request.status}")
         }
         chargeback.status = request.status
-        request.outcome?.let { chargeback.outcome = it }
-        request.reason?.let { chargeback.reason = it }
-        request.evidenceUrl?.takeIf { it.isNotBlank() }?.let { chargeback.evidenceUrl = validateEvidenceUrl(it) }
-        if (request.status in listOf(ChargebackStatus.WON, ChargebackStatus.LOST, ChargebackStatus.CLOSED)) {
+        chargeback.applyDescriptiveFields(request)
+        if (request.status in RESOLVED_STATUSES) {
             chargeback.resolvedAt = currentUtc()
         }
         if (request.status == ChargebackStatus.LOST) {
@@ -306,7 +302,7 @@ class ChargebackService {
         }
         when {
             existing.status == targetStatus -> {
-                evidenceDueAt(dispute)?.let { existing.evidenceDueAt = it }
+                dispute.evidenceDueAt?.let { existing.evidenceDueAt = it }
                 dispute.reason?.let { existing.reason = it }
             }
             !existing.isResolved() && canTransition(existing.status, targetStatus) ->
@@ -319,15 +315,17 @@ class ChargebackService {
         return true
     }
 
-    private fun evidenceDueAt(dispute: GatewayDisputeUpdate): java.time.LocalDateTime? = dispute.evidenceDueAt
+    private fun ChargebackDAO.applyDescriptiveFields(request: ChargebackUpdateRequest) {
+        request.outcome?.let { outcome = it }
+        request.reason?.let { reason = it }
+        request.evidenceUrl?.takeIf { it.isNotBlank() }?.let { evidenceUrl = validateEvidenceUrl(it) }
+    }
 
     private fun mapDisputeStatus(status: String): ChargebackStatus =
         when (status.trim().lowercase()) {
             "won" -> ChargebackStatus.WON
             "lost" -> ChargebackStatus.LOST
             "closed", "warning_closed" -> ChargebackStatus.CLOSED
-            "needs_response", "warning_needs_response", "under_review", "warning_under_review" ->
-                ChargebackStatus.UNDER_REVIEW
             else -> ChargebackStatus.UNDER_REVIEW
         }
 
@@ -347,10 +345,8 @@ class ChargebackService {
         target: ChargebackStatus,
     ): Boolean =
         when (current) {
-            ChargebackStatus.OPEN ->
-                target in listOf(ChargebackStatus.UNDER_REVIEW, ChargebackStatus.WON, ChargebackStatus.LOST, ChargebackStatus.CLOSED)
-            ChargebackStatus.UNDER_REVIEW ->
-                target in listOf(ChargebackStatus.WON, ChargebackStatus.LOST, ChargebackStatus.CLOSED)
+            ChargebackStatus.OPEN -> target in OPEN_TARGETS
+            ChargebackStatus.UNDER_REVIEW -> target in RESOLVED_STATUSES
             ChargebackStatus.WON, ChargebackStatus.LOST, ChargebackStatus.CLOSED -> false
         }
 
@@ -371,4 +367,9 @@ class ChargebackService {
             resolvedAt = resolvedAt?.toUtcString(),
             createdAt = createdAt.toUtcString(),
         )
+
+    private companion object {
+        val RESOLVED_STATUSES = setOf(ChargebackStatus.WON, ChargebackStatus.LOST, ChargebackStatus.CLOSED)
+        val OPEN_TARGETS = RESOLVED_STATUSES + ChargebackStatus.UNDER_REVIEW
+    }
 }

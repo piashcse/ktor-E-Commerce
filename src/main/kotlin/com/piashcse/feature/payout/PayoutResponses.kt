@@ -13,7 +13,24 @@ import com.piashcse.database.entities.UserTable
 import com.piashcse.utils.common.DateTimes.toUtcString
 import com.piashcse.utils.common.PaginatedResponse
 import com.piashcse.utils.extension.entityID
+import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.core.inList
+
+private fun allowedPayoutActions(status: String): List<String> =
+    when (status) {
+        PayoutStatus.REQUESTED.name -> listOf("APPROVE", "REJECT")
+        PayoutStatus.APPROVED.name -> listOf("PAY", "REJECT")
+        else -> emptyList()
+    }
+
+private fun sellerEmailsFor(sellerIds: List<EntityID<String>>): Map<String, String> {
+    val sellerUsers =
+        SellerDAO.find { SellerTable.id inList sellerIds }
+            .associate { it.id.value to it.userId.value }
+    return UserDAO.find { UserTable.id inList sellerUsers.values.distinct().map { it.entityID(UserTable) } }
+        .associate { it.id.value to it.email }
+        .let { emails -> sellerUsers.mapValues { (_, userId) -> emails[userId].orEmpty() } }
+}
 
 internal fun SellerPayoutDAO.toPayoutResponse(
     orderNumbers: Map<String, String> = emptyMap(),
@@ -31,12 +48,7 @@ internal fun SellerPayoutDAO.toPayoutResponse(
     rejectionReason = rejectionReason,
     orderNumber = orderNumbers[orderId.value],
     sellerEmail = sellerEmails[sellerId.value],
-    allowedActions =
-        when (status) {
-            PayoutStatus.REQUESTED.name -> listOf("APPROVE", "REJECT")
-            PayoutStatus.APPROVED.name -> listOf("PAY", "REJECT")
-            else -> emptyList()
-        },
+    allowedActions = allowedPayoutActions(status),
     requestedAt = requestedAt?.toUtcString(),
     approvedAt = approvedAt?.toUtcString(),
     rejectedAt = rejectedAt?.toUtcString(),
@@ -54,13 +66,7 @@ internal fun enrichPayouts(
             .associate { it.id.value to it.orderNumber }
     val sellerEmails =
         if (includeSellerEmail) {
-            val sellerIds = page.data.map { it.sellerId }.distinct().map { it.entityID(SellerTable) }
-            val sellerUsers =
-                SellerDAO.find { SellerTable.id inList sellerIds }
-                    .associate { it.id.value to it.userId.value }
-            UserDAO.find { UserTable.id inList sellerUsers.values.distinct().map { it.entityID(UserTable) } }
-                .associate { it.id.value to it.email }
-                .let { emails -> sellerUsers.mapValues { (_, userId) -> emails[userId].orEmpty() } }
+            sellerEmailsFor(page.data.map { it.sellerId }.distinct().map { it.entityID(SellerTable) })
         } else {
             emptyMap()
         }
@@ -80,12 +86,7 @@ internal fun PayoutRequestDAO.toPayoutRequestResponse(
     status = status,
     rejectionReason = rejectionReason,
     rowCount = rowCount,
-    allowedActions =
-        when (status) {
-            PayoutStatus.REQUESTED.name -> listOf("APPROVE", "REJECT")
-            PayoutStatus.APPROVED.name -> listOf("PAY", "REJECT")
-            else -> emptyList()
-        },
+    allowedActions = allowedPayoutActions(status),
     payoutMethod = meta.payoutMethod,
     transferReference = meta.transferReference,
     approvedBy = meta.approvedBy,
@@ -106,12 +107,7 @@ internal fun payoutRequestResponses(
         }.groupingBy { it.payoutRequestId?.value }.eachCount()
     val emails =
         if (includeSellerEmail) {
-            val sellerUsers =
-                SellerDAO.find { SellerTable.id inList requests.map { it.sellerId }.distinct() }
-                    .associate { it.id.value to it.userId.value }
-            UserDAO.find { UserTable.id inList sellerUsers.values.distinct().map { it.entityID(UserTable) } }
-                .associate { it.id.value to it.email }
-                .let { byUser -> sellerUsers.mapValues { (_, userId) -> byUser[userId].orEmpty() } }
+            sellerEmailsFor(requests.map { it.sellerId }.distinct())
         } else {
             emptyMap()
         }

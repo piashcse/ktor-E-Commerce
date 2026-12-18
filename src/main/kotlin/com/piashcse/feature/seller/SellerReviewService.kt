@@ -31,6 +31,7 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import java.math.BigDecimal
 import java.math.RoundingMode
 
 /** Seller review creation, moderation, replies and rating refresh. */
@@ -51,7 +52,7 @@ internal class SellerReviewService {
                     SellerDAO.find { SellerTable.shopId eq shopId.entityID(ShopTable) }.firstOrNull()
                         ?: throw ValidationException("Seller not found")
                 if (SellerReviewDAO.find {
-                        (SellerReviewTable.userId eq userId.entityID(com.piashcse.database.entities.UserTable)) and
+                        (SellerReviewTable.userId eq userId.entityID(UserTable)) and
                             (SellerReviewTable.orderId eq order.id)
                     }.any()
                 ) {
@@ -61,7 +62,7 @@ internal class SellerReviewService {
                     SellerReviewDAO.new {
                         this.sellerId = seller.id
                         this.shopId = seller.shopId
-                        this.userId = userId.entityID(com.piashcse.database.entities.UserTable)
+                        this.userId = userId.entityID(UserTable)
                         this.orderId = order.id
                         this.rating = request.rating
                         this.comment = request.comment
@@ -229,10 +230,10 @@ internal class SellerReviewService {
         shop.totalReviews = active.size
         shop.rating =
             if (active.isEmpty()) {
-                java.math.BigDecimal.ZERO
+                BigDecimal.ZERO
             } else {
-                java.math.BigDecimal(active.sumOf { it.rating })
-                    .divide(java.math.BigDecimal(active.size), 2, RoundingMode.HALF_UP)
+                BigDecimal(active.sumOf { it.rating })
+                    .divide(BigDecimal(active.size), 2, RoundingMode.HALF_UP)
             }
     }
 

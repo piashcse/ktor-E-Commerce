@@ -15,6 +15,7 @@ import com.piashcse.database.entities.UserDAO
 import com.piashcse.database.entities.UserTable
 import com.piashcse.event.AdminAudit
 import com.piashcse.feature.auth.AuthTokenService
+import com.piashcse.utils.common.AppClock
 import com.piashcse.utils.common.DateTimes.toUtcString
 import com.piashcse.utils.common.PaginatedResponse
 import com.piashcse.utils.extension.escapeLike
@@ -69,6 +70,8 @@ data class LoginAttemptResponse(
 
 /** Admin user directory queries and lockout maintenance. */
 class AdminUserService {
+    private val tokens = AuthTokenService()
+
     suspend fun search(
         limit: Int,
         offset: Int,
@@ -141,7 +144,7 @@ class AdminUserService {
                         ipAddress = row[LoginAttemptTable.ipAddress],
                         attemptCount = row[LoginAttemptTable.attemptCount],
                         lockedUntil = lockedUntil?.toString(),
-                        isLocked = lockedUntil?.isAfter(com.piashcse.utils.common.AppClock.now()) == true,
+                        isLocked = lockedUntil?.isAfter(AppClock.now()) == true,
                     )
                 }
         }
@@ -174,7 +177,7 @@ class AdminUserService {
             user.mfaLastUsedStep = null
             user.mfaRecoveryCodes = null
             user.tokenVersion += 1
-            AuthTokenService().revokeAllUserTokensTx(user.id.value)
+            tokens.revokeAllUserTokensTx(user.id.value)
         }
         AdminAudit.publish(actorUserId, "MFA_ADMIN_RESET", "USER", id)
     }

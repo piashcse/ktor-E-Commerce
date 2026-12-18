@@ -59,7 +59,7 @@ class SellerDisputeService {
                     val isOwner = order.userId.value == userId
                     val callerSellerIds = SellerScope.sellerIdsForUserId(userId).map { it.value }
                     val isSeller = seller?.id?.value?.let { it in callerSellerIds } == true
-                    if (!isOwner && !isSeller && user.userType !in listOf(UserType.ADMIN, UserType.SUPER_ADMIN)) {
+                    if (!isOwner && !isSeller && !user.userType.isAdmin()) {
                         throw ForbiddenException("You do not have access to this order")
                     }
                     if (request.sellerId != null &&
@@ -70,13 +70,8 @@ class SellerDisputeService {
                         throw ValidationException("sellerId does not match the order's seller")
                     }
                     sellerId = seller?.id?.value
-                } else {
-                    sellerId?.let {
-                        if (SellerDAO.findById(it) == null) throw ValidationException("Seller not found")
-                    }
-                    if (sellerId == null) {
-                        sellerId = runCatching { requireSellerByUserId(userId).id.value }.getOrNull()
-                    }
+                } else if (sellerId == null) {
+                    sellerId = runCatching { requireSellerByUserId(userId).id.value }.getOrNull()
                 }
                 sellerId?.let {
                     if (SellerDAO.findById(it) == null) throw ValidationException("Seller not found")
@@ -143,7 +138,8 @@ class SellerDisputeService {
                 throw ValidationException("Invalid dispute transition: ${dispute.status} -> ${request.status}")
             }
             dispute.status = request.status
-            request.resolution?.trim()?.takeIf { it.isNotBlank() }?.let { dispute.resolution = it }
+            val resolution = request.resolution?.trim()?.takeIf { it.isNotBlank() }
+            resolution?.let { dispute.resolution = it }
             if (request.status in listOf(DisputeStatus.RESOLVED, DisputeStatus.REJECTED)) {
                 dispute.resolvedBy = actorUserId.entityID(UserTable)
                 dispute.resolvedAt = currentUtc()
@@ -153,7 +149,7 @@ class SellerDisputeService {
                 action = "DISPUTE_${request.status.name}",
                 resourceType = "DISPUTE",
                 resourceId = disputeId,
-                details = request.resolution?.trim()?.takeIf { it.isNotBlank() }?.take(500),
+                details = resolution?.take(500),
             )
             dispute.toResponse()
         }
@@ -201,16 +197,7 @@ class SellerDisputeService {
     ): DisputeDetailResponse =
         query {
             val dispute = loadDisputeForActor(userId, userType, disputeId)
-            val isAdmin = userType in listOf(UserType.ADMIN, UserType.SUPER_ADMIN)
-            val messages =
-                DisputeMessageDAO.find { DisputeMessageTable.disputeId eq dispute.id }
-                    .filter { isAdmin || !it.isInternal }
-                    .sortedBy { it.createdAt }
-            val attachments = attachmentsByMessageTx(messages.map { it.id.value })
-            DisputeDetailResponse(
-                dispute.toResponse(),
-                messages.map { it.toResponse(attachments[it.id.value].orEmpty()) },
-            )
+            buildDetail(dispute, userType.isAdmin())
         }
 
     suspend fun addDisputeMessage(
@@ -224,7 +211,7 @@ class SellerDisputeService {
             if (dispute.status in listOf(DisputeStatus.RESOLVED, DisputeStatus.REJECTED)) {
                 throw ConflictException("Dispute is resolved and no longer accepts messages")
             }
-            val isAdmin = userType in listOf(UserType.ADMIN, UserType.SUPER_ADMIN)
+            val isAdmin = userType.isAdmin()
             if (request.isInternal && !isAdmin) throw ForbiddenException("Only admins can add internal notes")
             if (request.body.isBlank()) throw ValidationException("Message body is required")
             if (request.body.length > 10_000) throw ValidationException("Message body is too long")
@@ -244,16 +231,23 @@ class SellerDisputeService {
                 resourceId = disputeId,
                 details = if (request.isInternal) "internal-note" else request.body.trim().take(200),
             )
-            val messages =
-                DisputeMessageDAO.find { DisputeMessageTable.disputeId eq dispute.id }
-                    .filter { isAdmin || !it.isInternal }
-                    .sortedBy { it.createdAt }
-            val attachmentsByMessage = attachmentsByMessageTx(messages.map { it.id.value })
-            DisputeDetailResponse(
-                dispute.toResponse(),
-                messages.map { it.toResponse(attachmentsByMessage[it.id.value].orEmpty()) },
-            )
+            buildDetail(dispute, isAdmin)
         }
+
+    private fun buildDetail(
+        dispute: SellerDisputeDAO,
+        isAdmin: Boolean,
+    ): DisputeDetailResponse {
+        val messages =
+            DisputeMessageDAO.find { DisputeMessageTable.disputeId eq dispute.id }
+                .filter { isAdmin || !it.isInternal }
+                .sortedBy { it.createdAt }
+        val attachments = attachmentsByMessageTx(messages.map { it.id.value })
+        return DisputeDetailResponse(
+            dispute.toResponse(),
+            messages.map { it.toResponse(attachments[it.id.value].orEmpty()) },
+        )
+    }
 
     private fun validateAttachments(raw: List<String>): List<String> {
         if (raw.size > 10) throw ValidationException("At most 10 attachments are allowed")
@@ -316,7 +310,7 @@ class SellerDisputeService {
         disputeId: String,
     ): SellerDisputeDAO {
         val dispute = SellerDisputeDAO.findById(disputeId) ?: disputeId.throwNotFound("Dispute")
-        val isAdmin = userType in listOf(UserType.ADMIN, UserType.SUPER_ADMIN)
+        val isAdmin = userType.isAdmin()
         val sellerIds = SellerScope.sellerIdsForUserId(userId).map { it.value }
         val isParticipant =
             dispute.userId.value == userId ||
@@ -324,4 +318,6 @@ class SellerDisputeService {
         if (!isAdmin && !isParticipant) throw ForbiddenException("You do not have access to this dispute")
         return dispute
     }
+
+    private fun UserType.isAdmin(): Boolean = this == UserType.ADMIN || this == UserType.SUPER_ADMIN
 }

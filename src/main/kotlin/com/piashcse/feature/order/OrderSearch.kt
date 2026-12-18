@@ -21,11 +21,8 @@ object OrderSearch {
      */
     fun matchingOrderIdsTx(search: String?): List<EntityID<String>>? =
         search?.takeIf { it.isNotBlank() }?.let { term ->
-            val pattern = "%${term.trim().lowercase().escapeLike()}%"
-            OrderDAO.find {
-                (OrderTable.orderNumber.lowerCase() like pattern) or
-                    (OrderTable.contactEmail.lowerCase() like pattern)
-            }.map { it.id }
+            val pattern = likePattern(term)
+            OrderDAO.find { orderSearchPredicate(pattern) }.map { it.id }
         }
 
     /** Shop-scoped variant used by seller consoles. */
@@ -34,13 +31,15 @@ object OrderSearch {
         shopId: String,
     ): List<EntityID<String>>? =
         search?.takeIf { it.isNotBlank() }?.let { term ->
-            val pattern = "%${term.trim().lowercase().escapeLike()}%"
+            val pattern = likePattern(term)
             OrderDAO.find {
-                (OrderTable.shopId eq shopId) and
-                    (
-                        (OrderTable.orderNumber.lowerCase() like pattern) or
-                            (OrderTable.contactEmail.lowerCase() like pattern)
-                    )
+                (OrderTable.shopId eq shopId) and orderSearchPredicate(pattern)
             }.map { it.id }
         }
+
+    private fun likePattern(term: String): String = "%${term.trim().lowercase().escapeLike()}%"
+
+    private fun orderSearchPredicate(pattern: String) =
+        (OrderTable.orderNumber.lowerCase() like pattern) or
+            (OrderTable.contactEmail.lowerCase() like pattern)
 }

@@ -98,15 +98,4 @@ internal object RmaQueries {
                 },
         )
     }
-
-    suspend fun ship(
-        rmaId: String,
-        userId: String,
-        trackingNumber: String,
-    ): RmaResponse = RmaLifecycleService.ship(rmaId, userId, trackingNumber)
-
-    suspend fun cancel(
-        rmaId: String,
-        userId: String,
-    ): RmaResponse = RmaLifecycleService.cancel(rmaId, userId)
 }

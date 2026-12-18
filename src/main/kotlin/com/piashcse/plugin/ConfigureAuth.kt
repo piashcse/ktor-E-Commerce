@@ -6,6 +6,7 @@ import com.piashcse.database.entities.BlacklistedTokenDAO
 import com.piashcse.database.entities.BlacklistedTokenTable
 import com.piashcse.database.entities.UserDAO
 import com.piashcse.feature.apikey.ApiKeyService
+import com.piashcse.feature.auth.AuthSessionService
 import com.piashcse.feature.auth.JwtConfig
 import com.piashcse.feature.rbac.RbacService
 import com.piashcse.model.request.JwtTokenRequest
@@ -20,6 +21,16 @@ import org.jetbrains.exposed.v1.core.eq
 import org.slf4j.LoggerFactory
 
 private val authLog = LoggerFactory.getLogger("com.piashcse.plugin.ConfigureAuth")
+
+private suspend inline fun <reified T> cached(key: String): T? = runCatching { CacheService.cache.get<T>(key) }.getOrNull()
+
+private suspend fun cacheSet(
+    key: String,
+    value: Any,
+    ttlSeconds: Long,
+) {
+    runCatching { CacheService.cache.set(key, value, ttlSeconds) }
+}
 
 fun Application.configureAuth() {
     val rbac = RbacService()
@@ -36,7 +47,7 @@ fun Application.configureAuth() {
             validate { credential ->
                 val token = bearerToken()
                 val cacheKey = token?.let { "blacklisted_token:$it" }
-                val cachedBlacklist = cacheKey?.let { runCatching { CacheService.cache.get<Boolean>(it) }.getOrNull() }
+                val cachedBlacklist = cacheKey?.let { cached<Boolean>(it) }
                 if (cachedBlacklist == true) {
                     authLog.warn("Blacklisted token rejected (from cache)")
                     return@validate null
@@ -44,14 +55,10 @@ fun Application.configureAuth() {
                 // Safe negative cache: entries are keyed by a global blacklist
                 // epoch that rotates whenever any token is revoked, so a new
                 // logout invalidates stale "not revoked" entries on every node.
-                val blacklistEpoch =
-                    runCatching {
-                        CacheService.cache.get<String>(com.piashcse.feature.auth.AuthSessionService.BLACKLIST_EPOCH_CACHE_KEY)
-                    }.getOrNull()
+                val blacklistEpoch = cached<String>(AuthSessionService.BLACKLIST_EPOCH_CACHE_KEY)
                 val negativeCacheKey =
                     if (blacklistEpoch != null && token != null) "blacklist_ok:$blacklistEpoch:$token" else null
-                val cachedNotBlacklisted =
-                    negativeCacheKey?.let { key -> runCatching { CacheService.cache.get<Boolean>(key) }.getOrNull() }
+                val cachedNotBlacklisted = negativeCacheKey?.let { key -> cached<Boolean>(key) }
 
                 val userId = credential.payload.getClaim("userId").asString()
                 val email = credential.payload.getClaim("email").asString()
@@ -73,10 +80,10 @@ fun Application.configureAuth() {
                         blacklisted to user
                     }
                 if (cacheKey != null && isBlacklisted) {
-                    runCatching { CacheService.cache.set(cacheKey, true, AppConstants.Authentication.JWT_EXPIRY_SECONDS) }
+                    cacheSet(cacheKey, true, AppConstants.Authentication.JWT_EXPIRY_SECONDS)
                 }
                 if (negativeCacheKey != null && !isBlacklisted && cachedNotBlacklisted != true) {
-                    runCatching { CacheService.cache.set(negativeCacheKey, true, 10) }
+                    cacheSet(negativeCacheKey, true, 10)
                 }
                 if (isBlacklisted) {
                     authLog.warn("Blacklisted token rejected (from database)")

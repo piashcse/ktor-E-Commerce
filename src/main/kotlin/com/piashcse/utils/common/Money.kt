@@ -5,6 +5,8 @@ import java.math.RoundingMode
 
 /** Shared money math — single place for scale/rounding to avoid 4x duplication. */
 object Money {
+    private val ZERO_2: BigDecimal = BigDecimal.ZERO.setScale(2)
+
     fun scale2(value: BigDecimal): BigDecimal = value.setScale(2, RoundingMode.HALF_UP)
 
     fun of(double: Double): BigDecimal = scale2(BigDecimal(double.toString()))
@@ -52,7 +54,7 @@ object Money {
         part: BigDecimal,
         total: BigDecimal,
     ): BigDecimal {
-        if (total <= BigDecimal.ZERO) return BigDecimal.ZERO.setScale(2)
+        if (total <= BigDecimal.ZERO) return ZERO_2
         return scale2(discount.multiply(part.divide(total, 10, RoundingMode.HALF_UP)))
     }
 
@@ -60,7 +62,7 @@ object Money {
     fun average(
         total: BigDecimal,
         count: Long,
-    ): BigDecimal = if (count <= 0) BigDecimal.ZERO.setScale(2) else total.divide(BigDecimal(count), 2, RoundingMode.HALF_UP)
+    ): BigDecimal = if (count <= 0) ZERO_2 else total.divide(BigDecimal(count), 2, RoundingMode.HALF_UP)
 
     /** Render for API responses: `scale2().toPlainString()`. */
     fun str(value: BigDecimal): String = scale2(value).toPlainString()
@@ -71,7 +73,7 @@ object Money {
         fxRate: BigDecimal,
     ): BigDecimal =
         if (fxRate <= BigDecimal.ZERO) {
-            BigDecimal.ZERO.setScale(2)
+            ZERO_2
         } else {
             amount.divide(fxRate, 2, RoundingMode.HALF_UP)
         }

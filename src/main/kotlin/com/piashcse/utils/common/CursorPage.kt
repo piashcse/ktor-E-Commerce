@@ -32,17 +32,20 @@ data class CursorKey(
 )
 
 object CursorCodec {
+    private val encoder = Base64.getUrlEncoder().withoutPadding()
+    private val decoder = Base64.getUrlDecoder()
+
     fun encode(
         createdAt: LocalDateTime,
         id: String,
     ): String {
         val raw = "$createdAt|$id"
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(raw.toByteArray())
+        return encoder.encodeToString(raw.toByteArray())
     }
 
     fun decode(cursor: String): CursorKey? =
         runCatching {
-            val raw = String(Base64.getUrlDecoder().decode(cursor))
+            val raw = String(decoder.decode(cursor))
             val separator = raw.lastIndexOf('|')
             if (separator <= 0) return@runCatching null
             CursorKey(

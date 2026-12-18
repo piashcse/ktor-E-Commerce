@@ -28,16 +28,20 @@ internal fun getReadProbeDataSource(): HikariDataSource? = readProbeHikariDataSo
 internal fun getLeadershipDataSource(): HikariDataSource = leadershipHikariDataSource ?: error("Leadership pool is not initialized")
 
 fun closeDataSource() {
-    if (::hikariDataSource.isInitialized && !hikariDataSource.isClosed) hikariDataSource.close()
-    readHikariDataSource?.takeIf { !it.isClosed }?.close()
-    probeHikariDataSource?.takeIf { !it.isClosed }?.close()
-    readProbeHikariDataSource?.takeIf { !it.isClosed }?.close()
-    leadershipHikariDataSource?.takeIf { !it.isClosed }?.close()
+    if (::hikariDataSource.isInitialized) hikariDataSource.closeIfOpen()
+    readHikariDataSource?.closeIfOpen()
+    probeHikariDataSource?.closeIfOpen()
+    readProbeHikariDataSource?.closeIfOpen()
+    leadershipHikariDataSource?.closeIfOpen()
     readHikariDataSource = null
     readDatabase = null
     probeHikariDataSource = null
     readProbeHikariDataSource = null
     leadershipHikariDataSource = null
+}
+
+private fun HikariDataSource.closeIfOpen() {
+    if (!isClosed) close()
 }
 
 fun configureDatabase() {

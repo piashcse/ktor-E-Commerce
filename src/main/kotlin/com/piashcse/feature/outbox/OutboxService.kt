@@ -87,35 +87,25 @@ class OutboxService {
                     }
                 }
                 .orderBy(OutboxDeadLetterTable.createdAt to SortOrder.DESC)
-                .toPaginatedResponse(limit, offset) { row ->
-                    val dao = OutboxDeadLetterDAO.wrapRow(row)
-                    OutboxDeadLetterResponse(
-                        id = dao.id.value,
-                        eventType = dao.eventType,
-                        aggregateType = dao.aggregateType,
-                        aggregateId = dao.aggregateId,
-                        payload = dao.payload,
-                        error = dao.error,
-                        attempts = dao.attempts,
-                        createdAt = dao.createdAt.toUtcString(),
-                    )
-                }
+                .toPaginatedResponse(limit, offset) { row -> OutboxDeadLetterDAO.wrapRow(row).toResponse() }
         }
 
     suspend fun getDeadLetter(id: String): OutboxDeadLetterResponse =
         query {
-            val dao = OutboxDeadLetterDAO.findById(id) ?: id.throwNotFound("Dead letter")
-            OutboxDeadLetterResponse(
-                id = dao.id.value,
-                eventType = dao.eventType,
-                aggregateType = dao.aggregateType,
-                aggregateId = dao.aggregateId,
-                payload = dao.payload,
-                error = dao.error,
-                attempts = dao.attempts,
-                createdAt = dao.createdAt.toUtcString(),
-            )
+            (OutboxDeadLetterDAO.findById(id) ?: id.throwNotFound("Dead letter")).toResponse()
         }
+
+    private fun OutboxDeadLetterDAO.toResponse() =
+        OutboxDeadLetterResponse(
+            id = id.value,
+            eventType = eventType,
+            aggregateType = aggregateType,
+            aggregateId = aggregateId,
+            payload = payload,
+            error = error,
+            attempts = attempts,
+            createdAt = createdAt.toUtcString(),
+        )
 
     suspend fun requeue(id: String) {
         query {

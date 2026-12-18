@@ -17,10 +17,21 @@ import com.piashcse.service.UploadPurpose
 import com.piashcse.service.UploadService
 import com.piashcse.utils.extension.*
 import com.piashcse.utils.validator.NotFoundException
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.*
 import io.ktor.server.routing.*
 import io.ktor.server.routing.openapi.describe
 import org.koin.ktor.ext.inject
+
+private suspend fun ApplicationCall.shopDecisionReason(): String? = runCatching { receive<ShopDecisionRequest>().reason }.getOrNull()
+
+private suspend fun ApplicationCall.respondBulkResult(
+    body: BulkIdsRequest,
+    action: suspend (String) -> Unit,
+) {
+    val failed = body.ids.filter { runCatching { action(it) }.isFailure }
+    respondOk(BulkResultResponse.of(body.ids.size, failed))
+}
 
 /**
  * Shop Discovery Routes.
@@ -174,8 +185,7 @@ fun Route.shopAdminRoutes() {
         put("/reject/{id}") {
             val shopId = call.requirePathParameter("id")
             val (actorId, actorEmail, actorRole) = call.actor()
-            val reason = runCatching { call.receive<ShopDecisionRequest>().reason }.getOrNull()
-            call.respondOk(shopRepo.rejectShop(shopId, actorId, actorEmail, actorRole, reason))
+            call.respondOk(shopRepo.rejectShop(shopId, actorId, actorEmail, actorRole, call.shopDecisionReason()))
         }.describe {
             summary = "Admin - Reject a shop application"
             requestBody { jsonBody<ShopDecisionRequest>() }
@@ -188,8 +198,7 @@ fun Route.shopAdminRoutes() {
         put("/suspend/{id}") {
             val shopId = call.requirePathParameter("id")
             val (actorId, actorEmail, actorRole) = call.actor()
-            val reason = runCatching { call.receive<ShopDecisionRequest>().reason }.getOrNull()
-            call.respondOk(shopRepo.suspendShop(shopId, actorId, actorEmail, actorRole, reason))
+            call.respondOk(shopRepo.suspendShop(shopId, actorId, actorEmail, actorRole, call.shopDecisionReason()))
         }.describe {
             summary = "Admin - Suspend an active shop"
             requestBody { jsonBody<ShopDecisionRequest>() }
@@ -208,8 +217,7 @@ fun Route.shopAdminRoutes() {
         post("bulk/approve") {
             val body = call.receive<BulkIdsRequest>()
             val (actorId, actorEmail, actorRole) = call.actor()
-            val failed = body.ids.filter { runCatching { shopRepo.approveShop(it, actorId, actorEmail, actorRole) }.isFailure }
-            call.respondOk(BulkResultResponse.of(body.ids.size, failed))
+            call.respondBulkResult(body) { shopRepo.approveShop(it, actorId, actorEmail, actorRole) }
         }.describe {
             summary = "Admin - Bulk approve shops"
             requestBody { jsonBody<BulkIdsRequest>() }
@@ -217,8 +225,7 @@ fun Route.shopAdminRoutes() {
         post("bulk/reject") {
             val body = call.receive<BulkIdsRequest>()
             val (actorId, actorEmail, actorRole) = call.actor()
-            val failed = body.ids.filter { runCatching { shopRepo.rejectShop(it, actorId, actorEmail, actorRole, body.reason) }.isFailure }
-            call.respondOk(BulkResultResponse.of(body.ids.size, failed))
+            call.respondBulkResult(body) { shopRepo.rejectShop(it, actorId, actorEmail, actorRole, body.reason) }
         }.describe {
             summary = "Admin - Bulk reject shops"
             requestBody { jsonBody<BulkIdsRequest>() }
@@ -226,8 +233,7 @@ fun Route.shopAdminRoutes() {
         post("bulk/suspend") {
             val body = call.receive<BulkIdsRequest>()
             val (actorId, actorEmail, actorRole) = call.actor()
-            val failed = body.ids.filter { runCatching { shopRepo.suspendShop(it, actorId, actorEmail, actorRole, body.reason) }.isFailure }
-            call.respondOk(BulkResultResponse.of(body.ids.size, failed))
+            call.respondBulkResult(body) { shopRepo.suspendShop(it, actorId, actorEmail, actorRole, body.reason) }
         }.describe {
             summary = "Admin - Bulk suspend shops"
             requestBody { jsonBody<BulkIdsRequest>() }

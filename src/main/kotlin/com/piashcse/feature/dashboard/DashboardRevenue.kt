@@ -3,10 +3,14 @@ package com.piashcse.feature.dashboard
 import com.piashcse.constants.OrderStatus
 import com.piashcse.constants.PaymentStatus
 import com.piashcse.constants.RefundStatus
+import com.piashcse.database.entities.InventoryDAO
+import com.piashcse.database.entities.InventoryTable
 import com.piashcse.database.entities.OrderDAO
 import com.piashcse.database.entities.OrderItemTable
 import com.piashcse.database.entities.OrderTable
+import com.piashcse.database.entities.ProductDAO
 import com.piashcse.database.entities.RefundRequestTable
+import com.piashcse.model.response.TopProductResponse
 import com.piashcse.utils.common.Money
 import com.piashcse.utils.extension.entityID
 import org.jetbrains.exposed.v1.core.JoinType
@@ -63,6 +67,32 @@ internal object DashboardRevenue {
                 createdAt = order.createdAt,
                 grossUsd = gross,
                 netUsd = gross.subtract(refundUsd).max(BigDecimal.ZERO),
+            )
+        }
+    }
+
+    /** Builds top-product rows with scoped net revenue and aggregated stock. */
+    fun topProductResponses(
+        products: List<ProductDAO>,
+        shopIds: List<EntityID<String>>? = null,
+    ): List<TopProductResponse> {
+        if (products.isEmpty()) return emptyList()
+        val productIds = products.map { it.id }
+        val revenue = productRevenueByProduct(productIds, shopIds)
+        val inventoryMap =
+            InventoryDAO.find { InventoryTable.productId inList productIds }
+                .groupBy { it.productId.value }
+                .mapValues { (_, rows) -> rows.sumOf { it.stockQuantity } }
+        return products.map { product ->
+            TopProductResponse(
+                product.id.value,
+                product.name,
+                product.sku,
+                product.totalSales,
+                Money.str(revenue[product.id.value] ?: BigDecimal.ZERO),
+                inventoryMap[product.id.value] ?: 0,
+                Money.str(product.rating),
+                product.status.name.lowercase(),
             )
         }
     }

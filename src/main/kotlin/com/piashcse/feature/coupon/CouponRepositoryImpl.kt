@@ -6,6 +6,8 @@ import com.piashcse.database.entities.CouponDAO
 import com.piashcse.database.entities.CouponTable
 import com.piashcse.database.entities.CouponUsageDAO
 import com.piashcse.database.entities.CouponUsageTable
+import com.piashcse.database.entities.ProductCategoryTable
+import com.piashcse.database.entities.ShopTable
 import com.piashcse.database.entities.base.currentUtc
 import com.piashcse.event.AdminAudit
 import com.piashcse.model.request.CouponRequest
@@ -16,9 +18,12 @@ import com.piashcse.utils.common.PaginatedResponse
 import com.piashcse.utils.extension.entityID
 import com.piashcse.utils.extension.query
 import com.piashcse.utils.extension.toPaginatedResponse
+import com.piashcse.utils.validator.ForbiddenException
 import com.piashcse.utils.validator.NotFoundException
 import com.piashcse.utils.validator.ValidationException
+import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.lessEq
@@ -42,23 +47,11 @@ class CouponRepositoryImpl : CouponRepository {
         actorId: String?,
     ): CouponResponse =
         query {
-            val startDate = DateTimes.parseFlexible(request.startDate, "startDate")
-            val endDate = DateTimes.parseFlexible(request.endDate, "endDate", endOfDay = true)
-            validateCouponRequest(request, startDate, endDate)
-            CouponDAO.new {
-                code = normalizeCode(request.code)
-                discountType = request.discountType
-                discountValue = request.discountValue
-                minOrderAmount = request.minOrderAmount
-                maxDiscountAmount = request.maxDiscountAmount
-                this.startDate = startDate
-                this.endDate = endDate
-                usageLimit = request.usageLimit
-                perUserLimit = request.perUserLimit
-                shopId = request.shopId?.let { it.entityID(com.piashcse.database.entities.ShopTable) }
-                categoryId = request.categoryId?.let { it.entityID(com.piashcse.database.entities.ProductCategoryTable) }
-                isActive = request.isActive
-            }.toResponse().also { auditCoupon(actorId, "COUPON_CREATED", it.id) }
+            createCouponRecord(
+                request,
+                request.shopId?.let { it.entityID(ShopTable) },
+                actorId,
+            )
         }
 
     override suspend fun updateCoupon(
@@ -68,26 +61,7 @@ class CouponRepositoryImpl : CouponRepository {
     ): CouponResponse =
         query {
             val coupon = CouponDAO.findById(couponId) ?: throw NotFoundException(Message.Coupons.NOT_FOUND)
-            val startDate = DateTimes.parseFlexible(request.startDate, "startDate")
-            val endDate = DateTimes.parseFlexible(request.endDate, "endDate", endOfDay = true)
-            validateCouponRequest(request, startDate, endDate)
-            if (request.usageLimit != null && request.usageLimit < coupon.usageCount) {
-                throw ValidationException("Usage limit cannot be lower than the current usage count (${coupon.usageCount})")
-            }
-            coupon.apply {
-                code = normalizeCode(request.code)
-                discountType = request.discountType
-                discountValue = request.discountValue
-                minOrderAmount = request.minOrderAmount
-                maxDiscountAmount = request.maxDiscountAmount
-                this.startDate = startDate
-                this.endDate = endDate
-                usageLimit = request.usageLimit
-                perUserLimit = request.perUserLimit
-                shopId = request.shopId?.let { it.entityID(com.piashcse.database.entities.ShopTable) }
-                categoryId = request.categoryId?.let { it.entityID(com.piashcse.database.entities.ProductCategoryTable) }
-                isActive = request.isActive
-            }.toResponse().also { auditCoupon(actorId, "COUPON_UPDATED", it.id) }
+            updateCouponRecord(coupon, request, actorId, updateShopId = true)
         }
 
     override suspend fun getCoupons(
@@ -104,7 +78,7 @@ class CouponRepositoryImpl : CouponRepository {
             active?.let { enabled ->
                 query.andWhere { CouponTable.isActive eq enabled }
             }
-            query.orderBy(CouponTable.createdAt to org.jetbrains.exposed.v1.core.SortOrder.DESC)
+            query.orderBy(CouponTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) {
                     CouponDAO.wrapRow(it).toResponse()
                 }
@@ -124,14 +98,7 @@ class CouponRepositoryImpl : CouponRepository {
     override suspend fun deleteCoupon(couponId: String): Boolean =
         query {
             val coupon = CouponDAO.findById(couponId) ?: return@query false
-            val used = CouponUsageDAO.find { CouponUsageTable.couponId eq coupon.id }.count()
-            if (used > 0) {
-                // Preserve redemption history; retire the coupon instead of hard-deleting.
-                coupon.isActive = false
-            } else {
-                coupon.delete()
-            }
-            true
+            retireOrDeleteCoupon(coupon)
         }
 
     override suspend fun getSellerCoupons(
@@ -142,10 +109,10 @@ class CouponRepositoryImpl : CouponRepository {
     ): PaginatedResponse<CouponResponse> =
         query {
             CouponTable.selectAll()
-                .andWhere { CouponTable.shopId eq shopId.entityID(com.piashcse.database.entities.ShopTable) }
+                .andWhere { CouponTable.shopId eq shopId.entityID(ShopTable) }
                 .also { query ->
                     active?.let { query.andWhere { CouponTable.isActive eq it } }
-                }.orderBy(CouponTable.createdAt to org.jetbrains.exposed.v1.core.SortOrder.DESC)
+                }.orderBy(CouponTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { CouponDAO.wrapRow(it).toResponse() }
         }
 
@@ -155,23 +122,7 @@ class CouponRepositoryImpl : CouponRepository {
         actorId: String?,
     ): CouponResponse =
         query {
-            val startDate = DateTimes.parseFlexible(request.startDate, "startDate")
-            val endDate = DateTimes.parseFlexible(request.endDate, "endDate", endOfDay = true)
-            validateCouponRequest(request, startDate, endDate)
-            CouponDAO.new {
-                code = normalizeCode(request.code)
-                discountType = request.discountType
-                discountValue = request.discountValue
-                minOrderAmount = request.minOrderAmount
-                maxDiscountAmount = request.maxDiscountAmount
-                this.startDate = startDate
-                this.endDate = endDate
-                usageLimit = request.usageLimit
-                perUserLimit = request.perUserLimit
-                this.shopId = shopId.entityID(com.piashcse.database.entities.ShopTable)
-                categoryId = request.categoryId?.let { it.entityID(com.piashcse.database.entities.ProductCategoryTable) }
-                isActive = request.isActive
-            }.toResponse().also { auditCoupon(actorId, "COUPON_CREATED", it.id) }
+            createCouponRecord(request, shopId.entityID(ShopTable), actorId)
         }
 
     override suspend fun updateSellerCoupon(
@@ -182,26 +133,8 @@ class CouponRepositoryImpl : CouponRepository {
     ): CouponResponse =
         query {
             val coupon = CouponDAO.findById(couponId) ?: throw NotFoundException(Message.Coupons.NOT_FOUND)
-            if (coupon.shopId?.value != shopId) throw com.piashcse.utils.validator.ForbiddenException("Coupon belongs to another shop")
-            val startDate = DateTimes.parseFlexible(request.startDate, "startDate")
-            val endDate = DateTimes.parseFlexible(request.endDate, "endDate", endOfDay = true)
-            validateCouponRequest(request, startDate, endDate)
-            if (request.usageLimit != null && request.usageLimit < coupon.usageCount) {
-                throw ValidationException("Usage limit cannot be lower than the current usage count (${coupon.usageCount})")
-            }
-            coupon.apply {
-                code = normalizeCode(request.code)
-                discountType = request.discountType
-                discountValue = request.discountValue
-                minOrderAmount = request.minOrderAmount
-                maxDiscountAmount = request.maxDiscountAmount
-                this.startDate = startDate
-                this.endDate = endDate
-                usageLimit = request.usageLimit
-                perUserLimit = request.perUserLimit
-                categoryId = request.categoryId?.let { it.entityID(com.piashcse.database.entities.ProductCategoryTable) }
-                isActive = request.isActive
-            }.toResponse().also { auditCoupon(actorId, "COUPON_UPDATED", it.id) }
+            if (coupon.shopId?.value != shopId) throw ForbiddenException("Coupon belongs to another shop")
+            updateCouponRecord(coupon, request, actorId, updateShopId = false)
         }
 
     override suspend fun deleteSellerCoupon(
@@ -210,11 +143,73 @@ class CouponRepositoryImpl : CouponRepository {
     ): Boolean =
         query {
             val coupon = CouponDAO.findById(couponId) ?: return@query false
-            if (coupon.shopId?.value != shopId) throw com.piashcse.utils.validator.ForbiddenException("Coupon belongs to another shop")
-            val used = CouponUsageDAO.find { CouponUsageTable.couponId eq coupon.id }.count()
-            if (used > 0) coupon.isActive = false else coupon.delete()
-            true
+            if (coupon.shopId?.value != shopId) throw ForbiddenException("Coupon belongs to another shop")
+            retireOrDeleteCoupon(coupon)
         }
+
+    private fun createCouponRecord(
+        request: CouponRequest,
+        shopId: EntityID<String>?,
+        actorId: String?,
+    ): CouponResponse {
+        val (startDate, endDate) = parseWindow(request)
+        return CouponDAO.new {
+            applyCouponRequest(request, startDate, endDate)
+            this.shopId = shopId
+        }.toResponse().also { auditCoupon(actorId, "COUPON_CREATED", it.id) }
+    }
+
+    private fun updateCouponRecord(
+        coupon: CouponDAO,
+        request: CouponRequest,
+        actorId: String?,
+        updateShopId: Boolean,
+    ): CouponResponse {
+        val (startDate, endDate) = parseWindow(request)
+        if (request.usageLimit != null && request.usageLimit < coupon.usageCount) {
+            throw ValidationException("Usage limit cannot be lower than the current usage count (${coupon.usageCount})")
+        }
+        return coupon.apply {
+            applyCouponRequest(request, startDate, endDate)
+            if (updateShopId) this.shopId = request.shopId?.let { it.entityID(ShopTable) }
+        }.toResponse().also { auditCoupon(actorId, "COUPON_UPDATED", it.id) }
+    }
+
+    private fun retireOrDeleteCoupon(coupon: CouponDAO): Boolean {
+        val used = CouponUsageDAO.find { CouponUsageTable.couponId eq coupon.id }.count()
+        if (used > 0) {
+            // Preserve redemption history; retire the coupon instead of hard-deleting.
+            coupon.isActive = false
+        } else {
+            coupon.delete()
+        }
+        return true
+    }
+
+    private fun parseWindow(request: CouponRequest): Pair<LocalDateTime, LocalDateTime> {
+        val startDate = DateTimes.parseFlexible(request.startDate, "startDate")
+        val endDate = DateTimes.parseFlexible(request.endDate, "endDate", endOfDay = true)
+        validateCouponRequest(request, startDate, endDate)
+        return startDate to endDate
+    }
+
+    private fun CouponDAO.applyCouponRequest(
+        request: CouponRequest,
+        startDate: LocalDateTime,
+        endDate: LocalDateTime,
+    ) {
+        code = normalizeCode(request.code)
+        discountType = request.discountType
+        discountValue = request.discountValue
+        minOrderAmount = request.minOrderAmount
+        maxDiscountAmount = request.maxDiscountAmount
+        this.startDate = startDate
+        this.endDate = endDate
+        usageLimit = request.usageLimit
+        perUserLimit = request.perUserLimit
+        categoryId = request.categoryId?.let { it.entityID(ProductCategoryTable) }
+        isActive = request.isActive
+    }
 
     private fun normalizeCode(code: String): String = CouponRules.normalize(code)
 

@@ -17,6 +17,7 @@ import com.piashcse.database.entities.OrderTable
 import com.piashcse.database.entities.PaymentDAO
 import com.piashcse.database.entities.PaymentRiskDAO
 import com.piashcse.database.entities.PaymentTable
+import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.base.currentUtc
 import com.piashcse.mapper.toPaymentResponse
 import com.piashcse.utils.common.DateTimes
@@ -28,6 +29,7 @@ import com.piashcse.utils.extension.query
 import com.piashcse.utils.extension.throwNotFound
 import com.piashcse.utils.extension.toPaginatedResponse
 import com.piashcse.utils.validator.ValidationException
+import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greater
@@ -39,6 +41,7 @@ import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 class FraudService {
     private data class RuleSnapshot(
@@ -60,7 +63,7 @@ class FraudService {
         }
         val rules =
             FraudRuleDAO.find { FraudRuleTable.isActive eq true }
-                .orderBy(FraudRuleTable.priority to org.jetbrains.exposed.v1.core.SortOrder.DESC)
+                .orderBy(FraudRuleTable.priority to SortOrder.DESC)
                 .map {
                     RuleSnapshot(
                         name = it.name,
@@ -211,15 +214,7 @@ class FraudService {
 
     suspend fun createRule(request: FraudRuleRequest): FraudRuleResponse =
         query {
-            FraudRuleDAO.new {
-                name = request.name
-                metric = request.metric
-                windowMinutes = request.windowMinutes
-                threshold = request.threshold
-                action = request.action
-                priority = request.priority
-                isActive = request.isActive
-            }.toResponse()
+            FraudRuleDAO.new { applyRequest(request) }.toResponse()
         }.also { rulesCache = null }
 
     suspend fun updateRule(
@@ -229,15 +224,19 @@ class FraudService {
         query {
             val rule = FraudRuleDAO.findById(id) ?: id.throwNotFound("Fraud rule")
             rule.apply {
-                name = request.name
-                metric = request.metric
-                windowMinutes = request.windowMinutes
-                threshold = request.threshold
-                action = request.action
-                priority = request.priority
-                isActive = request.isActive
+                applyRequest(request)
             }.toResponse()
         }.also { rulesCache = null }
+
+    private fun FraudRuleDAO.applyRequest(request: FraudRuleRequest) {
+        name = request.name
+        metric = request.metric
+        windowMinutes = request.windowMinutes
+        threshold = request.threshold
+        action = request.action
+        priority = request.priority
+        isActive = request.isActive
+    }
 
     suspend fun deleteRule(id: String): Boolean =
         query {
@@ -277,7 +276,7 @@ class FraudService {
     ): PaginatedResponse<com.piashcse.model.response.PaymentResponse> =
         query {
             PaymentTable.selectAll()
-                .andWhere { PaymentTable.riskDecision inList listOf(RiskDecision.REVIEW, RiskDecision.BLOCK) }
+                .andWhere { PaymentTable.riskDecision inList HIGH_RISK_DECISIONS }
                 .toPaginatedResponse(limit, offset) {
                     PaymentDAO.wrapRow(it).toPaymentResponse().copy(
                         clientSecret = null,
@@ -292,23 +291,24 @@ class FraudService {
         context: FraudContext,
     ): BigDecimal {
         val since = currentUtc().minusMinutes(windowMinutes.toLong())
+        val userId = context.userId.entityID(UserTable)
         return when (metric) {
             FraudMetric.ORDER_COUNT ->
                 BigDecimal(
                     OrderDAO.find {
-                        (OrderTable.userId eq context.userId.entityID(com.piashcse.database.entities.UserTable)) and
+                        (OrderTable.userId eq userId) and
                             (OrderTable.createdAt greaterEq since)
                     }.count(),
                 )
             FraudMetric.ORDER_AMOUNT ->
                 OrderDAO.find {
-                    (OrderTable.userId eq context.userId.entityID(com.piashcse.database.entities.UserTable)) and
+                    (OrderTable.userId eq userId) and
                         (OrderTable.createdAt greaterEq since) and
                         (OrderTable.status neq OrderStatus.CANCELED)
                 }.fold(BigDecimal.ZERO) { acc, order ->
                     val usd =
                         if (order.fxRate > BigDecimal.ZERO) {
-                            order.total.divide(order.fxRate, 2, java.math.RoundingMode.HALF_UP)
+                            order.total.divide(order.fxRate, 2, RoundingMode.HALF_UP)
                         } else {
                             order.total
                         }
@@ -317,7 +317,7 @@ class FraudService {
             FraudMetric.PAYMENT_ATTEMPTS ->
                 BigDecimal(
                     PaymentDAO.find {
-                        (PaymentTable.userId eq context.userId.entityID(com.piashcse.database.entities.UserTable)) and
+                        (PaymentTable.userId eq userId) and
                             (PaymentTable.createdAt greaterEq since) and
                             (PaymentTable.status neq PaymentStatus.REFUNDED)
                     }.count(),
@@ -350,5 +350,6 @@ class FraudService {
 
     companion object {
         private const val RULE_CACHE_TTL_MS = 30_000L
+        private val HIGH_RISK_DECISIONS = listOf(RiskDecision.REVIEW, RiskDecision.BLOCK)
     }
 }

@@ -39,6 +39,16 @@ class CartRepositoryImpl : CartRepository {
             CartItemTable.variantId eq variantId.entityID(ProductVariantTable)
         }
 
+    private fun findCartItem(
+        userId: String,
+        productId: String,
+        variantId: String?,
+    ): CartItemDAO? =
+        CartItemDAO.find {
+            (CartItemTable.userId eq userId) and
+                (CartItemTable.productId eq productId) and variantOp(variantId)
+        }.singleOrNull()
+
     override suspend fun createCart(
         userId: String,
         productId: String,
@@ -55,11 +65,7 @@ class CartRepositoryImpl : CartRepository {
                     // effectiveStock(forUpdate = true) read, which re-validates before decrementing.
                     val (product, variant) = requireCartSelection(productId, quantity, variantId = variantId)
 
-                    val existing =
-                        CartItemDAO.find {
-                            (CartItemTable.userId eq userId) and
-                                (CartItemTable.productId eq productId) and variantOp(variantId)
-                        }.singleOrNull()
+                    val existing = findCartItem(userId, productId, variantId)
                     if (existing != null) {
                         // Merge duplicate adds instead of rejecting them, then re-check stock
                         // against the combined quantity.
@@ -84,11 +90,7 @@ class CartRepositoryImpl : CartRepository {
                 query {
                     requireCartParams(userId, productId, quantity)
                     val (product, variant) = requireCartSelection(productId, quantity, variantId = variantId)
-                    val winner =
-                        CartItemDAO.find {
-                            (CartItemTable.userId eq userId) and
-                                (CartItemTable.productId eq productId) and variantOp(variantId)
-                        }.singleOrNull() ?: throw e
+                    val winner = findCartItem(userId, productId, variantId) ?: throw e
                     val merged = winner.quantity + quantity
                     requireProductWithStock(productId, merged, variantId = variantId)
                     winner.quantity = merged

@@ -163,8 +163,9 @@ internal object ProductSearchDao {
 
         conn.prepareStatement(countSql).use { stmt ->
             stmt.bindParams(whereParams)
-            val rs = stmt.executeQuery()
-            if (rs.next()) totalCount = rs.getInt(1)
+            stmt.executeQuery().use { rs ->
+                if (rs.next()) totalCount = rs.getInt(1)
+            }
         }
 
         val ids = mutableListOf<String>()
@@ -173,8 +174,9 @@ internal object ProductSearchDao {
             nextIdx = stmt.bindParams(orderParams, nextIdx)
             stmt.setInt(nextIdx, request.limit)
             stmt.setInt(nextIdx + 1, request.offset)
-            val rs = stmt.executeQuery()
-            while (rs.next()) ids.add(rs.getString("id"))
+            stmt.executeQuery().use { rs ->
+                while (rs.next()) ids.add(rs.getString("id"))
+            }
         }
 
         return ids to totalCount
@@ -188,18 +190,9 @@ internal object ProductSearchDao {
         val statusName = ProductStatus.ACTIVE.name
         val trimmedTerm = term.trim()
 
-        val matchClause =
-            if (useTrigram && trimmedTerm.length >= 3) {
-                trigramMatchSql()
-            } else {
-                substringMatchSql()
-            }
-        val matchParams =
-            if (useTrigram && trimmedTerm.length >= 3) {
-                trigramMatchParams(trimmedTerm)
-            } else {
-                substringMatchParams(trimmedTerm)
-            }
+        val useTrigramMatch = useTrigram && trimmedTerm.length >= 3
+        val matchClause = if (useTrigramMatch) trigramMatchSql() else substringMatchSql()
+        val matchParams = if (useTrigramMatch) trigramMatchParams(trimmedTerm) else substringMatchParams(trimmedTerm)
 
         // Facets are disjunctive: keep price/rating/stock narrowing but ignore
         // the currently selected category/brand/subcategory so users can switch

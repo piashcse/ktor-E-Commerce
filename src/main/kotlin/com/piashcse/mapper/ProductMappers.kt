@@ -2,6 +2,7 @@ package com.piashcse.mapper
 
 import com.piashcse.constants.ProductStatus
 import com.piashcse.database.entities.ProductDAO
+import com.piashcse.database.entities.productStockByProductIds
 import com.piashcse.feature.product.CatalogValidation
 import com.piashcse.model.response.ProductResponse
 import com.piashcse.model.response.ProductVariantResponse
@@ -50,4 +51,14 @@ fun ProductDAO.toProductResponse(
         },
     variants = variants,
     slug = CatalogValidation.seoSlug(name, id.value),
+)
+
+/** Maps a single product while loading its effective stock in one query. */
+fun ProductDAO.toProductResponseWithStock(
+    images: List<String>? = null,
+    variants: List<ProductVariantResponse> = emptyList(),
+) = toProductResponse(
+    images = images,
+    variants = variants,
+    stockQuantity = productStockByProductIds(listOf(id.value))[id.value] ?: 0,
 )

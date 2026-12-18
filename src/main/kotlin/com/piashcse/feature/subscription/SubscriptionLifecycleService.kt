@@ -164,8 +164,7 @@ internal class SubscriptionLifecycleService(
         subscriptionId: String,
     ): SubscriptionResponse =
         query {
-            val subscription = SubscriptionDAO.findById(subscriptionId) ?: subscriptionId.throwNotFound("Subscription")
-            if (subscription.userId.value != userId) throw ValidationException("Subscription not found")
+            val subscription = ownedSubscription(userId, subscriptionId)
             if (subscription.status !in
                 listOf(SubscriptionStatus.PENDING, SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE)
             ) {
@@ -185,20 +184,10 @@ internal class SubscriptionLifecycleService(
         subscriptionId: String,
         request: UpdateSubscriptionPaymentMethodRequest,
     ): SubscriptionResponse {
-        val rawMethod = request.paymentMethodReference?.trim()?.takeIf { it.isNotBlank() }
-        val rawCustomer = request.providerCustomerReference?.trim()?.takeIf { it.isNotBlank() }
-        if ((rawMethod == null) != (rawCustomer == null)) {
-            throw ValidationException("Both paymentMethodReference and providerCustomerReference are required")
-        }
         val (paymentMethodRef, customerRef) =
-            if (rawMethod == null && rawCustomer == null) {
-                null to null
-            } else {
-                verifyTokens(userId, rawMethod, rawCustomer)
-            }
+            verifyTokens(userId, request.paymentMethodReference, request.providerCustomerReference)
         return query {
-            val subscription = SubscriptionDAO.findById(subscriptionId) ?: subscriptionId.throwNotFound("Subscription")
-            if (subscription.userId.value != userId) throw ValidationException("Subscription not found")
+            val subscription = ownedSubscription(userId, subscriptionId)
             if (subscription.status in listOf(SubscriptionStatus.CANCELED, SubscriptionStatus.EXPIRED)) {
                 throw ValidationException("Cannot update payment method for a ${subscription.status} subscription")
             }
@@ -362,8 +351,7 @@ internal class SubscriptionLifecycleService(
         subscriptionId: String,
     ): List<SubscriptionInvoiceResponse> =
         query {
-            val subscription = SubscriptionDAO.findById(subscriptionId) ?: subscriptionId.throwNotFound("Subscription")
-            if (subscription.userId.value != userId) throw ValidationException("Subscription not found")
+            val subscription = ownedSubscription(userId, subscriptionId)
             SubscriptionInvoiceTable.selectAll()
                 .where { SubscriptionInvoiceTable.subscriptionId eq subscription.id }
                 .orderBy(SubscriptionInvoiceTable.createdAt to SortOrder.DESC)
@@ -503,20 +491,7 @@ internal class SubscriptionLifecycleService(
     private fun periodEnd(
         start: LocalDateTime,
         interval: BillingInterval,
-    ): LocalDateTime = if (interval == BillingInterval.YEAR) start.plusYears(1) else start.plusMonths(1)
-
-    private fun SubscriptionPlanDAO.toPlanResponse() =
-        SubscriptionPlanResponse(
-            id = id.value,
-            name = name,
-            description = description,
-            productId = productId.value,
-            interval = interval,
-            price = Money.str(price),
-            currency = currency,
-            trialDays = trialDays,
-            isActive = isActive,
-        )
+    ): LocalDateTime = subscriptionPeriodEnd(start, interval)
 
     private fun SubscriptionDAO.toResponse(plan: SubscriptionPlanDAO?) =
         SubscriptionResponse(

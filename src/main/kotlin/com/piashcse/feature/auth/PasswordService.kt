@@ -2,7 +2,6 @@ package com.piashcse.feature.auth
 
 import com.piashcse.constants.AppConstants
 import com.piashcse.constants.Message
-import com.piashcse.constants.UserType
 import com.piashcse.database.entities.ChangePassword
 import com.piashcse.database.entities.OtpAttemptDAO
 import com.piashcse.database.entities.UserDAO
@@ -24,10 +23,6 @@ import org.jetbrains.exposed.v1.core.eq
 class PasswordService {
     private val tokens = AuthTokenService()
     private val otpAttempts = OtpAttemptService()
-
-    private fun normalizeEmail(value: String): String = value.trim().lowercase()
-
-    private fun userTypeOrNull(raw: String): UserType? = runCatching { UserType.valueOf(raw.uppercase()) }.getOrNull()
 
     suspend fun changePassword(
         userId: String,
@@ -79,11 +74,9 @@ class PasswordService {
                 if (otpAttempt?.isLocked == true) return@query ResetResult.Locked
                 // Time-based decay: an expired (or saturated but unlocked) counter
                 // must reset instead of re-locking on the next failure forever.
-                val shouldResetAttempt =
-                    otpAttempt?.let {
-                        it.isLockExpired || it.attemptCount >= AppConstants.Authentication.MAX_OTP_ATTEMPTS
-                    } == true
-                if (otpAttempt != null && shouldResetAttempt) {
+                if (otpAttempt != null &&
+                    (otpAttempt.isLockExpired || otpAttempt.attemptCount >= AppConstants.Authentication.MAX_OTP_ATTEMPTS)
+                ) {
                     otpAttempt.attemptCount = 0
                     otpAttempt.lockedUntil = null
                 }
@@ -134,6 +127,4 @@ class PasswordService {
         resetUserId?.let { auditAuth(it, "PASSWORD_RESET", "USER", it) }
         return result
     }
-
-    // ── OTP ───────────────────────────────────────────────────────────────
 }

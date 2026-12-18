@@ -103,12 +103,7 @@ class CmsRepositoryImpl : CmsRepository {
                 .toPaginatedResponse(limit, offset) { CmsPageDAO.wrapRow(it).toResponse() }
         }
 
-    override suspend fun publicPage(slug: String): CmsPageResponse? =
-        readQuery {
-            CmsPageDAO.find {
-                (CmsPageTable.slug eq slug) and (CmsPageTable.status eq CmsPageStatus.PUBLISHED)
-            }.firstOrNull()?.toResponse()
-        }
+    override suspend fun publicPage(slug: String): CmsPageResponse? = findPublishedPage(slug)
 
     override suspend fun adminPages(
         status: CmsPageStatus?,
@@ -134,15 +129,7 @@ class CmsRepositoryImpl : CmsRepository {
     ): CmsPageResponse =
         query {
             CmsPageDAO.new {
-                slug = request.slug
-                title = request.title
-                excerpt = request.excerpt
-                body = sanitizedBody
-                status = request.status
-                seoTitle = request.seoTitle
-                seoDescription = request.seoDescription
-                canonicalUrl = request.canonicalUrl
-                ogImage = request.ogImage
+                applyRequest(request, sanitizedBody)
                 publishedAt = if (request.status == CmsPageStatus.PUBLISHED) currentUtc() else null
             }.toResponse()
         }
@@ -155,15 +142,7 @@ class CmsRepositoryImpl : CmsRepository {
         query {
             val page = CmsPageDAO.findById(id) ?: return@query null
             page.apply {
-                slug = request.slug
-                title = request.title
-                excerpt = request.excerpt
-                body = sanitizedBody
-                status = request.status
-                seoTitle = request.seoTitle
-                seoDescription = request.seoDescription
-                canonicalUrl = request.canonicalUrl
-                ogImage = request.ogImage
+                applyRequest(request, sanitizedBody)
                 if (request.status == CmsPageStatus.PUBLISHED && publishedAt == null) publishedAt = currentUtc()
                 if (request.status != CmsPageStatus.PUBLISHED) publishedAt = null
             }.toResponse()
@@ -209,22 +188,12 @@ class CmsRepositoryImpl : CmsRepository {
                 }.firstOrNull()
             val row =
                 existing?.apply {
-                    title = request.title
-                    description = request.description
-                    keywords = request.keywords
-                    canonicalUrl = request.canonicalUrl
-                    ogImage = request.ogImage
-                    noIndex = request.noIndex
+                    applyRequest(request)
                 } ?: SeoMetadataDAO.new {
                     entityType = request.entityType
                     entityId = request.entityId
                     this.locale = locale
-                    title = request.title
-                    description = request.description
-                    keywords = request.keywords
-                    canonicalUrl = request.canonicalUrl
-                    ogImage = request.ogImage
-                    noIndex = request.noIndex
+                    applyRequest(request)
                 }
             row.toResponse()
         }
@@ -254,6 +223,30 @@ class CmsRepositoryImpl : CmsRepository {
                 noIndex = noIndex,
             )
         }
+
+    private fun CmsPageDAO.applyRequest(
+        request: CmsPageRequest,
+        sanitizedBody: String,
+    ) {
+        slug = request.slug
+        title = request.title
+        excerpt = request.excerpt
+        body = sanitizedBody
+        status = request.status
+        seoTitle = request.seoTitle
+        seoDescription = request.seoDescription
+        canonicalUrl = request.canonicalUrl
+        ogImage = request.ogImage
+    }
+
+    private fun SeoMetadataDAO.applyRequest(request: SeoMetadataRequest) {
+        title = request.title
+        description = request.description
+        keywords = request.keywords
+        canonicalUrl = request.canonicalUrl
+        ogImage = request.ogImage
+        noIndex = request.noIndex
+    }
 
     private fun CmsPageDAO.toResponse() =
         CmsPageResponse(

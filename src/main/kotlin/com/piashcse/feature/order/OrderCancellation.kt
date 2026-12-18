@@ -116,15 +116,16 @@ object OrderCancellation {
 
         reservations.forEach { it.status = ReservationStatus.RELEASED }
 
-        reverseCouponUsage(order)
+        reverseCouponUsageForOrder(order.id.value)
         PromotionService().reverseForOrderTx(order.id.value)
-        reverseSellerTotals(order)
-        reverseSellerPayout(order)
+        SellerLedger.reverseOrder(order)
+        // Zero the payout amount and detach canceled rows from open payout
+        // requests so settlement can never pay/resurrect them. PayoutLedger
+        // records a seller debt adjustment when the row was already PAID.
+        PayoutLedger.voidForCanceledOrderTx(order)
         LoyaltyService().reverseOrderTx(order.userId.value, order.id.value)
         DigitalDeliveryService().revokeOrderTx(order.id.value)
     }
-
-    private fun reverseCouponUsage(order: OrderDAO) = reverseCouponUsageForOrder(order.id.value)
 
     /** Releases coupon redemption rows for an order (used by cancellation and full refund). */
     fun reverseCouponUsageForOrder(orderId: String) {
@@ -136,14 +137,5 @@ object OrderCancellation {
             }
             usage.delete()
         }
-    }
-
-    private fun reverseSellerTotals(order: OrderDAO) = SellerLedger.reverseOrder(order)
-
-    private fun reverseSellerPayout(order: OrderDAO) {
-        // Zero the payout amount and detach canceled rows from open payout
-        // requests so settlement can never pay/resurrect them. PayoutLedger
-        // records a seller debt adjustment when the row was already PAID.
-        PayoutLedger.voidForCanceledOrderTx(order)
     }
 }

@@ -1,5 +1,6 @@
 package com.piashcse.feature.loyalty
 
+import com.piashcse.database.entities.UserTable
 import com.piashcse.database.entities.WalletAccountDAO
 import com.piashcse.database.entities.WalletLedgerDAO
 import com.piashcse.database.entities.WalletLedgerTable
@@ -28,7 +29,7 @@ internal object WalletQueries {
     ): PaginatedResponse<WalletLedgerResponse> =
         query {
             WalletLedgerTable.selectAll()
-                .where { WalletLedgerTable.userId eq userId.entityID(com.piashcse.database.entities.UserTable) }
+                .where { WalletLedgerTable.userId eq userId.entityID(UserTable) }
                 .orderBy(WalletLedgerTable.createdAt to SortOrder.DESC)
                 .toPaginatedResponse(limit, offset) { WalletLedgerDAO.wrapRow(it).toLedgerResponse() }
         }

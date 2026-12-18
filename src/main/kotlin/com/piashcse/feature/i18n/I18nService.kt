@@ -188,9 +188,10 @@ class I18nService {
         textOrKey: String,
     ): String {
         val normalized = Localization.normalize(locale)
-        val key = catalogs.getValue(normalized).keys.firstOrNull { it == textOrKey } ?: englishToKey[textOrKey.lowercase()]
+        val catalog = catalogs.getValue(normalized)
+        val key = if (textOrKey in catalog) textOrKey else englishToKey[textOrKey.lowercase()]
         if (key == null) return textOrKey
-        return catalogs[normalized]?.get(key) ?: catalogs.getValue("en").getOrDefault(key, textOrKey)
+        return catalog[key] ?: catalogs.getValue("en").getOrDefault(key, textOrKey)
     }
 
     fun messages(locale: String): MessagesResponse {
@@ -209,14 +210,15 @@ class I18nService {
         locale: String,
     ): String {
         val tag = Localization.normalize(locale)
+        val currencyCode = currency.uppercase()
         val numberFormat =
             runCatching {
                 NumberFormat.getCurrencyInstance(Locale.forLanguageTag(tag)).apply {
-                    this.currency = Currency.getInstance(currency.uppercase())
+                    this.currency = Currency.getInstance(currencyCode)
                 }
             }.getOrElse {
                 NumberFormat.getCurrencyInstance(Locale.US).apply {
-                    this.currency = Currency.getInstance(currency.uppercase())
+                    this.currency = Currency.getInstance(currencyCode)
                 }
             }
         return numberFormat.format(amount)

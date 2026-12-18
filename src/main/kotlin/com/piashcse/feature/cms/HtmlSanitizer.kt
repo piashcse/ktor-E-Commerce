@@ -43,6 +43,15 @@ internal object HtmlSanitizer {
     private val hrefSchemes = setOf("http", "https", "mailto", "tel")
     private val srcSchemes = setOf("http", "https")
     private val relTokens = setOf("noopener", "noreferrer", "nofollow", "noopener noreferrer", "external")
+    private val relSeparator = Regex("\\s+")
+    private val dimensionPattern = Regex("^\\d{1,4}$")
+    private val spanPattern = Regex("^\\d{1,3}$")
+    private val langPattern = Regex("^[A-Za-z0-9-]{1,35}$")
+    private val classPattern = Regex("^[A-Za-z0-9 _-]{1,200}$")
+    private val schemePattern = Regex("^([a-z][a-z0-9+.-]*):")
+    private val scopeTokens = setOf("row", "col", "rowgroup", "colgroup")
+    private val dirTokens = setOf("ltr", "rtl", "auto")
+    private val legacyNamedEntities = setOf("amp", "lt", "gt", "quot", "nbsp", "colon", "tab", "newline")
 
     private val namedEntities =
         mapOf(
@@ -308,14 +317,14 @@ internal object HtmlSanitizer {
                         "href" -> validateUrl(tag, name, decoded, hrefSchemes)
                         "src" -> validateUrl(tag, name, decoded, srcSchemes)
                         "target" -> decoded.trim().lowercase().takeIf { it == "_blank" || it == "_self" }
-                        "rel" -> decoded.lowercase().split(Regex("\\s+")).filter { it in relTokens }.distinct().joinToString(" ")
-                        "width", "height" -> decoded.trim().takeIf { Regex("^\\d{1,4}$").matches(it) }
-                        "colspan", "rowspan" -> decoded.trim().takeIf { Regex("^\\d{1,3}$").matches(it) }
-                        "scope" -> decoded.trim().lowercase().takeIf { it in setOf("row", "col", "rowgroup", "colgroup") }
+                        "rel" -> decoded.lowercase().split(relSeparator).filter { it in relTokens }.distinct().joinToString(" ")
+                        "width", "height" -> decoded.trim().takeIf { dimensionPattern.matches(it) }
+                        "colspan", "rowspan" -> decoded.trim().takeIf { spanPattern.matches(it) }
+                        "scope" -> decoded.trim().lowercase().takeIf { it in scopeTokens }
                         "loading" -> decoded.trim().lowercase().takeIf { it == "lazy" || it == "eager" }
-                        "dir" -> decoded.trim().lowercase().takeIf { it in setOf("ltr", "rtl", "auto") }
-                        "lang" -> decoded.trim().takeIf { Regex("^[A-Za-z0-9-]{1,35}$").matches(it) }
-                        "class" -> decoded.trim().takeIf { Regex("^[A-Za-z0-9 _-]{1,200}$").matches(it) }
+                        "dir" -> decoded.trim().lowercase().takeIf { it in dirTokens }
+                        "lang" -> decoded.trim().takeIf { langPattern.matches(it) }
+                        "class" -> decoded.trim().takeIf { classPattern.matches(it) }
                         else -> decoded
                     }
                 if (cleaned != null) result[name] = cleaned
@@ -335,7 +344,7 @@ internal object HtmlSanitizer {
                 .trim()
                 .filterNot { it.isWhitespace() || it.code < 0x20 || it.code == 0x7F }
                 .lowercase()
-        val scheme = Regex("^([a-z][a-z0-9+.-]*):").find(compact)?.groupValues?.get(1)
+        val scheme = schemePattern.find(compact)?.groupValues?.get(1)
         if (scheme != null && scheme !in allowedSchemes) {
             throw ValidationException("CMS body contains a disallowed URI scheme")
         }
@@ -406,9 +415,9 @@ internal object HtmlSanitizer {
                         .firstOrNull { !value[it].isLetterOrDigit() }
                         ?: value.length
                 val name = value.substring(i + 1, nameEnd).lowercase()
-                if (name in setOf("amp", "lt", "gt", "quot", "nbsp", "colon", "tab", "newline") && nameEnd > i + 1) {
+                if (name in legacyNamedEntities && nameEnd > i + 1) {
                     val next = value.getOrNull(nameEnd)
-                    if (next == null || next !in setOf('=')) {
+                    if (next == null || next != '=') {
                         out.append(namedEntities.getValue(name))
                         i = nameEnd
                         continue

@@ -214,7 +214,7 @@ object EventBus {
                                         false
                                     }
                             if (already) {
-                                deliveredKeys.add(DeliveryKey(eventId, subscriber))
+                                deliveryKey?.let { deliveredKeys.add(it) }
                                 return@forEach
                             }
                         }

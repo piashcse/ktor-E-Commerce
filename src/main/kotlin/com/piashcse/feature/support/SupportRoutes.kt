@@ -207,10 +207,7 @@ private suspend fun respondPrivateAttachment(
         java.net.URLEncoder.encode(safeName, java.nio.charset.StandardCharsets.UTF_8)
             .replace("+", "%20")
     val contentType =
-        download.contentType
-            ?.substringBefore(';')
-            ?.trim()
-            ?.lowercase()
+        normalizeAttachmentContentType(download.contentType)
             ?.takeIf { it in SUPPORT_ATTACHMENT_TYPES }
             ?: "application/octet-stream"
     call.response.header(HttpHeaders.CacheControl, "private, no-store")

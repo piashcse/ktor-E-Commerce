@@ -121,4 +121,5 @@ class ChargebackDAO(id: EntityID<String>) : BaseEntity(id, ChargebackTable) {
     var resolvedAt by ChargebackTable.resolvedAt
 }
 
-fun ChargebackDAO.isResolved(): Boolean = status in listOf(ChargebackStatus.WON, ChargebackStatus.LOST, ChargebackStatus.CLOSED)
+fun ChargebackDAO.isResolved(): Boolean =
+    status == ChargebackStatus.WON || status == ChargebackStatus.LOST || status == ChargebackStatus.CLOSED

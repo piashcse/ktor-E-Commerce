@@ -139,6 +139,10 @@ class PasskeyService(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val random = SecureRandom()
+    private val userVerification = if (requireUserVerification) "required" else "preferred"
+    private val rpIdHash = MessageDigest.getInstance("SHA-256").digest(rpId.toByteArray())
+
+    private fun UserDAO.requireMfaSecret(): String = mfaSecret ?: throw ValidationException("MFA is not configured")
 
     suspend fun registerOptions(userId: String): PasskeyRegisterOptionsResponse {
         val user = query { UserDAO.findById(userId) ?: userId.throwNotFound("User") }
@@ -157,7 +161,7 @@ class PasskeyService(
             userName = user.email,
             userDisplayName = user.email,
             excludeCredentials = existing,
-            userVerification = if (requireUserVerification) "required" else "preferred",
+            userVerification = userVerification,
         )
     }
 
@@ -166,7 +170,7 @@ class PasskeyService(
         request: PasskeyRegisterRequest,
     ): PasskeyCredentialResponse {
         reauthenticate(userId, request.password, request.mfaCode)
-        val clientDataBytes = decode(request.clientDataJson)
+        val clientDataBytes = decodeBase64Url(request.clientDataJson)
         verifyClientData(request.clientDataJson, "webauthn.create", userId, "register")
         val proof = validateRegistrationProof(request, clientDataBytes)
         val existing =
@@ -196,12 +200,12 @@ class PasskeyService(
         // Avoid account enumeration: unknown emails get a synthetic challenge and
         // the same empty allowCredentials shape; no credential is created.
         if (user == null) {
-            val syntheticChallenge = base64Url(ByteArray(32).also { random.nextBytes(it) })
+            val syntheticChallenge = randomChallenge()
             return PasskeyLoginOptionsResponse(
                 challenge = syntheticChallenge,
                 rpId = rpId,
                 allowCredentials = emptyList(),
-                userVerification = if (requireUserVerification) "required" else "preferred",
+                userVerification = userVerification,
             )
         }
         val challenge = createChallenge(user.id.value, "login")
@@ -215,7 +219,7 @@ class PasskeyService(
             challenge = challenge,
             rpId = rpId,
             allowCredentials = credentials,
-            userVerification = if (requireUserVerification) "required" else "preferred",
+            userVerification = userVerification,
         )
     }
 
@@ -224,7 +228,7 @@ class PasskeyService(
         ipAddress: String? = null,
     ): LoginResponse {
         val userType = UserType.fromString(request.userType) ?: throw ValidationException("Invalid user type")
-        checkLockout(request.email, userType, ipAddress)
+        authRepo.checkLoginLockout(request.email, userType, ipAddress)
         val user =
             authRepo.findUserByEmailAndType(request.email.lowercase(), userType)
                 ?: throw ValidationException("Invalid passkey login")
@@ -233,16 +237,8 @@ class PasskeyService(
         // and before revealing account-state details (avoids enumeration).
         try {
             verifyClientData(request.clientDataJson, "webauthn.get", user.id.value, "login")
-            val authenticatorData = decode(request.authenticatorData)
-            val rpIdHash = MessageDigest.getInstance("SHA-256").digest(rpId.toByteArray())
-            if (authenticatorData.size < 37 || !authenticatorData.copyOfRange(0, 32).contentEquals(rpIdHash)) {
-                throw ValidationException("Authenticator is not bound to this relying party")
-            }
-            val flags = authenticatorData[32].toInt() and 0xff
-            if (flags and 0x01 == 0) throw ValidationException("User presence is required")
-            if (requireUserVerification && flags and 0x04 == 0) {
-                throw ValidationException("User verification is required")
-            }
+            val authenticatorData = decodeBase64Url(request.authenticatorData)
+            validateAuthenticatorData(authenticatorData)
             val newSignCount = readSignCount(authenticatorData)
             query {
                 val credential =
@@ -268,7 +264,7 @@ class PasskeyService(
         if (!user.isVerified) throw ValidationException(Message.Auth.ACCOUNT_NOT_VERIFIED)
 
         if (user.mfaEnabled) {
-            val secret = user.mfaSecret ?: throw ValidationException("MFA is not configured")
+            val secret = user.requireMfaSecret()
             if (request.mfaCode.isNullOrBlank()) throw MfaRequiredException()
             val mfaValid =
                 mfaService.verifyAndConsumeLoginCode(
@@ -286,7 +282,7 @@ class PasskeyService(
                 throw InvalidMfaCodeException()
             }
         }
-        resetLoginAttempts(request.email, userType, ipAddress)
+        authRepo.resetLoginAttempts(request.email, userType, ipAddress)
         val tokens = authRepo.generateTokenPair(user.id.value, user.email, user.userType.name)
         authRepo.storeRefreshToken(user.id.value, tokens.refreshToken)
         auditAuth(
@@ -335,7 +331,7 @@ class PasskeyService(
             throw ValidationException("Invalid password")
         }
         if (user.mfaEnabled) {
-            val secret = user.mfaSecret ?: throw ValidationException("MFA is not configured")
+            val secret = user.requireMfaSecret()
             if (mfaCode.isNullOrBlank()) throw MfaRequiredException()
             val valid =
                 mfaService.verifyAndConsumeLoginCode(
@@ -359,7 +355,7 @@ class PasskeyService(
         expectedChallengeType: String,
     ) {
         val root =
-            runCatching { json.parseToJsonElement(String(decode(encoded))).jsonObject }
+            runCatching { json.parseToJsonElement(String(decodeBase64Url(encoded))).jsonObject }
                 .getOrElse { throw ValidationException("Invalid clientDataJSON") }
         val type = root["type"]?.jsonPrimitive?.contentOrNull
         val challenge =
@@ -394,14 +390,14 @@ class PasskeyService(
         runCatching {
             val key =
                 KeyFactory.getInstance("EC").generatePublic(
-                    X509EncodedKeySpec(decode(credential.publicKey)),
+                    X509EncodedKeySpec(decodeBase64Url(credential.publicKey)),
                 ) as ECPublicKey
             if (!isP256(key)) return false
             val verifier = Signature.getInstance("SHA256withECDSA")
             verifier.initVerify(key)
-            verifier.update(decode(authenticatorData))
-            verifier.update(MessageDigest.getInstance("SHA-256").digest(decode(clientDataJson)))
-            verifier.verify(decode(signature))
+            verifier.update(decodeBase64Url(authenticatorData))
+            verifier.update(MessageDigest.getInstance("SHA-256").digest(decodeBase64Url(clientDataJson)))
+            verifier.verify(decodeBase64Url(signature))
         }.getOrDefault(false)
 
     private fun validateRegistrationProof(
@@ -413,14 +409,14 @@ class PasskeyService(
         val (authDataBytes, attestation) =
             if (attestationObject != null) {
                 val map =
-                    runCatching { CborDecoder(decode(attestationObject)).decode() as? Map<*, *> }.getOrNull()
+                    runCatching { CborDecoder(decodeBase64Url(attestationObject)).decode() as? Map<*, *> }.getOrNull()
                         ?: throw ValidationException("Invalid attestationObject")
                 val fmt = map["fmt"] as? String ?: throw ValidationException("Missing attestation format")
                 val authData = map["authData"] as? ByteArray ?: throw ValidationException("Missing attestation authData")
                 val attStmt = map["attStmt"] as? Map<*, *> ?: emptyMap<Any?, Any?>()
                 authData to AttestationStatement(fmt, attStmt)
             } else if (authenticatorDataRaw != null) {
-                decode(authenticatorDataRaw) to null
+                decodeBase64Url(authenticatorDataRaw) to null
             } else {
                 throw ValidationException("Passkey authenticator proof is required")
             }
@@ -436,7 +432,7 @@ class PasskeyService(
         val derivedSpki = Base64.getEncoder().encodeToString(credentialKey.encoded)
         validatePublicKey(derivedSpki)
         if (request.publicKey.isNotBlank()) {
-            val supplied = decode(request.publicKey)
+            val supplied = decodeBase64Url(request.publicKey)
             if (!supplied.contentEquals(credentialKey.encoded)) {
                 throw ValidationException("Passkey public key does not match authenticator data")
             }
@@ -452,14 +448,8 @@ class PasskeyService(
         data: ByteArray,
         requireAttestedCredential: Boolean,
     ): ParsedAuthenticatorData {
-        if (data.size < 37 || !data.copyOfRange(0, 32).contentEquals(sha256(rpId))) {
-            throw ValidationException("Authenticator is not bound to this relying party")
-        }
+        validateAuthenticatorData(data)
         val flags = data[32].toInt() and 0xff
-        if (flags and 0x01 == 0) throw ValidationException("User presence is required")
-        if (requireUserVerification && flags and 0x04 == 0) {
-            throw ValidationException("User verification is required")
-        }
         val signCount = readSignCount(data)
         if (flags and 0x40 == 0) {
             if (requireAttestedCredential) throw ValidationException("Missing attested credential data")
@@ -552,7 +542,7 @@ class PasskeyService(
     private fun validatePublicKey(publicKey: String): ECPublicKey {
         val key =
             runCatching {
-                KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(decode(publicKey))) as? ECPublicKey
+                KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(decodeBase64Url(publicKey))) as? ECPublicKey
             }.getOrNull() ?: throw ValidationException("Invalid passkey public key")
         if (!isP256(key)) throw ValidationException("Only P-256 passkeys are supported")
         return key
@@ -586,26 +576,18 @@ class PasskeyService(
     ): Boolean {
         if (requestedId == base64Url(attestedId)) return true
         if (requestedId.toByteArray().contentEquals(attestedId)) return true
-        val decoded = runCatching { decode(requestedId) }.getOrNull()
+        val decoded = runCatching { decodeBase64Url(requestedId) }.getOrNull()
         return decoded != null && decoded.contentEquals(attestedId)
     }
 
-    private suspend fun checkLockout(
-        email: String,
-        userType: UserType,
-        ipAddress: String?,
-    ) {
-        val attempt =
-            if (ipAddress == null) {
-                authRepo.getLoginAttempt(email, userType)
-            } else {
-                authRepo.getLoginAttempt(email, userType, ipAddress)
-            }
-        if (attempt?.isLocked == true) {
-            throw ValidationException(Message.Auth.accountLocked(AppConstants.Authentication.ACCOUNT_LOCKOUT_MINUTES))
+    private fun validateAuthenticatorData(data: ByteArray) {
+        if (data.size < 37 || !data.copyOfRange(0, 32).contentEquals(rpIdHash)) {
+            throw ValidationException("Authenticator is not bound to this relying party")
         }
-        if (attempt != null && attempt.attemptCount >= AppConstants.Authentication.MAX_LOGIN_ATTEMPTS) {
-            resetLoginAttempts(email, userType, ipAddress)
+        val flags = data[32].toInt() and 0xff
+        if (flags and 0x01 == 0) throw ValidationException("User presence is required")
+        if (requireUserVerification && flags and 0x04 == 0) {
+            throw ValidationException("User verification is required")
         }
     }
 
@@ -615,34 +597,20 @@ class PasskeyService(
         ipAddress: String?,
         userId: String,
     ): Int {
-        val count =
-            if (ipAddress == null) {
-                authRepo.recordFailedAttempt(email, userType, null)
-            } else {
-                authRepo.recordFailedAttempt(email, userType, ipAddress)
-            }
+        val count = authRepo.recordFailedAttempt(email, userType, ipAddress)
         auditAuth(userId, "PASSKEY_LOGIN_FAILED", "USER", userId, outcome = "FAILURE", ipAddress = ipAddress)
         if (count >= AppConstants.Authentication.MAX_LOGIN_ATTEMPTS) {
-            if (ipAddress == null) {
-                authRepo.lockAccount(email, userType, AppConstants.Authentication.ACCOUNT_LOCKOUT_MINUTES)
-            } else {
-                authRepo.lockAccount(email, userType, AppConstants.Authentication.ACCOUNT_LOCKOUT_MINUTES, ipAddress)
-            }
+            authRepo.lockAccount(
+                email,
+                userType,
+                AppConstants.Authentication.ACCOUNT_LOCKOUT_MINUTES,
+                ipAddress,
+            )
         }
         return count
     }
 
-    private suspend fun resetLoginAttempts(
-        email: String,
-        userType: UserType,
-        ipAddress: String?,
-    ) {
-        if (ipAddress == null) {
-            authRepo.resetLoginAttempts(email, userType)
-        } else {
-            authRepo.resetLoginAttempts(email, userType, ipAddress)
-        }
-    }
+    private fun randomChallenge(): String = base64Url(ByteArray(32).also { random.nextBytes(it) })
 
     private suspend fun createChallenge(
         userId: String,
@@ -653,7 +621,7 @@ class PasskeyService(
             PasskeyChallengeTable.deleteWhere { PasskeyChallengeTable.expiresAt less now }
             // WebAuthn challenges are byte arrays. Store/return the base64url
             // representation that browsers echo in clientDataJSON.
-            val value = base64Url(ByteArray(32).also { random.nextBytes(it) })
+            val value = randomChallenge()
             PasskeyChallengeDAO.new {
                 challenge = value
                 this.userId = userId.entityID(UserTable)
@@ -662,14 +630,6 @@ class PasskeyService(
             }
             value
         }
-
-    private fun sha256(value: String): ByteArray = MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
-
-    private fun decode(value: String): ByteArray {
-        val normalized = value.replace('-', '+').replace('_', '/')
-        val padded = normalized + "=".repeat((4 - normalized.length % 4) % 4)
-        return Base64.getDecoder().decode(padded)
-    }
 
     private fun base64Url(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 

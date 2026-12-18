@@ -51,10 +51,7 @@ internal object PayoutSettlementService {
                         .firstOrNull() ?: requestId.throwNotFound("Payout request")
                 val current = request.status
                 if (current == target.name) {
-                    return@query TransitionResult(
-                        payoutRequestResponses(listOf(request), includeSellerEmail = true).single(),
-                        changed = false,
-                    )
+                    return@query TransitionResult(requestResponse(request), changed = false)
                 }
                 val allowed =
                     when (current) {
@@ -84,9 +81,7 @@ internal object PayoutSettlementService {
                     val invalid =
                         row.status == PayoutStatus.REFUNDED.name ||
                             row.payoutAmount <= BigDecimal.ZERO ||
-                            order == null ||
-                            order.status == OrderStatus.CANCELED ||
-                            order.paymentStatus != PaymentStatus.COMPLETED
+                            order.isUnpayable()
                     if (invalid) {
                         reconciled = true
                         if (row.status != PayoutStatus.REFUNDED.name) {
@@ -194,10 +189,7 @@ internal object PayoutSettlementService {
                             },
                     )
                 }
-                TransitionResult(
-                    payoutRequestResponses(listOf(request), includeSellerEmail = true).single(),
-                    changed = true,
-                )
+                TransitionResult(requestResponse(request), changed = true)
             }
         if (result.changed) publishPayoutEvent(result.response)
         return result.response
@@ -259,10 +251,7 @@ internal object PayoutSettlementService {
             throw ConflictException("Payout must be approved before it can be paid (current: ${payout.status})")
         }
         val order = OrderDAO.findById(payout.orderId.value)
-        if (order == null ||
-            order.status == OrderStatus.CANCELED ||
-            order.paymentStatus != PaymentStatus.COMPLETED
-        ) {
+        if (order.isUnpayable()) {
             payout.status = PayoutStatus.REFUNDED.name
             payout.payoutAmount = BigDecimal.ZERO.setScale(2)
             payout.rejectionReason = "Order canceled or refunded"
@@ -295,15 +284,12 @@ internal object PayoutSettlementService {
                 }
             }
         }
-        if (!actorId.isNullOrBlank()) {
-            AdminAudit.publish(
-                actorUserId = actorId,
-                action = "PAYOUT_MARKED_PAID",
-                resourceType = "PAYOUT",
-                resourceId = payoutId,
-                details = "${payout.currency} ${payout.payoutAmount.toPlainString()}",
-            )
-        }
+        publishPayoutAudit(
+            actorId = actorId,
+            action = "PAYOUT_MARKED_PAID",
+            payoutId = payoutId,
+            details = "${payout.currency} ${payout.payoutAmount.toPlainString()}",
+        )
         payout.toPayoutResponse()
     }
 
@@ -320,11 +306,7 @@ internal object PayoutSettlementService {
             throw ConflictException("Payout $payoutId cannot be approved from status ${payout.status}")
         }
         val order = OrderDAO.findById(payout.orderId.value)
-        if (order == null ||
-            order.status == OrderStatus.CANCELED ||
-            order.paymentStatus != PaymentStatus.COMPLETED ||
-            payout.payoutAmount <= BigDecimal.ZERO
-        ) {
+        if (order.isUnpayable() || payout.payoutAmount <= BigDecimal.ZERO) {
             payout.status = PayoutStatus.REFUNDED.name
             payout.payoutAmount = BigDecimal.ZERO.setScale(2)
             PayoutLedger.detachFromRequestTx(payout)
@@ -344,15 +326,12 @@ internal object PayoutSettlementService {
                 }
             }
         }
-        if (!actorId.isNullOrBlank()) {
-            AdminAudit.publish(
-                actorUserId = actorId,
-                action = "PAYOUT_APPROVED",
-                resourceType = "PAYOUT",
-                resourceId = payoutId,
-                details = "${payout.currency} ${payout.payoutAmount.toPlainString()}",
-            )
-        }
+        publishPayoutAudit(
+            actorId = actorId,
+            action = "PAYOUT_APPROVED",
+            payoutId = payoutId,
+            details = "${payout.currency} ${payout.payoutAmount.toPlainString()}",
+        )
         payout.toPayoutResponse()
     }
 
@@ -395,15 +374,34 @@ internal object PayoutSettlementService {
                 }
             }
         }
-        if (!actorId.isNullOrBlank()) {
-            AdminAudit.publish(
-                actorUserId = actorId,
-                action = "PAYOUT_REJECTED",
-                resourceType = "PAYOUT",
-                resourceId = payoutId,
-                details = reason?.takeIf { it.isNotBlank() },
-            )
-        }
+        publishPayoutAudit(
+            actorId = actorId,
+            action = "PAYOUT_REJECTED",
+            payoutId = payoutId,
+            details = reason?.takeIf { it.isNotBlank() },
+        )
         payout.toPayoutResponse()
+    }
+
+    private fun requestResponse(request: PayoutRequestDAO): PayoutRequestResponse =
+        payoutRequestResponses(listOf(request), includeSellerEmail = true).single()
+
+    private fun OrderDAO?.isUnpayable(): Boolean =
+        this?.let { it.status == OrderStatus.CANCELED || it.paymentStatus != PaymentStatus.COMPLETED } ?: true
+
+    private fun publishPayoutAudit(
+        actorId: String?,
+        action: String,
+        payoutId: String,
+        details: String?,
+    ) {
+        if (actorId.isNullOrBlank()) return
+        AdminAudit.publish(
+            actorUserId = actorId,
+            action = action,
+            resourceType = "PAYOUT",
+            resourceId = payoutId,
+            details = details,
+        )
     }
 }

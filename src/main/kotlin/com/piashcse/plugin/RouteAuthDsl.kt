@@ -118,21 +118,23 @@ class PermissionAuthorizationConfig {
     var permissions: List<Permission> = emptyList()
 }
 
+private fun Route.authChildRoute(): Route =
+    createChild(
+        object : RouteSelector() {
+            override suspend fun evaluate(
+                context: RoutingResolveContext,
+                segmentIndex: Int,
+            ) = RouteSelectorEvaluation.Constant
+        },
+    )
+
 /** Authenticates with JWT or API key, then requires at least one permission. */
 fun Route.requirePermission(
     vararg permissions: Permission,
     build: Route.() -> Unit,
 ) {
     authenticate(JWT_AUTHENTICATOR, API_KEY_AUTHENTICATOR) {
-        val routeWithAuth =
-            createChild(
-                object : RouteSelector() {
-                    override suspend fun evaluate(
-                        context: RoutingResolveContext,
-                        segmentIndex: Int,
-                    ) = RouteSelectorEvaluation.Constant
-                },
-            )
+        val routeWithAuth = authChildRoute()
         routeWithAuth.install(PermissionAuthorizationPlugin) {
             this.permissions = permissions.toList()
         }
@@ -165,15 +167,7 @@ private fun Route.authorized(
     build: Route.() -> Unit,
 ) {
     authenticate(JWT_AUTHENTICATOR, API_KEY_AUTHENTICATOR) {
-        val routeWithAuth =
-            createChild(
-                object : RouteSelector() {
-                    override suspend fun evaluate(
-                        context: RoutingResolveContext,
-                        segmentIndex: Int,
-                    ) = RouteSelectorEvaluation.Constant
-                },
-            )
+        val routeWithAuth = authChildRoute()
         routeWithAuth.install(RoleAuthorizationPlugin) {
             this.roles = roles.toList()
             this.exactMatch = exactMatch
@@ -254,7 +248,6 @@ val ShopMemberAuthorizationPlugin =
                 when {
                     requestedShopId != null -> requestedShopId.takeIf { it in memberShopIds }
                     memberShopIds.size == 1 -> memberShopIds.single()
-                    memberShopIds.size > 1 -> null
                     else -> null
                 }
 
@@ -295,15 +288,7 @@ fun Route.customerOnlyAuth(build: Route.() -> Unit) = requireRoleExact(UserType.
 
 fun Route.sellerAuth(build: Route.() -> Unit) {
     authenticate(JWT_AUTHENTICATOR, API_KEY_AUTHENTICATOR) {
-        val routeWithAuth =
-            createChild(
-                object : RouteSelector() {
-                    override suspend fun evaluate(
-                        context: RoutingResolveContext,
-                        segmentIndex: Int,
-                    ) = RouteSelectorEvaluation.Constant
-                },
-            )
+        val routeWithAuth = authChildRoute()
         routeWithAuth.install(ShopMemberAuthorizationPlugin)
         routeWithAuth.build()
     }

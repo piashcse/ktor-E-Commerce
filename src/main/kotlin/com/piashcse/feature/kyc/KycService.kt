@@ -31,7 +31,6 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
-import org.slf4j.LoggerFactory
 import java.io.File
 import java.net.URI
 import java.util.UUID
@@ -174,8 +173,6 @@ internal object KycDocumentStorage {
 }
 
 class KycService {
-    private val log = LoggerFactory.getLogger(KycService::class.java)
-
     suspend fun get(sellerUserId: String): SellerKycResponse =
         query {
             requireSellerByUserId(sellerUserId).toResponse()
@@ -202,22 +199,19 @@ class KycService {
                 ) {
                     throw ValidationException("Provide business details and a KYC document")
                 }
-                val businessName = request.businessName?.trim()?.takeIf { it.isNotBlank() } ?: seller.businessName
+                val businessName = request.businessName.trimmedNonBlank() ?: seller.businessName
                 if (businessName.isNullOrBlank()) throw ValidationException("Business name is required")
                 requireMaxLength("businessName", businessName, 255)
                 val registration =
-                    request.businessRegistrationNumber?.trim()?.takeIf { it.isNotBlank() }
-                        ?: seller.businessRegistrationNumber
+                    request.businessRegistrationNumber.trimmedNonBlank() ?: seller.businessRegistrationNumber
                 registration?.let { requireMaxLength("businessRegistrationNumber", it, 100) }
-                val taxId = request.taxId?.trim()?.takeIf { it.isNotBlank() } ?: seller.taxId
+                val taxId = request.taxId.trimmedNonBlank() ?: seller.taxId
                 taxId?.let { requireMaxLength("taxId", it, 100) }
                 val bankAccount =
-                    request.bankAccountNumber?.trim()?.takeIf { it.isNotBlank() }
-                        ?: seller.bankAccountNumber
-                val bankName = request.bankName?.trim()?.takeIf { it.isNotBlank() } ?: seller.bankName
+                    request.bankAccountNumber.trimmedNonBlank() ?: seller.bankAccountNumber
+                val bankName = request.bankName.trimmedNonBlank() ?: seller.bankName
                 val bankRouting =
-                    request.bankRoutingNumber?.trim()?.takeIf { it.isNotBlank() }
-                        ?: seller.bankRoutingNumber
+                    request.bankRoutingNumber.trimmedNonBlank() ?: seller.bankRoutingNumber
                 if (bankAccount.isNullOrBlank() || bankName.isNullOrBlank()) {
                     throw ValidationException("Bank account details are required before review")
                 }
@@ -282,10 +276,7 @@ class KycService {
     ): SellerKycResponse {
         val response =
             query {
-                val seller =
-                    SellerDAO.find { SellerTable.id eq sellerId.entityID(SellerTable) }
-                        .forUpdate()
-                        .firstOrNull() ?: sellerId.throwNotFound("Seller")
+                val seller = loadSellerForUpdate(sellerId)
                 if (seller.kycStatus != KycStatus.PENDING) {
                     throw ConflictException("Only PENDING KYC submissions can be verified")
                 }
@@ -319,10 +310,7 @@ class KycService {
         val response =
             query {
                 if (reason.isBlank()) throw ValidationException("Rejection reason is required")
-                val seller =
-                    SellerDAO.find { SellerTable.id eq sellerId.entityID(SellerTable) }
-                        .forUpdate()
-                        .firstOrNull() ?: sellerId.throwNotFound("Seller")
+                val seller = loadSellerForUpdate(sellerId)
                 if (seller.kycStatus != KycStatus.PENDING) {
                     throw ConflictException("Only PENDING KYC submissions can be rejected")
                 }
@@ -346,14 +334,11 @@ class KycService {
     ): SellerKycResponse {
         val response =
             query {
-                val seller =
-                    SellerDAO.find { SellerTable.id eq sellerId.entityID(SellerTable) }
-                        .forUpdate()
-                        .firstOrNull() ?: sellerId.throwNotFound("Seller")
+                val seller = loadSellerForUpdate(sellerId)
                 if (seller.kycStatus != KycStatus.VERIFIED) {
                     throw ConflictException("Only VERIFIED KYC can be revoked")
                 }
-                val trimmedReason = reason?.trim()?.takeIf { it.isNotBlank() } ?: "KYC verification revoked"
+                val trimmedReason = reason.trimmedNonBlank() ?: "KYC verification revoked"
                 seller.kycStatus = KycStatus.REJECTED
                 seller.kycRejectionReason = trimmedReason.take(2000)
                 seller.kycVerifiedAt = null
@@ -372,10 +357,7 @@ class KycService {
     ): SellerKycResponse {
         val response =
             query {
-                val seller =
-                    SellerDAO.find { SellerTable.id eq sellerId.entityID(SellerTable) }
-                        .forUpdate()
-                        .firstOrNull() ?: sellerId.throwNotFound("Seller")
+                val seller = loadSellerForUpdate(sellerId)
                 if (seller.kycStatus !in listOf(KycStatus.REJECTED, KycStatus.NOT_SUBMITTED)) {
                     throw ConflictException("Only REJECTED or NOT_SUBMITTED KYC can be re-opened")
                 }
@@ -402,19 +384,25 @@ class KycService {
     suspend fun bulkVerify(
         sellerIds: List<String>,
         actorId: String? = null,
-    ): BulkResultResponse {
-        val failed = sellerIds.filter { runCatching { verify(it, actorId) }.isFailure }
-        return BulkResultResponse.of(sellerIds.size, failed)
-    }
+    ): BulkResultResponse = bulkAction(sellerIds) { verify(it, actorId) }
 
     suspend fun bulkReject(
         sellerIds: List<String>,
         reason: String,
         actorId: String? = null,
-    ): BulkResultResponse {
-        val failed = sellerIds.filter { runCatching { reject(it, reason, actorId) }.isFailure }
-        return BulkResultResponse.of(sellerIds.size, failed)
-    }
+    ): BulkResultResponse = bulkAction(sellerIds) { reject(it, reason, actorId) }
+
+    private suspend fun bulkAction(
+        sellerIds: List<String>,
+        action: suspend (String) -> Unit,
+    ): BulkResultResponse = BulkResultResponse.of(sellerIds.size, sellerIds.filter { runCatching { action(it) }.isFailure })
+
+    private fun loadSellerForUpdate(sellerId: String): SellerDAO =
+        SellerDAO.find { SellerTable.id eq sellerId.entityID(SellerTable) }
+            .forUpdate()
+            .firstOrNull() ?: sellerId.throwNotFound("Seller")
+
+    private fun String?.trimmedNonBlank(): String? = this?.trim()?.takeIf { it.isNotBlank() }
 
     private fun recordHistory(
         seller: SellerDAO,

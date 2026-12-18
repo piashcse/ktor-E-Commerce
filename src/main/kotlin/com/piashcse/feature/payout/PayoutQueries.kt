@@ -33,21 +33,23 @@ import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.JoinType
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
+import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.core.lessEq
 import org.jetbrains.exposed.v1.core.like
 import org.jetbrains.exposed.v1.core.neq
+import org.jetbrains.exposed.v1.jdbc.Query
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.math.BigDecimal
+import java.time.LocalDate
+import java.time.LocalTime
 
 /** Read-only payout statements, lists and request details. */
 internal object PayoutQueries {
-    private val currencyPattern = Regex("^[A-Z]{3}$")
-
     @Suppress("LongMethod")
     suspend fun statement(
         sellerUserId: String,
@@ -57,26 +59,15 @@ internal object PayoutQueries {
     ): SellerStatementResponse =
         readQuery {
             val seller = PayoutSupport.requireActiveSeller(sellerUserId)
-            val fromDate =
-                from?.takeIf { it.isNotBlank() }?.let {
-                    runCatching { java.time.LocalDate.parse(it) }
-                        .getOrElse { throw ValidationException("Invalid from date: $it") }
-                }
-            val toDate =
-                to?.takeIf { it.isNotBlank() }?.let {
-                    runCatching { java.time.LocalDate.parse(it) }
-                        .getOrElse { throw ValidationException("Invalid to date: $it") }
-                }
+            val fromDate = parseDateParam(from, "from")
+            val toDate = parseDateParam(to, "to")
             if (fromDate != null && toDate != null && fromDate.isAfter(toDate)) {
                 throw ValidationException("from must be before to")
             }
-            val requestedCurrency =
-                currency?.takeIf { it.isNotBlank() }?.trim()?.uppercase()?.also {
-                    if (!currencyPattern.matches(it)) throw ValidationException("Currency must be a 3-letter ISO code")
-                }
+            val requestedCurrency = PayoutSupport.normalizeCurrency(currency)
             val base = SellerPayoutTable.selectAll().andWhere { SellerPayoutTable.sellerId eq seller.id }
             fromDate?.let { base.andWhere { SellerPayoutTable.createdAt greaterEq it.atStartOfDay() } }
-            toDate?.let { base.andWhere { SellerPayoutTable.createdAt lessEq it.atTime(java.time.LocalTime.MAX) } }
+            toDate?.let { base.andWhere { SellerPayoutTable.createdAt lessEq it.atTime(LocalTime.MAX) } }
             val allPayouts =
                 base.orderBy(SellerPayoutTable.createdAt to SortOrder.ASC)
                     .toList()
@@ -109,15 +100,17 @@ internal object PayoutQueries {
                                     (OrderTable.currency eq selectedCurrency)
                             }
                             fromDate?.let { date -> andWhere { OrderTable.createdAt greaterEq date.atStartOfDay() } }
-                            toDate?.let { date -> andWhere { OrderTable.createdAt lessEq date.atTime(java.time.LocalTime.MAX) } }
+                            toDate?.let { date -> andWhere { OrderTable.createdAt lessEq date.atTime(LocalTime.MAX) } }
                         }
                     val orderRows = taxQuery.toList()
-                    val completedOrderIds =
-                        orderRows.filter { it[OrderTable.paymentStatus] == PaymentStatus.COMPLETED }
-                            .map { it[OrderTable.id].value }
-                    val collected =
-                        orderRows.filter { it[OrderTable.paymentStatus] == PaymentStatus.COMPLETED }
-                            .fold(BigDecimal.ZERO) { acc, row -> acc.add(row[OrderTable.taxAmount]) }
+                    var collected = BigDecimal.ZERO
+                    val completedOrderIds = mutableListOf<String>()
+                    orderRows.forEach { row ->
+                        if (row[OrderTable.paymentStatus] == PaymentStatus.COMPLETED) {
+                            completedOrderIds.add(row[OrderTable.id].value)
+                            collected = collected.add(row[OrderTable.taxAmount])
+                        }
+                    }
                     val refunded =
                         if (completedOrderIds.isEmpty()) {
                             BigDecimal.ZERO
@@ -162,7 +155,7 @@ internal object PayoutQueries {
                             (SellerBalanceAdjustmentTable.currency eq selectedCurrency)
                     }
                     fromDate?.let { date -> andWhere { SellerBalanceAdjustmentTable.createdAt greaterEq date.atStartOfDay() } }
-                    toDate?.let { date -> andWhere { SellerBalanceAdjustmentTable.createdAt lessEq date.atTime(java.time.LocalTime.MAX) } }
+                    toDate?.let { date -> andWhere { SellerBalanceAdjustmentTable.createdAt lessEq date.atTime(LocalTime.MAX) } }
                 }
             val debtRecovered =
                 debtRecoveredQuery.fold(BigDecimal.ZERO) { acc, row ->
@@ -170,27 +163,21 @@ internal object PayoutQueries {
                     if (adjustment.amount > BigDecimal.ZERO) acc.add(adjustment.amount) else acc
                 }
 
-            fun sum(
-                rows: List<SellerPayoutDAO>,
-                statuses: Set<String>?,
-                extractor: (SellerPayoutDAO) -> BigDecimal,
-            ) = rows.filter { statuses == null || it.status in statuses }
-                .fold(BigDecimal.ZERO) { acc, row -> acc.add(extractor(row)) }
-
             val netTaxCollected = taxTotals.collected.subtract(taxTotals.refunded).max(BigDecimal.ZERO)
             SellerStatementResponse(
                 from = fromDate?.toString(),
                 to = toDate?.toString(),
                 currency = selectedCurrency,
-                grossSales = Money.str(sum(activePayouts, null) { it.subTotal }),
-                commission = Money.str(sum(activePayouts, null) { it.commissionAmount }),
-                netPayout = Money.str(sum(activePayouts, null) { it.payoutAmount }),
-                paid = Money.str(sum(activePayouts, setOf(PayoutStatus.PAID.name)) { it.payoutAmount }),
+                grossSales = Money.str(sumPayouts(activePayouts, null) { it.subTotal }),
+                commission = Money.str(sumPayouts(activePayouts, null) { it.commissionAmount }),
+                netPayout = Money.str(sumPayouts(activePayouts, null) { it.payoutAmount }),
+                paid = Money.str(sumPayouts(activePayouts, setOf(PayoutStatus.PAID.name)) { it.payoutAmount }),
                 pending =
                     Money.str(
-                        sum(activePayouts, setOf(PayoutStatus.PENDING.name, PayoutStatus.REQUESTED.name, PayoutStatus.APPROVED.name)) {
-                            it.payoutAmount
-                        },
+                        sumPayouts(
+                            activePayouts,
+                            setOf(PayoutStatus.PENDING.name, PayoutStatus.REQUESTED.name, PayoutStatus.APPROVED.name),
+                        ) { it.payoutAmount },
                     ),
                 available = Money.str(balances.availableByCurrency[selectedCurrency] ?: BigDecimal.ZERO),
                 taxCollected = Money.str(netTaxCollected),
@@ -209,7 +196,7 @@ internal object PayoutQueries {
                             refunded = it.status == PayoutStatus.REFUNDED.name,
                         )
                     },
-                refunded = Money.str(sum(refundedPayouts, null) { it.subTotal }),
+                refunded = Money.str(sumPayouts(refundedPayouts, null) { it.subTotal }),
                 taxRefunded = Money.str(taxTotals.refunded),
                 debtRecovered = Money.str(debtRecovered),
                 debtOutstanding = Money.str(debtOutstanding),
@@ -221,8 +208,8 @@ internal object PayoutQueries {
         limit: Int,
         offset: Int,
         status: PayoutStatus?,
-        from: java.time.LocalDate?,
-        to: java.time.LocalDate?,
+        from: LocalDate?,
+        to: LocalDate?,
     ) = readQuery {
         val sellerIds = PayoutSupport.sellerIdsFor(sellerUserId)
         if (sellerIds.isEmpty()) {
@@ -230,12 +217,8 @@ internal object PayoutQueries {
         }
         val page =
             SellerPayoutTable.selectAll().andWhere { SellerPayoutTable.sellerId inList sellerIds }
-                .also { q ->
-                    status?.let { q.andWhere { SellerPayoutTable.status eq it.name } }
-                    from?.let { date -> q.andWhere { SellerPayoutTable.createdAt greaterEq date.atStartOfDay() } }
-                    to?.let { date -> q.andWhere { SellerPayoutTable.createdAt lessEq date.atTime(java.time.LocalTime.MAX) } }
-                    q.orderBy(SellerPayoutTable.createdAt to SortOrder.DESC)
-                }.toPaginatedResponse(limit, offset) { SellerPayoutDAO.wrapRow(it).toPayoutResponse() }
+                .also { q -> q.applyPayoutFilters(status, from, to) }
+                .toPaginatedResponse(limit, offset) { SellerPayoutDAO.wrapRow(it).toPayoutResponse() }
         enrichPayouts(page, includeSellerEmail = false)
     }
 
@@ -244,32 +227,17 @@ internal object PayoutQueries {
         offset: Int,
         status: PayoutStatus?,
         sellerQuery: String?,
-        from: java.time.LocalDate?,
-        to: java.time.LocalDate?,
+        from: LocalDate?,
+        to: LocalDate?,
     ) = readQuery {
-        val sellerIds =
-            sellerQuery?.takeIf { it.isNotBlank() }?.let { query ->
-                val escaped = query.trim().lowercase().escapeLike()
-                val userIds =
-                    UserDAO.find { UserTable.email like "%$escaped%" }.map { it.id }
-                if (userIds.isEmpty()) {
-                    emptyList()
-                } else {
-                    SellerDAO.find { SellerTable.userId inList userIds }.map { it.id }
-                }
-            }
+        val sellerIds = resolveSellerIdsByEmail(sellerQuery)
         if (sellerIds != null && sellerIds.isEmpty()) {
             return@readQuery emptyPage(limit, offset)
         }
         val page =
             SellerPayoutTable.selectAll()
-                .also { q ->
-                    status?.let { q.andWhere { SellerPayoutTable.status eq it.name } }
-                    sellerIds?.let { q.andWhere { SellerPayoutTable.sellerId inList it } }
-                    from?.let { date -> q.andWhere { SellerPayoutTable.createdAt greaterEq date.atStartOfDay() } }
-                    to?.let { date -> q.andWhere { SellerPayoutTable.createdAt lessEq date.atTime(java.time.LocalTime.MAX) } }
-                    q.orderBy(SellerPayoutTable.createdAt to SortOrder.DESC)
-                }.toPaginatedResponse(limit, offset) { SellerPayoutDAO.wrapRow(it).toPayoutResponse() }
+                .also { q -> q.applyPayoutFilters(status, from, to, sellerIds) }
+                .toPaginatedResponse(limit, offset) { SellerPayoutDAO.wrapRow(it).toPayoutResponse() }
         enrichPayouts(page, includeSellerEmail = true)
     }
 
@@ -299,13 +267,7 @@ internal object PayoutQueries {
         limit: Int,
         offset: Int,
     ) = readQuery {
-        val sellerIds =
-            sellerQuery?.takeIf { it.isNotBlank() }?.let { query ->
-                val escaped = query.trim().lowercase().escapeLike()
-                val userIds =
-                    UserDAO.find { UserTable.email like "%$escaped%" }.map { it.id }
-                if (userIds.isEmpty()) emptyList() else SellerDAO.find { SellerTable.userId inList userIds }.map { it.id }
-            }
+        val sellerIds = resolveSellerIdsByEmail(sellerQuery)
         if (sellerIds != null && sellerIds.isEmpty()) {
             return@readQuery emptyPage(limit, offset)
         }
@@ -349,5 +311,47 @@ internal object PayoutQueries {
             payoutRequestResponses(listOf(request), includeSellerEmail = true).single(),
             enriched.data,
         )
+    }
+
+    private fun parseDateParam(
+        raw: String?,
+        name: String,
+    ): LocalDate? =
+        raw?.takeIf { it.isNotBlank() }?.let { value ->
+            runCatching { LocalDate.parse(value) }
+                .getOrElse { throw ValidationException("Invalid $name date: $value") }
+        }
+
+    private fun resolveSellerIdsByEmail(sellerQuery: String?): List<EntityID<String>>? =
+        sellerQuery?.takeIf { it.isNotBlank() }?.let { query ->
+            val escaped = query.trim().lowercase().escapeLike()
+            val userIds = UserDAO.find { UserTable.email like "%$escaped%" }.map { it.id }
+            if (userIds.isEmpty()) {
+                emptyList()
+            } else {
+                SellerDAO.find { SellerTable.userId inList userIds }.map { it.id }
+            }
+        }
+
+    private fun Query.applyPayoutFilters(
+        status: PayoutStatus?,
+        from: LocalDate?,
+        to: LocalDate?,
+        sellerIds: List<EntityID<String>>? = null,
+    ) {
+        status?.let { andWhere { SellerPayoutTable.status eq it.name } }
+        sellerIds?.let { andWhere { SellerPayoutTable.sellerId inList it } }
+        from?.let { date -> andWhere { SellerPayoutTable.createdAt greaterEq date.atStartOfDay() } }
+        to?.let { date -> andWhere { SellerPayoutTable.createdAt lessEq date.atTime(LocalTime.MAX) } }
+        orderBy(SellerPayoutTable.createdAt to SortOrder.DESC)
+    }
+
+    private fun sumPayouts(
+        rows: List<SellerPayoutDAO>,
+        statuses: Set<String>?,
+        extractor: (SellerPayoutDAO) -> BigDecimal,
+    ): BigDecimal {
+        val filtered = if (statuses == null) rows else rows.filter { it.status in statuses }
+        return filtered.fold(BigDecimal.ZERO) { acc, row -> acc.add(extractor(row)) }
     }
 }

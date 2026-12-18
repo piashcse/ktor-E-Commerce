@@ -10,6 +10,7 @@ import com.piashcse.feature.cart.requireProductWithStock
 import com.piashcse.feature.cart.requireWishlistItem
 import com.piashcse.mapper.toCartResponse
 import com.piashcse.mapper.toProductResponse
+import com.piashcse.mapper.toProductResponseWithStock
 import com.piashcse.mapper.toWishlistResponse
 import com.piashcse.model.response.ProductResponse
 import com.piashcse.service.CatalogCache
@@ -28,16 +29,24 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 class WishlistRepositoryImpl : WishlistRepository {
     private fun approvedShopIdsQuery() = ShopTable.select(ShopTable.id).where { ShopTable.status eq ShopStatus.APPROVED }
 
+    private fun requireWishlistableProduct(
+        productId: String,
+        inactiveMessage: String,
+    ): ProductDAO {
+        val product = requireProduct(productId, "ProductResponse")
+        if (product.deletedAt != null || product.status != ProductStatus.ACTIVE) {
+            throw ValidationException(inactiveMessage)
+        }
+        requireApprovedProductShop(product, "ProductResponse")
+        return product
+    }
+
     override suspend fun addToWishlist(
         userId: String,
         productId: String,
     ): Wishlist =
         query {
-            val product = requireProduct(productId, "ProductResponse")
-            if (product.deletedAt != null || product.status != ProductStatus.ACTIVE) {
-                throw ValidationException("Cannot add an inactive product to the wishlist")
-            }
-            requireApprovedProductShop(product, "ProductResponse")
+            val product = requireWishlistableProduct(productId, "Cannot add an inactive product to the wishlist")
 
             val existing =
                 WishlistDAO.find { WishlistTable.userId eq userId and (WishlistTable.productId eq productId) }
@@ -47,11 +56,7 @@ class WishlistRepositoryImpl : WishlistRepository {
                 WishlistDAO.new {
                     this.userId = userId.entityID(UserTable)
                     this.productId = productId.entityID(ProductTable)
-                }.toWishlistResponse(
-                    product.toProductResponse(
-                        stockQuantity = productStockByProductIds(listOf(product.id.value))[product.id.value] ?: 0,
-                    ),
-                )
+                }.toWishlistResponse(product.toProductResponseWithStock())
             } else {
                 throw productId.throwConflict("ProductResponse")
             }
@@ -90,10 +95,7 @@ class WishlistRepositoryImpl : WishlistRepository {
     ): ProductResponse =
         query {
             val wishlistItem = requireWishlistItem(userId, productId)
-            val product =
-                requireProduct(productId, "ProductResponse").toProductResponse(
-                    stockQuantity = productStockByProductIds(listOf(productId))[productId] ?: 0,
-                )
+            val product = requireProduct(productId, "ProductResponse").toProductResponseWithStock()
             wishlistItem.delete()
             product
         }.also { CatalogCache.invalidateUserRecommendations(userId) }
@@ -110,11 +112,7 @@ class WishlistRepositoryImpl : WishlistRepository {
                     Message.Validation.notPositive("Quantity"),
                 )
             }
-            val product = requireProduct(productId, "ProductResponse")
-            if (product.deletedAt != null || product.status != ProductStatus.ACTIVE) {
-                throw ValidationException("Cannot move an inactive product to the cart")
-            }
-            requireApprovedProductShop(product, "ProductResponse")
+            requireWishlistableProduct(productId, "Cannot move an inactive product to the cart")
             val item = requireWishlistItem(userId, productId)
             val variantFilter =
                 if (variantId == null) {

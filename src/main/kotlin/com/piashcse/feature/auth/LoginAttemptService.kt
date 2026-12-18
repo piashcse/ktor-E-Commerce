@@ -21,24 +21,28 @@ import java.util.UUID
  * Every failure increments the account row and, when an IP is known, the IP row.
  */
 class LoginAttemptService {
-    private fun accountPredicate(
-        email: String,
+    private fun attemptPredicate(
+        normalizedEmail: String,
         userType: UserType,
-    ) = (LoginAttemptTable.email eq normalizeEmail(email)) and
-        (LoginAttemptTable.userType eq userType) and
-        LoginAttemptTable.ipAddress.isNull()
-
-    private fun loginAttemptPredicate(
-        email: String,
-        userType: UserType,
-        ipAddress: String? = null,
-    ) = (LoginAttemptTable.email eq normalizeEmail(email)) and
+        ipAddress: String?,
+    ) = (LoginAttemptTable.email eq normalizedEmail) and
         (LoginAttemptTable.userType eq userType) and
         if (ipAddress == null) {
             LoginAttemptTable.ipAddress.isNull()
         } else {
             LoginAttemptTable.ipAddress eq ipAddress
         }
+
+    private fun accountPredicate(
+        email: String,
+        userType: UserType,
+    ) = attemptPredicate(normalizeEmail(email), userType, null)
+
+    private fun loginAttemptPredicate(
+        email: String,
+        userType: UserType,
+        ipAddress: String? = null,
+    ) = attemptPredicate(normalizeEmail(email), userType, ipAddress)
 
     /** Time-based decay: expired locks (and stale saturated counters) reset before reuse. */
     private fun decayIfNeeded(row: LoginAttemptDAO) {
@@ -63,7 +67,8 @@ class LoginAttemptService {
         ipAddress: String?,
     ): LoginAttemptDAO {
         val normalized = normalizeEmail(email)
-        LoginAttemptDAO.find { loginAttemptPredicate(email, userType, ipAddress) }
+        val predicate = attemptPredicate(normalized, userType, ipAddress)
+        LoginAttemptDAO.find { predicate }
             .forUpdate()
             .singleOrNull()
             ?.let {
@@ -79,7 +84,7 @@ class LoginAttemptService {
             it[LoginAttemptTable.ipAddress] = ipAddress
             it[LoginAttemptTable.attemptCount] = 0
         }
-        return LoginAttemptDAO.find { loginAttemptPredicate(email, userType, ipAddress) }
+        return LoginAttemptDAO.find { predicate }
             .forUpdate()
             .single()
     }
@@ -159,6 +164,4 @@ class LoginAttemptService {
             }
             true
         }
-
-    private fun normalizeEmail(value: String): String = value.trim().lowercase()
 }

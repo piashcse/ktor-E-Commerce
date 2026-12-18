@@ -30,7 +30,7 @@ class AuthSessionService {
         data class Success(val tokenPair: TokenPair) : RefreshOutcome
 
         data class Rejected(
-            val failure: () -> Exception,
+            val failure: Exception,
             val reuseUserId: String? = null,
             val familyId: String? = null,
         ) : RefreshOutcome
@@ -42,11 +42,11 @@ class AuthSessionService {
             query {
                 val storedToken =
                     RefreshTokenDAO.find { RefreshTokenTable.tokenHash eq tokenHash }.forUpdate().singleOrNull()
-                        ?: return@query RefreshOutcome.Rejected({ UnauthorizedException(Message.Auth.INVALID_REFRESH_TOKEN) })
+                        ?: return@query RefreshOutcome.Rejected(UnauthorizedException(Message.Auth.INVALID_REFRESH_TOKEN))
 
                 // A normally expired token is stale, not evidence of theft.
                 if (storedToken.isExpired) {
-                    return@query RefreshOutcome.Rejected({ UnauthorizedException(Message.Auth.INVALID_REFRESH_TOKEN) })
+                    return@query RefreshOutcome.Rejected(UnauthorizedException(Message.Auth.INVALID_REFRESH_TOKEN))
                 }
                 if (storedToken.isRevoked) {
                     // Rotated-token reuse is theft evidence: revoke only this session family,
@@ -64,24 +64,24 @@ class AuthSessionService {
                             )
                         }
                         return@query RefreshOutcome.Rejected(
-                            failure = { UnauthorizedException(Message.Auth.TOKEN_EXPIRED) },
+                            failure = UnauthorizedException(Message.Auth.TOKEN_EXPIRED),
                             reuseUserId = storedToken.userId.value,
                             familyId = familyId,
                         )
                     }
                     // Explicit logout/revocation is not reuse: reject without killing
                     // unrelated active sessions.
-                    return@query RefreshOutcome.Rejected({ UnauthorizedException(Message.Auth.INVALID_REFRESH_TOKEN) })
+                    return@query RefreshOutcome.Rejected(UnauthorizedException(Message.Auth.INVALID_REFRESH_TOKEN))
                 }
 
                 val user =
                     UserDAO.findById(storedToken.userId.value)
-                        ?: return@query RefreshOutcome.Rejected({ NotFoundException(Message.Errors.NOT_FOUND) })
+                        ?: return@query RefreshOutcome.Rejected(NotFoundException(Message.Errors.NOT_FOUND))
                 if (!user.isActive) {
-                    return@query RefreshOutcome.Rejected({ ValidationException(Message.Auth.ACCOUNT_DEACTIVATED) })
+                    return@query RefreshOutcome.Rejected(ValidationException(Message.Auth.ACCOUNT_DEACTIVATED))
                 }
                 if (!user.isVerified) {
-                    return@query RefreshOutcome.Rejected({ ValidationException(Message.Auth.ACCOUNT_NOT_VERIFIED) })
+                    return@query RefreshOutcome.Rejected(ValidationException(Message.Auth.ACCOUNT_NOT_VERIFIED))
                 }
 
                 // Rotate old + persist replacement in the same transaction so a
@@ -107,7 +107,7 @@ class AuthSessionService {
                         outcome = "FAILURE",
                     )
                 }
-                throw outcome.failure()
+                throw outcome.failure
             }
         }
     }

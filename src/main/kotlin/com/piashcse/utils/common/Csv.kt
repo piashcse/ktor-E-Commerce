@@ -8,7 +8,7 @@ object Csv {
         if (value == null) return ""
         var text = value.toString()
         // Prevent CSV injection in spreadsheet apps.
-        if (text.isNotEmpty() && text[0] in listOf('=', '+', '-', '@', '\t', '\r')) {
+        if (text.isNotEmpty() && text[0] in "=+-@\t\r") {
             text = "'$text"
         }
         val needsQuotes = text.any { it == ',' || it == '"' || it == '\n' || it == '\r' }

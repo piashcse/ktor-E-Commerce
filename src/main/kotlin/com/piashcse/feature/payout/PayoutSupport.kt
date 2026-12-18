@@ -12,8 +12,10 @@ import com.piashcse.database.entities.SellerPayoutTable
 import com.piashcse.database.entities.ShopDAO
 import com.piashcse.database.entities.UserDAO
 import com.piashcse.feature.seller.SellerScope
+import com.piashcse.utils.common.Money
 import com.piashcse.utils.extension.requireSellerByUserId
 import com.piashcse.utils.validator.ForbiddenException
+import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.core.eq
@@ -23,6 +25,8 @@ import java.math.BigDecimal
 
 /** Shared seller scope, eligibility and currency-grouped balance helpers. */
 internal object PayoutSupport {
+    private val currencyPattern = Regex("^[A-Z]{3}$")
+
     data class PayoutEligibility(
         val eligible: Boolean,
         val blockedReason: String?,
@@ -35,6 +39,11 @@ internal object PayoutSupport {
         val pendingRequestByCurrency: Map<String, BigDecimal>,
         val debtByCurrency: Map<String, BigDecimal>,
     )
+
+    fun normalizeCurrency(currency: String?): String? =
+        currency?.takeIf { it.isNotBlank() }?.trim()?.uppercase()?.also {
+            if (!currencyPattern.matches(it)) throw ValidationException("Currency must be a 3-letter ISO code")
+        }
 
     fun sellerIdsFor(sellerUserId: String): List<EntityID<String>> = SellerScope.sellerIdsForUserId(sellerUserId)
 
@@ -111,18 +120,20 @@ internal object PayoutSupport {
                     )
             }.toList()
         val debt = outstandingDebtByCurrencyTx(sellerIds)
-        val grossAvailable =
-            pendingRows.groupBy { it.currency.uppercase() }
-                .mapValues { (_, rows) -> rows.fold(BigDecimal.ZERO) { acc, row -> acc.add(row.payoutAmount) } }
+        val grossAvailable = sumByCurrency(pendingRows)
         val available =
             grossAvailable.mapValues { (currency, amount) ->
                 amount.subtract(debt[currency] ?: BigDecimal.ZERO).max(BigDecimal.ZERO)
             }.filterValues { it > BigDecimal.ZERO }
-        val pendingRequests =
-            requestedRows.groupBy { it.currency.uppercase() }
-                .mapValues { (_, rows) -> rows.fold(BigDecimal.ZERO) { acc, row -> acc.add(row.payoutAmount) } }
+        val pendingRequests = sumByCurrency(requestedRows)
         return SellerBalances(available, pendingRequests, debt)
     }
+
+    private fun sumByCurrency(rows: List<SellerPayoutDAO>): Map<String, BigDecimal> =
+        rows.groupBy { it.currency.uppercase() }
+            .mapValues { (_, currencyRows) ->
+                currencyRows.fold(BigDecimal.ZERO) { acc, row -> acc.add(row.payoutAmount) }
+            }
 
     fun primaryCurrency(balances: Map<String, BigDecimal>): String =
         if (balances.containsKey(AppConstants.DEFAULT_CURRENCY)) {
@@ -132,5 +143,5 @@ internal object PayoutSupport {
         }
 
     fun stringBalances(balances: Map<String, BigDecimal>): Map<String, String> =
-        balances.toSortedMap().mapValues { (_, value) -> value.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() }
+        balances.toSortedMap().mapValues { (_, value) -> Money.str(value) }
 }

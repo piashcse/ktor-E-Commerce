@@ -165,13 +165,7 @@ class ShopMembershipService {
             member.joinedAt = currentUtc()
             invitation.status = InvitationStatus.ACCEPTED
             invitation.acceptedAt = currentUtc()
-            ShopMemberRoleTable.deleteWhere { ShopMemberRoleTable.memberId eq member.id }
-            invitedRoleIds.forEach { roleId ->
-                ShopMemberRoleTable.insert {
-                    it[ShopMemberRoleTable.memberId] = member.id
-                    it[ShopMemberRoleTable.roleId] = roleId.entityID(AuthRoleTable)
-                }
-            }
+            replaceMemberRoles(member, invitedRoleIds)
             user.authzVersion += 1
             acceptedMemberId = member.id.value
             acceptedShopId = invitation.shopId.value
@@ -205,13 +199,7 @@ class ShopMembershipService {
                 val member = ShopMemberDAO.findById(memberId) ?: memberId.throwNotFound("Shop member")
                 if (member.shopId.value != shopId) throw ForbiddenException("Member belongs to another shop")
                 if (member.isOwner) throw ValidationException("The shop owner role cannot be changed")
-                ShopMemberRoleTable.deleteWhere { ShopMemberRoleTable.memberId eq member.id }
-                roles.forEach { role ->
-                    ShopMemberRoleTable.insert {
-                        it[ShopMemberRoleTable.memberId] = member.id
-                        it[ShopMemberRoleTable.roleId] = role.id.entityID(AuthRoleTable)
-                    }
-                }
+                replaceMemberRoles(member, roles.map { it.id })
                 val user = UserDAO.findById(member.userId.value)
                 user?.let { it.authzVersion += 1 }
                 member
@@ -226,19 +214,33 @@ class ShopMembershipService {
         memberId: String,
     ) {
         val shopId = ownerShopId(actorUserId)
-        var removedUserId: String? = null
-        query {
-            val member = ShopMemberDAO.findById(memberId) ?: memberId.throwNotFound("Shop member")
-            if (member.shopId.value != shopId) throw ForbiddenException("Member belongs to another shop")
-            if (member.isOwner) throw ValidationException("The shop owner cannot be removed")
-            member.status = MembershipStatus.REMOVED
-            ShopMemberRoleTable.deleteWhere { ShopMemberRoleTable.memberId eq member.id }
-            MemberWarehouseTable.deleteWhere { MemberWarehouseTable.memberId eq member.id }
-            removedUserId = member.userId.value
-            UserDAO.findById(member.userId.value)?.let { it.authzVersion += 1 }
-        }
-        removedUserId?.let { invalidateMembershipCaches(it) }
+        val removedUserId =
+            query {
+                val member = ShopMemberDAO.findById(memberId) ?: memberId.throwNotFound("Shop member")
+                if (member.shopId.value != shopId) throw ForbiddenException("Member belongs to another shop")
+                if (member.isOwner) throw ValidationException("The shop owner cannot be removed")
+                member.status = MembershipStatus.REMOVED
+                ShopMemberRoleTable.deleteWhere { ShopMemberRoleTable.memberId eq member.id }
+                MemberWarehouseTable.deleteWhere { MemberWarehouseTable.memberId eq member.id }
+                member.userId.value.also { userId ->
+                    UserDAO.findById(userId)?.let { it.authzVersion += 1 }
+                }
+            }
+        invalidateMembershipCaches(removedUserId)
         AdminAudit.publish(actorUserId, "SHOP_MEMBER_REMOVED", "SHOP_MEMBER", memberId)
+    }
+
+    private fun replaceMemberRoles(
+        member: ShopMemberDAO,
+        roleIds: List<String>,
+    ) {
+        ShopMemberRoleTable.deleteWhere { ShopMemberRoleTable.memberId eq member.id }
+        roleIds.forEach { roleId ->
+            ShopMemberRoleTable.insert {
+                it[ShopMemberRoleTable.memberId] = member.id
+                it[ShopMemberRoleTable.roleId] = roleId.entityID(AuthRoleTable)
+            }
+        }
     }
 
     private suspend fun ownerShopId(actorUserId: String): String =

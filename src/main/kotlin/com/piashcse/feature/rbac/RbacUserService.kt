@@ -10,6 +10,7 @@ import com.piashcse.database.entities.ShopMemberTable
 import com.piashcse.database.entities.ShopTable
 import com.piashcse.database.entities.UserDAO
 import com.piashcse.event.AdminAudit
+import com.piashcse.feature.auth.AuthTokenService
 import com.piashcse.utils.extension.entityIDs
 import com.piashcse.utils.extension.query
 import com.piashcse.utils.extension.throwNotFound
@@ -24,6 +25,8 @@ import org.jetbrains.exposed.v1.jdbc.selectAll
 
 /** Effective permissions and platform role assignment. */
 class RbacUserService {
+    private val tokens = AuthTokenService()
+
     suspend fun permissionsForUser(userId: String): Set<String> {
         val user = query { UserDAO.findById(userId) } ?: return emptySet()
         return resolvePermissions(user)
@@ -113,7 +116,7 @@ class RbacUserService {
             current.authzVersion += 1
             // Privilege changes invalidate existing sessions and API keys.
             current.tokenVersion += 1
-            com.piashcse.feature.auth.AuthTokenService().revokeAllUserTokensTx(targetId)
+            tokens.revokeAllUserTokensTx(targetId)
         }
         invalidateMembershipCaches(targetId)
         AdminAudit.publish(actorUserId, "RBAC_USER_ROLES_UPDATED", "USER", userId, roleIds.joinToString())

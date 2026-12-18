@@ -1,7 +1,9 @@
 package com.piashcse.feature.subscription
 
+import com.piashcse.constants.BillingInterval
 import com.piashcse.constants.SubscriptionStatus
 import com.piashcse.database.entities.ProductDAO
+import com.piashcse.database.entities.ProductTable
 import com.piashcse.database.entities.SubscriptionDAO
 import com.piashcse.database.entities.SubscriptionPlanDAO
 import com.piashcse.database.entities.SubscriptionPlanTable
@@ -19,22 +21,28 @@ import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
+import java.time.LocalDateTime
+
+internal fun SubscriptionPlanDAO.toPlanResponse() =
+    SubscriptionPlanResponse(
+        id = id.value,
+        name = name,
+        description = description,
+        productId = productId.value,
+        interval = interval,
+        price = Money.str(price),
+        currency = currency,
+        trialDays = trialDays,
+        isActive = isActive,
+    )
+
+internal fun subscriptionPeriodEnd(
+    start: LocalDateTime,
+    interval: BillingInterval,
+): LocalDateTime = if (interval == BillingInterval.YEAR) start.plusYears(1) else start.plusMonths(1)
 
 /** Subscription plan catalog and admin mutations. */
 internal class SubscriptionPlanService {
-    private fun SubscriptionPlanDAO.toPlanResponse() =
-        SubscriptionPlanResponse(
-            id = id.value,
-            name = name,
-            description = description,
-            productId = productId.value,
-            interval = interval,
-            price = Money.str(price),
-            currency = currency,
-            trialDays = trialDays,
-            isActive = isActive,
-        )
-
     suspend fun plans(productId: String?): List<SubscriptionPlanResponse> =
         query {
             SubscriptionPlanTable.selectAll()
@@ -42,7 +50,7 @@ internal class SubscriptionPlanService {
                 .also { query ->
                     productId?.let {
                         query.andWhere {
-                            SubscriptionPlanTable.productId eq it.entityID(com.piashcse.database.entities.ProductTable)
+                            SubscriptionPlanTable.productId eq it.entityID(ProductTable)
                         }
                     }
                 }
@@ -65,14 +73,7 @@ internal class SubscriptionPlanService {
         query {
             ProductDAO.findById(request.productId) ?: request.productId.throwNotFound("Product")
             SubscriptionPlanDAO.new {
-                name = request.name
-                description = request.description
-                productId = request.productId.entityID(com.piashcse.database.entities.ProductTable)
-                interval = request.interval
-                price = request.price
-                currency = request.currency.uppercase()
-                trialDays = request.trialDays
-                isActive = request.isActive
+                applyRequest(request)
             }.also {
                 actorUserId?.let { actor ->
                     AdminAudit.publish(actor, "SUBSCRIPTION_PLAN_CREATED", "SUBSCRIPTION_PLAN", it.id.value, it.name)
@@ -106,14 +107,7 @@ internal class SubscriptionPlanService {
                 )
             }
             plan.apply {
-                name = request.name
-                description = request.description
-                productId = request.productId.entityID(com.piashcse.database.entities.ProductTable)
-                interval = request.interval
-                price = request.price
-                currency = request.currency.uppercase()
-                trialDays = request.trialDays
-                isActive = request.isActive
+                applyRequest(request)
             }.also {
                 actorUserId?.let { actor ->
                     AdminAudit.publish(actor, "SUBSCRIPTION_PLAN_UPDATED", "SUBSCRIPTION_PLAN", it.id.value, it.name)
@@ -131,4 +125,15 @@ internal class SubscriptionPlanService {
             actorUserId?.let { AdminAudit.publish(it, "SUBSCRIPTION_PLAN_DEACTIVATED", "SUBSCRIPTION_PLAN", id, plan.name) }
             true
         }
+
+    private fun SubscriptionPlanDAO.applyRequest(request: SubscriptionPlanRequest) {
+        name = request.name
+        description = request.description
+        productId = request.productId.entityID(ProductTable)
+        interval = request.interval
+        price = request.price
+        currency = request.currency.uppercase()
+        trialDays = request.trialDays
+        isActive = request.isActive
+    }
 }

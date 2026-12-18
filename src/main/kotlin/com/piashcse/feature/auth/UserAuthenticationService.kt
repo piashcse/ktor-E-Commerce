@@ -66,28 +66,6 @@ class UserAuthenticationService(
         )
     }
 
-    private suspend fun loginAttempt(
-        email: String,
-        type: UserType,
-        ip: String?,
-    ) = if (ip == null) authRepo.getLoginAttempt(email, type) else authRepo.getLoginAttempt(email, type, ip)
-
-    private suspend fun resetLoginAttempts(
-        email: String,
-        type: UserType,
-        ip: String?,
-    ) = if (ip == null) authRepo.resetLoginAttempts(email, type) else authRepo.resetLoginAttempts(email, type, ip)
-
-    private suspend fun lockAccount(
-        email: String,
-        type: UserType,
-        ip: String?,
-    ) = if (ip == null) {
-        authRepo.lockAccount(email, type, AppConstants.Authentication.ACCOUNT_LOCKOUT_MINUTES)
-    } else {
-        authRepo.lockAccount(email, type, AppConstants.Authentication.ACCOUNT_LOCKOUT_MINUTES, ip)
-    }
-
     private suspend fun recordFailure(
         email: String,
         type: UserType,
@@ -98,7 +76,7 @@ class UserAuthenticationService(
         val attemptCount = authRepo.recordFailedAttempt(email, type, ip)
         actorId?.let { auditAuth(it, action, "USER", it, "Failed login attempt", outcome = "FAILURE", ipAddress = ip) }
         if (attemptCount >= AppConstants.Authentication.MAX_LOGIN_ATTEMPTS) {
-            lockAccount(email, type, ip)
+            authRepo.lockAccount(email, type, AppConstants.Authentication.ACCOUNT_LOCKOUT_MINUTES, ip)
         }
         return attemptCount
     }
@@ -111,12 +89,7 @@ class UserAuthenticationService(
             UserType.fromString(loginRequest.userType)
                 ?: throw ValidationException(Message.Validation.INVALID_USER_TYPE)
 
-        loginAttempt(loginRequest.email, userTypeEnum, ipAddress)?.let {
-            if (it.isLocked) throw ValidationException(Message.Auth.accountLocked(AppConstants.Authentication.ACCOUNT_LOCKOUT_MINUTES))
-            if (it.attemptCount >= AppConstants.Authentication.MAX_LOGIN_ATTEMPTS) {
-                resetLoginAttempts(loginRequest.email, userTypeEnum, ipAddress)
-            }
-        }
+        authRepo.checkLoginLockout(loginRequest.email, userTypeEnum, ipAddress)
 
         val user = authRepo.findUserByEmailAndType(loginRequest.email, userTypeEnum)
         if (user == null) {
@@ -167,7 +140,7 @@ class UserAuthenticationService(
             }
         }
 
-        resetLoginAttempts(loginRequest.email, userTypeEnum, ipAddress)
+        authRepo.resetLoginAttempts(loginRequest.email, userTypeEnum, ipAddress)
         val tokenPair = authRepo.generateTokenPair(user.id.value, user.email, user.userType.name)
         authRepo.storeRefreshToken(user.id.value, tokenPair.refreshToken)
         auditAuth(

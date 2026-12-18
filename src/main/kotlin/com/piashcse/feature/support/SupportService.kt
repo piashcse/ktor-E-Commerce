@@ -96,17 +96,7 @@ class SupportService {
         ticketId: String,
     ): TicketResponse =
         readQuery {
-            val ticket = SupportTicketDAO.findById(ticketId) ?: ticketId.throwNotFound("Ticket")
-            if (ticket.userId.value != userId) throw ForbiddenException("Ticket belongs to another account")
-            TicketResponse(
-                ticket = ticket.toSummary(),
-                messages =
-                    SupportMessageDAO.find {
-                        (SupportMessageTable.ticketId eq ticket.id) and (SupportMessageTable.isInternal eq false)
-                    }.orderBy(SupportMessageTable.createdAt to SortOrder.ASC)
-                        .map { it.toResponse() },
-                attachments = ticketAttachments(ticket.id.value),
-            )
+            myTicketTx(ownedTicket(ticketId, userId))
         }
 
     suspend fun reply(
@@ -115,8 +105,7 @@ class SupportService {
         request: TicketReplyRequest,
     ): TicketResponse =
         query {
-            val ticket = SupportTicketDAO.findById(ticketId) ?: ticketId.throwNotFound("Ticket")
-            if (ticket.userId.value != userId) throw ForbiddenException("Ticket belongs to another account")
+            val ticket = ownedTicket(ticketId, userId)
             if (ticket.status == TicketStatus.CLOSED) throw ValidationException("Ticket is closed")
             val now = currentUtc()
             SupportMessageDAO.new {
@@ -148,8 +137,7 @@ class SupportService {
         ticketId: String,
     ): TicketSummaryResponse =
         query {
-            val ticket = SupportTicketDAO.findById(ticketId) ?: ticketId.throwNotFound("Ticket")
-            if (ticket.userId.value != userId) throw ForbiddenException("Ticket belongs to another account")
+            val ticket = ownedTicket(ticketId, userId)
             ticket.status = TicketStatus.CLOSED
             ticket.resolvedAt = currentUtc()
             ticket.toSummary()
@@ -161,8 +149,7 @@ class SupportService {
         request: TicketSatisfactionRequest,
     ): TicketSummaryResponse =
         query {
-            val ticket = SupportTicketDAO.findById(ticketId) ?: ticketId.throwNotFound("Ticket")
-            if (ticket.userId.value != userId) throw ForbiddenException("Ticket belongs to another account")
+            val ticket = ownedTicket(ticketId, userId)
             if (ticket.status !in listOf(TicketStatus.RESOLVED, TicketStatus.CLOSED)) {
                 throw ValidationException("Only resolved or closed tickets can be rated")
             }
@@ -223,10 +210,18 @@ class SupportService {
         attachmentId: String,
     ): SupportAttachmentDownload =
         readQuery {
-            val ticket = SupportTicketDAO.findById(ticketId) ?: ticketId.throwNotFound("Ticket")
-            if (ticket.userId.value != userId) throw ForbiddenException("Ticket belongs to another account")
+            val ticket = ownedTicket(ticketId, userId)
             findAttachment(ticket.id.value, attachmentId)
         }
+
+    private fun ownedTicket(
+        ticketId: String,
+        userId: String,
+    ): SupportTicketDAO {
+        val ticket = SupportTicketDAO.findById(ticketId) ?: ticketId.throwNotFound("Ticket")
+        if (ticket.userId.value != userId) throw ForbiddenException("Ticket belongs to another account")
+        return ticket
+    }
 
     private fun myTicketTx(ticket: SupportTicketDAO): TicketResponse =
         TicketResponse(

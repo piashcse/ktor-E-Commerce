@@ -16,7 +16,6 @@ import com.piashcse.utils.validator.NotFoundException
 import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
-import java.util.*
 
 class AuthRepositoryImpl : AuthRepository {
     private val otpVerification = OtpVerificationService()
@@ -25,15 +24,13 @@ class AuthRepositoryImpl : AuthRepository {
 
     private val registration = RegistrationService()
 
-    private val otpAttempts = OtpAttemptService()
-
     private val loginAttempts = LoginAttemptService()
 
     private val tokens = AuthTokenService()
 
-    private fun userTypeOrNull(raw: String): UserType? = runCatching { UserType.valueOf(raw.uppercase()) }.getOrNull()
+    private val rbac = RbacService()
 
-    private fun normalizeEmail(value: String): String = value.trim().lowercase()
+    private fun UserDAO.auditActor(): Triple<String, String, String> = Triple(id.value, email, userType.name)
 
     override suspend fun generateTokenPair(
         userId: String,
@@ -198,7 +195,6 @@ class AuthRepositoryImpl : AuthRepository {
                 UserType.SUPER_ADMIN -> RbacDefaults.SUPER_ADMIN_ROLE_ID
                 else -> null
             }
-        val rbac = RbacService()
         if (defaultRole != null && !rbac.canGrantRole(currentUserId, defaultRole)) {
             throw ValidationException(Message.Auth.insufficientPermissions("grant $newUserType"))
         }
@@ -226,7 +222,7 @@ class AuthRepositoryImpl : AuthRepository {
                 // Privilege changes invalidate every existing session and API key.
                 targetUser.tokenVersion += 1
                 tokens.revokeAllUserTokensTx(targetUser.id.value)
-                Triple(currentUser.id.value, currentUser.email, currentUser.userType.name)
+                currentUser.auditActor()
             }
         auditAuth(actor.first, "USER_CHANGE_TYPE", "USER", targetUserId, "Changed to $newUserType")
         return true
@@ -253,7 +249,7 @@ class AuthRepositoryImpl : AuthRepository {
                 targetUser.isActive = false
                 targetUser.tokenVersion += 1
                 tokens.revokeAllUserTokensTx(targetUser.id.value)
-                Triple(currentUser.id.value, currentUser.email, currentUser.userType.name)
+                currentUser.auditActor()
             }
         auditAuth(actor.first, "USER_DEACTIVATE", "USER", targetUserId)
         return true
@@ -266,7 +262,7 @@ class AuthRepositoryImpl : AuthRepository {
         val actor =
             withUsers(currentUserId, targetUserId, "activate user") { currentUser, targetUser ->
                 targetUser.isActive = true
-                Triple(currentUser.id.value, currentUser.email, currentUser.userType.name)
+                currentUser.auditActor()
             }
         auditAuth(actor.first, "USER_ACTIVATE", "USER", targetUserId)
         return true

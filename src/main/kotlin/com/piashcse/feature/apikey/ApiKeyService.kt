@@ -15,6 +15,7 @@ import com.piashcse.utils.extension.query
 import com.piashcse.utils.extension.throwNotFound
 import com.piashcse.utils.validator.ValidationException
 import kotlinx.serialization.Serializable
+import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import java.security.SecureRandom
@@ -109,7 +110,7 @@ class ApiKeyService {
     suspend fun list(userId: String): List<ApiKeyResponse> =
         query {
             ApiKeyDAO.find { ApiKeyTable.userId eq userId }
-                .orderBy(ApiKeyTable.createdAt to org.jetbrains.exposed.v1.core.SortOrder.DESC)
+                .orderBy(ApiKeyTable.createdAt to SortOrder.DESC)
                 .map { it.toResponse() }
         }
 
@@ -122,13 +123,11 @@ class ApiKeyService {
             query {
                 val key = ApiKeyDAO.findById(keyId) ?: return@query false
                 if (key.userId.value != userId) return@query false
-                if (key.isActive) {
-                    key.isActive = false
-                    changed = true
-                }
+                changed = key.isActive
+                if (changed) key.isActive = false
                 true
             }
-        if (revoked && changed) AdminAudit.publish(userId, "API_KEY_REVOKED", "API_KEY", keyId)
+        if (changed) AdminAudit.publish(userId, "API_KEY_REVOKED", "API_KEY", keyId)
         return revoked
     }
 

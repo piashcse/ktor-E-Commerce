@@ -42,7 +42,7 @@ object ImageCompressor {
         if (!file.exists()) return
 
         val ext = file.extension.lowercase()
-        if (ext !in listOf("jpg", "jpeg", "png")) return
+        if (ext != "jpg" && ext != "jpeg" && ext != "png") return
 
         val originalSize = file.length()
         if (exceedsPixelGuard(file)) {

@@ -28,22 +28,13 @@ import org.valiktor.ConstraintViolationException
 import org.valiktor.i18n.mapToMessage
 import java.util.*
 
-private fun Throwable.firstConstraintViolation(): ConstraintViolationException? =
-    generateSequence(this) { it.cause }.filterIsInstance<ConstraintViolationException>().firstOrNull()
-
-private fun Throwable.firstAppException(): AppException? =
-    generateSequence(this) { it.cause }.filterIsInstance<AppException>().firstOrNull()
-
-private fun Throwable.firstCancellation(): CancellationException? =
-    generateSequence(this) { it.cause }.filterIsInstance<CancellationException>().firstOrNull()
+private inline fun <reified T : Throwable> Throwable.firstCause(): T? =
+    generateSequence(this) { it.cause }.filterIsInstance<T>().firstOrNull()
 
 /** Rethrows wrapped coroutine cancellation before any 500/circuit-breaker accounting. */
 internal fun Throwable.rethrowIfCancellation() {
-    firstCancellation()?.let { throw it }
+    firstCause<CancellationException>()?.let { throw it }
 }
-
-private fun Throwable.firstPayloadTooLarge(): PayloadTooLargeException? =
-    generateSequence(this) { it.cause }.filterIsInstance<PayloadTooLargeException>().firstOrNull()
 
 private fun recordHttpError(status: HttpStatusCode) {
     if (status.value >= 500) {
@@ -108,11 +99,7 @@ private fun ApplicationCall.errorResponse(
     errorCode: String = ApiErrorCode.BAD_REQUEST,
 ): ApiError {
     val translated = i18n.translate(locale, message)
-    if (code.value >= 500) {
-        AppMetrics.httpServerErrors.increment()
-    } else if (code.value >= 400) {
-        AppMetrics.httpClientErrors.increment()
-    }
+    recordHttpError(code)
     return ApiError.of(
         message = translated,
         code = errorCode,
@@ -120,6 +107,12 @@ private fun ApplicationCall.errorResponse(
         requestId = requestId(),
     )
 }
+
+private suspend fun ApplicationCall.respondError(
+    status: HttpStatusCode,
+    message: String,
+    errorCode: String,
+) = respond(status, errorResponse(message, status, errorCode))
 
 private val statusPageLog = LoggerFactory.getLogger("com.piashcse.plugin.ConfigureStatusPage")
 private val i18n = I18nService()
@@ -131,16 +124,13 @@ fun Application.configureStatusPage() {
             // Cancellation is control flow (client disconnect/shutdown), never a 500.
             error.rethrowIfCancellation()
 
-            error.firstPayloadTooLarge()?.let {
+            error.firstCause<PayloadTooLargeException>()?.let {
                 statusPageLog.warn("Payload too large: ${it.message}")
-                call.respond(
-                    HttpStatusCode.PayloadTooLarge,
-                    call.errorResponse("Request payload is too large", HttpStatusCode.PayloadTooLarge, "PAYLOAD_TOO_LARGE"),
-                )
+                call.respondError(HttpStatusCode.PayloadTooLarge, "Request payload is too large", "PAYLOAD_TOO_LARGE")
                 return@exception
             }
 
-            error.firstConstraintViolation()?.let {
+            error.firstCause<ConstraintViolationException>()?.let {
                 call.respondValidationError(it)
                 return@exception
             }
@@ -148,34 +138,29 @@ fun Application.configureStatusPage() {
             // DB constraint violations → deterministic client errors, not 500s.
             if (error.isUniqueViolation()) {
                 statusPageLog.warn("Duplicate key: ${error.message}")
-                call.respond(
-                    HttpStatusCode.Conflict,
-                    call.errorResponse("Resource already exists", HttpStatusCode.Conflict, ApiErrorCode.CONFLICT),
-                )
+                call.respondError(HttpStatusCode.Conflict, "Resource already exists", ApiErrorCode.CONFLICT)
                 return@exception
             }
 
             if (error.isForeignKeyViolation()) {
                 statusPageLog.warn("Foreign-key violation: ${error.message}")
-                call.respond(
+                call.respondError(
                     HttpStatusCode.Conflict,
-                    call.errorResponse("Resource is still referenced by other records", HttpStatusCode.Conflict, ApiErrorCode.CONFLICT),
+                    "Resource is still referenced by other records",
+                    ApiErrorCode.CONFLICT,
                 )
                 return@exception
             }
 
             if (error.isNotNullViolation() || error.isCheckViolation() || error.isDataException()) {
                 statusPageLog.warn("Constraint violation: ${error.message}")
-                call.respond(
-                    HttpStatusCode.BadRequest,
-                    call.errorResponse(Message.Errors.VALIDATION_FAILED, HttpStatusCode.BadRequest, ApiErrorCode.VALIDATION_FAILED),
-                )
+                call.respondError(HttpStatusCode.BadRequest, Message.Errors.VALIDATION_FAILED, ApiErrorCode.VALIDATION_FAILED)
                 return@exception
             }
 
             // DTO validation can be wrapped by Ktor's body-conversion exception; unwrap it
             // so field-level errors survive.
-            error.firstAppException()?.let { appError ->
+            error.firstCause<AppException>()?.let { appError ->
                 call.respondAppException(appError)
                 return@exception
             }
@@ -190,79 +175,53 @@ fun Application.configureStatusPage() {
                     )
                 }
                 is BadRequestException -> {
-                    call.respond(
+                    call.respondError(
                         HttpStatusCode.BadRequest,
-                        call.errorResponse(
-                            error.message ?: Message.Errors.VALIDATION_FAILED,
-                            HttpStatusCode.BadRequest,
-                            ApiErrorCode.VALIDATION_FAILED,
-                        ),
+                        error.message ?: Message.Errors.VALIDATION_FAILED,
+                        ApiErrorCode.VALIDATION_FAILED,
                     )
                 }
                 is JsonConvertException,
                 is SerializationException,
                 -> {
-                    call.respond(
-                        HttpStatusCode.BadRequest,
-                        call.errorResponse(Message.Errors.VALIDATION_FAILED, HttpStatusCode.BadRequest, ApiErrorCode.VALIDATION_FAILED),
-                    )
+                    call.respondError(HttpStatusCode.BadRequest, Message.Errors.VALIDATION_FAILED, ApiErrorCode.VALIDATION_FAILED)
                 }
                 is NumberFormatException -> {
-                    call.respond(
-                        HttpStatusCode.BadRequest,
-                        call.errorResponse(Message.Validation.invalidFormat("number"), HttpStatusCode.BadRequest, "INVALID_FORMAT"),
-                    )
+                    call.respondError(HttpStatusCode.BadRequest, Message.Validation.invalidFormat("number"), "INVALID_FORMAT")
                 }
                 is IllegalArgumentException -> {
                     // `require(...)` leftovers are programming/config errors, not client input.
                     statusPageLog.error("Unmapped IllegalArgumentException", error)
-                    call.respond(
-                        HttpStatusCode.InternalServerError,
-                        call.errorResponse(Message.Errors.INTERNAL, HttpStatusCode.InternalServerError, "INTERNAL"),
-                    )
+                    call.respondError(HttpStatusCode.InternalServerError, Message.Errors.INTERNAL, "INTERNAL")
                 }
                 else -> {
                     statusPageLog.error("Unhandled exception: ${error::class.simpleName}", error)
-                    call.respond(
-                        HttpStatusCode.InternalServerError,
-                        call.errorResponse(Message.Errors.INTERNAL, HttpStatusCode.InternalServerError, "INTERNAL"),
-                    )
+                    call.respondError(HttpStatusCode.InternalServerError, Message.Errors.INTERNAL, "INTERNAL")
                 }
             }
         }
 
         status(HttpStatusCode.Unauthorized) { call, _ ->
-            call.respond(
-                HttpStatusCode.Unauthorized,
-                call.errorResponse(Message.Errors.UNAUTHORIZED, HttpStatusCode.Unauthorized, "UNAUTHORIZED"),
-            )
+            call.respondError(HttpStatusCode.Unauthorized, Message.Errors.UNAUTHORIZED, "UNAUTHORIZED")
         }
         status(HttpStatusCode.NotFound) { call, _ ->
-            call.respond(HttpStatusCode.NotFound, call.errorResponse(Message.Errors.NOT_FOUND, HttpStatusCode.NotFound, "NOT_FOUND"))
+            call.respondError(HttpStatusCode.NotFound, Message.Errors.NOT_FOUND, "NOT_FOUND")
         }
         status(HttpStatusCode.MethodNotAllowed) { call, _ ->
-            call.respond(
-                HttpStatusCode.MethodNotAllowed,
-                call.errorResponse("Method not allowed", HttpStatusCode.MethodNotAllowed, "METHOD_NOT_ALLOWED"),
-            )
+            call.respondError(HttpStatusCode.MethodNotAllowed, "Method not allowed", "METHOD_NOT_ALLOWED")
         }
         status(HttpStatusCode.TooManyRequests) { call, _ ->
-            call.respond(
+            call.respondError(
                 HttpStatusCode.TooManyRequests,
-                call.errorResponse("Rate limit exceeded. Please try again later.", HttpStatusCode.TooManyRequests, "RATE_LIMITED"),
+                "Rate limit exceeded. Please try again later.",
+                "RATE_LIMITED",
             )
         }
         status(HttpStatusCode.PayloadTooLarge) { call, _ ->
-            call.respond(
-                HttpStatusCode.PayloadTooLarge,
-                call.errorResponse("Request payload is too large", HttpStatusCode.PayloadTooLarge, "PAYLOAD_TOO_LARGE"),
-            )
+            call.respondError(HttpStatusCode.PayloadTooLarge, "Request payload is too large", "PAYLOAD_TOO_LARGE")
         }
         status(HttpStatusCode.UnsupportedMediaType) { call, _ ->
-            call.respond(
-                HttpStatusCode.UnsupportedMediaType,
-                call.errorResponse("Unsupported media type", HttpStatusCode.UnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE"),
-            )
+            call.respondError(HttpStatusCode.UnsupportedMediaType, "Unsupported media type", "UNSUPPORTED_MEDIA_TYPE")
         }
     }
 }

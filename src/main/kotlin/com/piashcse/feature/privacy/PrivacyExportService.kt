@@ -70,7 +70,8 @@ class PrivacyExportService {
                     invoicesBySubscription[subscription.id.value].orEmpty().map { it.toPrivacyMap() }
                 },
             )
-            put("supportTickets", SupportTicketDAO.find { SupportTicketTable.userId eq user.id }.map { it.toPrivacyMap() })
+            val supportTickets = SupportTicketDAO.find { SupportTicketTable.userId eq user.id }.toList()
+            put("supportTickets", supportTickets.map { it.toPrivacyMap() })
             put(
                 "supportMessages",
                 SupportMessageDAO.find { SupportMessageTable.senderId eq user.id }.map { it.toPrivacyMap() },
@@ -155,7 +156,7 @@ class PrivacyExportService {
                     )
                 },
             )
-            val supportTicketIds = SupportTicketDAO.find { SupportTicketTable.userId eq user.id }.map { it.id }.toList()
+            val supportTicketIds = supportTickets.map { it.id }
             put(
                 "supportAttachments",
                 (

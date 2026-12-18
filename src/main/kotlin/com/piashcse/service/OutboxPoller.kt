@@ -90,6 +90,17 @@ object OutboxPoller {
         return currentUtc().plusSeconds(delaySeconds)
     }
 
+    private fun retireRow(
+        row: OutboxDAO,
+        deadLetterError: String,
+        retiredReason: String,
+    ) {
+        deadLetter(row, deadLetterError)
+        row.publishedAt = currentUtc()
+        row.claimedAt = null
+        log.error("Outbox row ${row.id.value} retired after ${row.attempts} $retiredReason")
+    }
+
     suspend fun drain(batchSize: Int = 50): Int {
         // Do not burn delivery attempts while the in-process bus is still starting
         // or has no subscribers. The next poll retries without incrementing.
@@ -133,10 +144,11 @@ object OutboxPoller {
                     OutboxDAO.findById(pendingRow.id)?.let { row ->
                         row.attempts = row.attempts + 1
                         if (row.attempts >= MAX_ATTEMPTS) {
-                            deadLetter(row, "Undecodable event payload after ${row.attempts} attempts")
-                            row.publishedAt = currentUtc()
-                            row.claimedAt = null
-                            log.error("Outbox row ${row.id.value} retired after ${row.attempts} undecodable attempts")
+                            retireRow(
+                                row,
+                                "Undecodable event payload after ${row.attempts} attempts",
+                                "undecodable attempts",
+                            )
                         } else {
                             row.claimedAt = backoffUntil(row.attempts)
                         }
@@ -171,10 +183,11 @@ object OutboxPoller {
                         AppMetrics.outboxFailed.increment()
                         row.attempts = row.attempts + 1
                         if (row.attempts >= MAX_ATTEMPTS) {
-                            deadLetter(row, "Subscriber delivery failed after ${row.attempts} attempts")
-                            row.publishedAt = currentUtc()
-                            row.claimedAt = null
-                            log.error("Outbox row ${row.id.value} retired after ${row.attempts} delivery failures")
+                            retireRow(
+                                row,
+                                "Subscriber delivery failed after ${row.attempts} attempts",
+                                "delivery failures",
+                            )
                         } else {
                             row.claimedAt = backoffUntil(row.attempts)
                             if (row.attempts >= ALERT_ATTEMPTS) {

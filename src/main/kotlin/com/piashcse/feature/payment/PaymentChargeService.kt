@@ -96,7 +96,7 @@ internal class PaymentChargeService(
                 PaymentDAO.find {
                     (PaymentTable.providerReference eq reference) or
                         (PaymentTable.transactionId eq reference)
-                }.firstOrNull { it.status in listOf(PaymentStatus.PENDING, PaymentStatus.COMPLETED) }
+                }.firstOrNull { it.status == PaymentStatus.PENDING || it.status == PaymentStatus.COMPLETED }
             }
         if (liveShared != null) {
             log.info(

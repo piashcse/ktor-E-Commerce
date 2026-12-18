@@ -10,6 +10,7 @@ import com.piashcse.utils.extension.entityID
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.inList
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 /**
  * Seller dashboard totals use the same net revenue basis as [PayoutLedger]:
@@ -73,19 +74,22 @@ object SellerTotals {
         }
     }
 
+    internal fun sellerFundedDiscount(order: OrderDAO): BigDecimal =
+        order.discountAmount
+            .subtract(order.walletDiscount)
+            .subtract(order.giftCardDiscount)
+            .max(BigDecimal.ZERO)
+
     fun netSales(
         order: OrderDAO,
         items: List<OrderItemDAO>,
     ): BigDecimal {
-        val sellerFundedDiscount =
-            order.discountAmount
-                .subtract(order.walletDiscount)
-                .subtract(order.giftCardDiscount)
-                .max(BigDecimal.ZERO)
         val inclusiveTax =
-            items.filter { it.taxInclusive }.fold(BigDecimal.ZERO) { acc, item -> acc.add(item.taxAmount) }
+            items.fold(BigDecimal.ZERO) { acc, item ->
+                if (item.taxInclusive) acc.add(item.taxAmount) else acc
+            }
         return order.subTotal
-            .subtract(sellerFundedDiscount)
+            .subtract(sellerFundedDiscount(order))
             .subtract(inclusiveTax)
             .max(BigDecimal.ZERO)
     }
@@ -119,5 +123,5 @@ object SellerTotals {
         seller.totalCommission = seller.totalCommission.subtract(commissionAmount).max(BigDecimal.ZERO)
     }
 
-    private fun scaleMoney(value: BigDecimal): BigDecimal = value.setScale(2, java.math.RoundingMode.HALF_UP)
+    private fun scaleMoney(value: BigDecimal): BigDecimal = value.setScale(2, RoundingMode.HALF_UP)
 }

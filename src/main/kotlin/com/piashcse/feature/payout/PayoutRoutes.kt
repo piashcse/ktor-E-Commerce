@@ -30,6 +30,11 @@ private const val MAX_PAYOUT_EXPORT_ROWS = 10_000
 private suspend fun io.ktor.server.application.ApplicationCall.optionalDecision(): PayoutDecisionRequest =
     runCatching { receive<PayoutDecisionRequest>() }.getOrDefault(PayoutDecisionRequest())
 
+private suspend fun bulkPayoutResult(
+    ids: List<String>,
+    action: suspend (String) -> Unit,
+): BulkResultResponse = BulkResultResponse.of(ids.size, ids.filter { runCatching { action(it) }.isFailure })
+
 fun Route.payoutSellerRoutes() {
     val repo: PayoutRepository by inject()
     sellerAuth {
@@ -171,8 +176,7 @@ private fun Route.adminPayoutRequestRoutes() {
     post("requests/bulk/approve") {
         val body = call.receive<BulkIdsRequest>()
         val actorId = call.currentUserId
-        val failed = body.ids.filter { runCatching { repo.approvePayoutRequest(it, actorId) }.isFailure }
-        call.respondOk(BulkResultResponse.of(body.ids.size, failed))
+        call.respondOk(bulkPayoutResult(body.ids) { repo.approvePayoutRequest(it, actorId) })
     }.describe {
         summary = "Admin: bulk approve payout requests"
         requestBody { jsonBody<BulkIdsRequest>() }
@@ -180,8 +184,7 @@ private fun Route.adminPayoutRequestRoutes() {
     post("requests/bulk/reject") {
         val body = call.receive<BulkIdsRequest>()
         val actorId = call.currentUserId
-        val failed = body.ids.filter { runCatching { repo.rejectPayoutRequest(it, body.reason, actorId) }.isFailure }
-        call.respondOk(BulkResultResponse.of(body.ids.size, failed))
+        call.respondOk(bulkPayoutResult(body.ids) { repo.rejectPayoutRequest(it, body.reason, actorId) })
     }.describe {
         summary = "Admin: bulk reject payout requests"
         requestBody { jsonBody<BulkIdsRequest>() }
@@ -189,8 +192,7 @@ private fun Route.adminPayoutRequestRoutes() {
     post("requests/bulk/pay") {
         val body = call.receive<BulkIdsRequest>()
         val actorId = call.currentUserId
-        val failed = body.ids.filter { runCatching { repo.payPayoutRequest(it, actorId) }.isFailure }
-        call.respondOk(BulkResultResponse.of(body.ids.size, failed))
+        call.respondOk(bulkPayoutResult(body.ids) { repo.payPayoutRequest(it, actorId) })
     }.describe {
         summary = "Admin: bulk mark payout requests paid"
         requestBody { jsonBody<BulkIdsRequest>() }

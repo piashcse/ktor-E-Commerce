@@ -22,16 +22,16 @@ abstract class BaseEntity(id: EntityID<String>, table: BaseIdTable) : Entity<Str
     var updatedAt by table.updatedAt
 }
 
-abstract class BaseEntityClass<E : BaseEntity>(table: BaseIdTable, entityType: Class<E>) : EntityClass<String, E>(table, entityType) {
-    private val log = LoggerFactory.getLogger(BaseEntityClass::class.java)
+private val baseEntityLog = LoggerFactory.getLogger(BaseEntityClass::class.java)
 
+abstract class BaseEntityClass<E : BaseEntity>(table: BaseIdTable, entityType: Class<E>) : EntityClass<String, E>(table, entityType) {
     init {
         EntityHook.subscribe { action ->
             if (action.changeType == EntityChangeType.Updated) {
                 try {
                     action.toEntity(this)?.updatedAt = currentUtc()
                 } catch (e: Exception) {
-                    log.error("Failed to update updatedAt timestamp", e)
+                    baseEntityLog.error("Failed to update updatedAt timestamp", e)
                 }
             }
         }

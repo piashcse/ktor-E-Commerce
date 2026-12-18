@@ -6,6 +6,7 @@ import com.piashcse.constants.ProductStatus
 import com.piashcse.constants.ShopStatus
 import com.piashcse.database.entities.*
 import com.piashcse.mapper.toProductResponse
+import com.piashcse.mapper.toProductResponseWithStock
 import com.piashcse.model.request.ProductRequest
 import com.piashcse.model.request.ProductSearchRequest
 import com.piashcse.model.request.ProductWithFilterRequest
@@ -24,11 +25,15 @@ import com.piashcse.utils.validator.ForbiddenException
 import com.piashcse.utils.validator.NotFoundException
 import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.*
+import org.jetbrains.exposed.v1.core.dao.id.EntityID
 import org.jetbrains.exposed.v1.jdbc.Query
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.select
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.math.BigDecimal
+
+private val SKU_CLEAN_REGEX = Regex("[^a-zA-Z0-9]")
+private val VISIBLE_PRODUCT_STATUSES = listOf(ProductStatus.ACTIVE, ProductStatus.OUT_OF_STOCK)
 
 @Suppress("TooManyFunctions")
 class ProductRepositoryImpl : ProductRepository {
@@ -40,18 +45,8 @@ class ProductRepositoryImpl : ProductRepository {
         }
 
     private fun generateSKU(name: String) =
-        name.replace(Regex("[^a-zA-Z0-9]"), "").take(6).uppercase() +
+        name.replace(SKU_CLEAN_REGEX, "").take(6).uppercase() +
             AppClock.now().toEpochMilli().toString().takeLast(6)
-
-    private fun calcDiscountPct(
-        price: BigDecimal,
-        discountPrice: BigDecimal?,
-    ): BigDecimal? =
-        if (discountPrice != null && discountPrice < price) {
-            Money.discountPercent(price, discountPrice)
-        } else {
-            null
-        }
 
     private fun effectivePriceExpression(): ExpressionWithColumnType<BigDecimal> = coalesce(ProductTable.discountPrice, ProductTable.price)
 
@@ -69,22 +64,79 @@ class ProductRepositoryImpl : ProductRepository {
         if (!owner) throw ForbiddenException(Message.Errors.notOwner("product"))
     }
 
+    private fun validateSubCategoryBelongsToCategory(
+        subCategoryId: String,
+        categoryId: String,
+    ) {
+        val subCategory = ProductSubCategoryDAO.findById(subCategoryId) ?: throw ValidationException("Subcategory not found")
+        if (subCategory.categoryId.value != categoryId) {
+            throw ValidationException("Subcategory does not belong to the selected category")
+        }
+    }
+
     private fun validateReferences(
         categoryId: String,
         subCategoryId: String?,
         brandId: String?,
     ) {
         ProductCategoryDAO.findById(categoryId) ?: throw ValidationException("Category not found")
-        if (subCategoryId != null) {
-            val subCategory = ProductSubCategoryDAO.findById(subCategoryId) ?: throw ValidationException("Subcategory not found")
-            if (subCategory.categoryId.value != categoryId) {
-                throw ValidationException("Subcategory does not belong to the selected category")
-            }
-        }
+        subCategoryId?.let { validateSubCategoryBelongsToCategory(it, categoryId) }
         if (brandId != null) {
             BrandDAO.findById(brandId) ?: throw ValidationException("Brand not found")
         }
     }
+
+    private fun requireActiveProduct(
+        productId: String,
+        resourceName: String,
+    ): ProductDAO = ProductDAO.findById(productId)?.takeIf { it.deletedAt == null } ?: productId.throwNotFound(resourceName)
+
+    private fun requireVisibleProduct(
+        productId: String,
+        product: ProductDAO,
+    ) {
+        if (product.deletedAt != null) productId.throwNotFound("ProductResponse")
+        product.shopId?.value?.let { shopId ->
+            val shop = ShopDAO.findById(shopId) ?: productId.throwNotFound("ProductResponse")
+            if (shop.status != ShopStatus.APPROVED) productId.throwNotFound("ProductResponse")
+        }
+    }
+
+    private fun activeVariantRows(productId: EntityID<String>): List<ProductVariantDAO> =
+        ProductVariantDAO.find {
+            (ProductVariantTable.productId eq productId) and
+                (ProductVariantTable.status eq ProductStatus.ACTIVE)
+        }.orderBy(ProductVariantTable.sortOrder to SortOrder.ASC).toList()
+
+    private fun ProductDAO.toResponseWithVariants(images: List<String>? = null): ProductResponse {
+        val variantRows = activeVariantRows(id)
+        return toProductResponseWithStock(
+            images = images,
+            variants = variantResponses(variantRows, stockByVariantIds(variantRows.map { it.id.value })),
+        )
+    }
+
+    private fun <T> resolveNullable(
+        clear: Boolean,
+        incoming: T?,
+        current: T?,
+    ): T? =
+        when {
+            clear -> null
+            incoming != null -> incoming
+            else -> current
+        }
+
+    private fun resolveNullableText(
+        clear: Boolean,
+        incoming: String?,
+        current: String?,
+    ): String? =
+        when {
+            clear -> null
+            incoming != null -> incoming.takeIf { it.isNotBlank() }
+            else -> current
+        }
 
     private fun Query.applyProductFilters(filter: ProductWithFilterRequest): Query {
         val effectivePrice = effectivePriceExpression()
@@ -149,25 +201,16 @@ class ProductRepositoryImpl : ProductRepository {
         query: Query,
         limit: Int,
         offset: Int,
-    ): PaginatedResponse<ProductResponse> {
-        val (totalCount, rows) = query.toPaginatedList(limit, offset) { it }
-        val data =
-            withPreloadedImages(rows) { _, images, stock, product ->
-                product.toProductResponse(images[product.id.value], stockQuantity = stock[product.id.value] ?: 0)
-            }
-        return PaginatedResponse(data, PaginationMetadata(totalCount, limit, offset))
-    }
+    ): PaginatedResponse<ProductResponse> =
+        query.paginateWithPreload(limit, offset, rowMapper = { it }) { rows -> rows.toProductResponses() }
 
-    private fun withPreloadedImages(
-        rows: List<ResultRow>,
-        mapper: (ResultRow, Map<String, List<String>>, Map<String, Int>, ProductDAO) -> ProductResponse,
-    ): List<ProductResponse> {
-        val products = rows.map { ProductDAO.wrapRow(it) }
-        val productIds = products.map { it.id }
-        val imagesMap = ProductImageDAO.imagesForProducts(productIds)
-        val stockMap = productStockByProductIds(productIds.map { it.value })
-        return rows.mapIndexed { index, row ->
-            mapper(row, imagesMap, stockMap, products[index])
+    private fun List<ResultRow>.toProductResponses(): List<ProductResponse> {
+        if (isEmpty()) return emptyList()
+        val products = map { ProductDAO.wrapRow(it) }
+        val imagesMap = ProductImageDAO.imagesForProducts(products.map { it.id })
+        val stockMap = productStockByProductIds(products.map { it.id.value })
+        return products.map { product ->
+            product.toProductResponse(imagesMap[product.id.value], stockQuantity = stockMap[product.id.value] ?: 0)
         }
     }
 
@@ -214,7 +257,7 @@ class ProductRepositoryImpl : ProductRepository {
                 description = productRequest.description
                 price = Money.scale2(productRequest.price)
                 discountPrice = productRequest.discountPrice?.let { Money.scale2(it) }
-                discountPercentage = calcDiscountPct(productRequest.price, productRequest.discountPrice)
+                discountPercentage = Money.discountPercent(productRequest.price, productRequest.discountPrice)
                 videoLink = productRequest.videoLink
                 hotDeal = productRequest.hotDeal
                 featured = productRequest.featured
@@ -256,26 +299,13 @@ class ProductRepositoryImpl : ProductRepository {
     private fun ProductDAO.applyUpdate(updateProduct: UpdateProductRequest) {
         val newCategoryId = updateProduct.categoryId ?: categoryId.value
         val newSubCategoryId =
-            when {
-                updateProduct.clearSubCategoryId -> null
-                updateProduct.subCategoryId != null -> updateProduct.subCategoryId
-                else -> subCategoryId?.value
-            }
+            resolveNullable(updateProduct.clearSubCategoryId, updateProduct.subCategoryId, subCategoryId?.value)
         val newBrandId =
-            when {
-                updateProduct.clearBrandId -> null
-                updateProduct.brandId != null -> updateProduct.brandId
-                else -> brandId?.value
-            }
+            resolveNullable(updateProduct.clearBrandId, updateProduct.brandId, brandId?.value)
         if (updateProduct.categoryId != null || updateProduct.subCategoryId != null || updateProduct.brandId != null) {
             validateReferences(newCategoryId, newSubCategoryId, newBrandId)
         } else if (newSubCategoryId != null) {
-            val subCategory =
-                ProductSubCategoryDAO.findById(newSubCategoryId)
-                    ?: throw ValidationException("Subcategory not found")
-            if (subCategory.categoryId.value != newCategoryId) {
-                throw ValidationException("Subcategory does not belong to the selected category")
-            }
+            validateSubCategoryBelongsToCategory(newSubCategoryId, newCategoryId)
         }
 
         categoryId = newCategoryId.entityID(ProductCategoryTable)
@@ -290,24 +320,14 @@ class ProductRepositoryImpl : ProductRepository {
             description = it
         }
         updateProduct.productCode?.let { sku = it.takeIf { value -> value.isNotBlank() } ?: sku }
-        barcode =
-            when {
-                updateProduct.clearBarcode -> null
-                updateProduct.barcode != null -> updateProduct.barcode.takeIf { value -> value.isNotBlank() }
-                else -> barcode
-            }
+        barcode = resolveNullableText(updateProduct.clearBarcode, updateProduct.barcode, barcode)
         weight =
             when {
                 updateProduct.clearWeight -> null
                 updateProduct.weight != null -> BigDecimal.valueOf(updateProduct.weight)
                 else -> weight
             }
-        dimensions =
-            when {
-                updateProduct.clearDimensions -> null
-                updateProduct.dimensions != null -> updateProduct.dimensions.takeIf { value -> value.isNotBlank() }
-                else -> dimensions
-            }
+        dimensions = resolveNullableText(updateProduct.clearDimensions, updateProduct.dimensions, dimensions)
         updateProduct.minOrderQuantity?.let {
             if (it < 1) throw ValidationException("minOrderQuantity must be positive")
             minOrderQuantity = it
@@ -326,28 +346,15 @@ class ProductRepositoryImpl : ProductRepository {
         discountPrice = effectiveDiscount
         status = updateProduct.status ?: status
         discountPercentage = Money.discountPercent(price, discountPrice)
-        videoLink =
-            when {
-                updateProduct.clearVideoLink -> null
-                updateProduct.videoLink != null -> updateProduct.videoLink.takeIf { value -> value.isNotBlank() }
-                else -> videoLink
-            }
+        videoLink = resolveNullableText(updateProduct.clearVideoLink, updateProduct.videoLink, videoLink)
         updateProduct.hotDeal?.let { hotDeal = it }
         updateProduct.featured?.let { featured = it }
         freeShipping = updateProduct.freeShipping ?: freeShipping
         isDigital = updateProduct.isDigital ?: isDigital
         digitalAssetUrl =
-            when {
-                updateProduct.clearDigitalAssetUrl -> null
-                updateProduct.digitalAssetUrl != null -> updateProduct.digitalAssetUrl.takeIf { value -> value.isNotBlank() }
-                else -> digitalAssetUrl
-            }
+            resolveNullableText(updateProduct.clearDigitalAssetUrl, updateProduct.digitalAssetUrl, digitalAssetUrl)
         digitalFileName =
-            when {
-                updateProduct.clearDigitalFileName -> null
-                updateProduct.digitalFileName != null -> updateProduct.digitalFileName.takeIf { value -> value.isNotBlank() }
-                else -> digitalFileName
-            }
+            resolveNullableText(updateProduct.clearDigitalFileName, updateProduct.digitalFileName, digitalFileName)
         if (updateProduct.images.isNotEmpty()) {
             CatalogValidation.validateImageUrls(updateProduct.images)
             setImages(updateProduct.images)
@@ -362,22 +369,18 @@ class ProductRepositoryImpl : ProductRepository {
     ): ProductResponse =
         query {
             val seller = requireSeller(userId)
-            val product =
-                ProductDAO.findById(productId)?.takeIf { it.deletedAt == null }
-                    ?: productId.throwNotFound("Product")
+            val product = requireActiveProduct(productId, "Product")
             requireProductOwnership(product, userId, seller)
 
             product.applyUpdate(updateProduct)
-            product.toProductResponse(
-                stockQuantity = productStockByProductIds(listOf(product.id.value))[product.id.value] ?: 0,
-            )
+            product.toProductResponseWithStock()
         }
 
     override suspend fun getProducts(productQuery: ProductWithFilterRequest): PaginatedResponse<ProductResponse> =
         readQuery {
             toProductPaginatedResponse(
                 ProductTable.selectAll().andWhere {
-                    (ProductTable.status inList listOf(ProductStatus.ACTIVE, ProductStatus.OUT_OF_STOCK)) and
+                    (ProductTable.status inList VISIBLE_PRODUCT_STATUSES) and
                         ProductTable.deletedAt.isNull() and
                         (ProductTable.shopId inSubQuery approvedShopIdsQuery())
                 }.applyProductFilters(productQuery),
@@ -403,7 +406,7 @@ class ProductRepositoryImpl : ProductRepository {
             toProductPaginatedResponse(
                 ProductTable.selectAll().andWhere {
                     (ProductTable.shopId eq shopId) and
-                        (ProductTable.status inList listOf(ProductStatus.ACTIVE, ProductStatus.OUT_OF_STOCK)) and
+                        (ProductTable.status inList VISIBLE_PRODUCT_STATUSES) and
                         ProductTable.deletedAt.isNull()
                 }.applyProductFilters(productQuery),
                 productQuery.limit,
@@ -438,24 +441,8 @@ class ProductRepositoryImpl : ProductRepository {
     override suspend fun getProductDetail(productId: String): ProductResponse =
         query {
             val product = ProductDAO.findById(productId) ?: productId.throwNotFound("ProductResponse")
-            if (product.deletedAt != null) productId.throwNotFound("ProductResponse")
-            product.shopId?.value?.let { shopId ->
-                val shop = ShopDAO.findById(shopId) ?: productId.throwNotFound("ProductResponse")
-                if (shop.status != ShopStatus.APPROVED) {
-                    productId.throwNotFound("ProductResponse")
-                }
-            }
-            val variantRows =
-                ProductVariantDAO.find {
-                    (ProductVariantTable.productId eq product.id) and
-                        (ProductVariantTable.status eq ProductStatus.ACTIVE)
-                }
-                    .orderBy(ProductVariantTable.sortOrder to SortOrder.ASC)
-                    .toList()
-            product.toProductResponse(
-                variants = variantResponses(variantRows, stockByVariantIds(variantRows.map { it.id.value })),
-                stockQuantity = productStockByProductIds(listOf(product.id.value))[product.id.value] ?: 0,
-            )
+            requireVisibleProduct(productId, product)
+            product.toResponseWithVariants()
         }
 
     override suspend fun incrementViewCount(productId: String) =
@@ -465,11 +452,7 @@ class ProductRepositoryImpl : ProductRepository {
                     .forUpdate()
                     .firstOrNull()
                     ?: productId.throwNotFound("ProductResponse")
-            if (product.deletedAt != null) productId.throwNotFound("ProductResponse")
-            product.shopId?.value?.let { shopId ->
-                val shop = ShopDAO.findById(shopId) ?: productId.throwNotFound("ProductResponse")
-                if (shop.status != ShopStatus.APPROVED) productId.throwNotFound("ProductResponse")
-            }
+            requireVisibleProduct(productId, product)
             // Row lock makes the read-modify-write atomic across concurrent requests.
             product.viewCount = product.viewCount + 1
             Unit
@@ -481,9 +464,7 @@ class ProductRepositoryImpl : ProductRepository {
     ): String =
         query {
             val seller = requireSeller(userId)
-            val product =
-                ProductDAO.findById(productId)?.takeIf { it.deletedAt == null }
-                    ?: productId.throwNotFound("Product")
+            val product = requireActiveProduct(productId, "Product")
             requireProductOwnership(product, userId, seller)
             product.softDelete()
             productId
@@ -491,9 +472,7 @@ class ProductRepositoryImpl : ProductRepository {
 
     override suspend fun deleteProductAsAdmin(productId: String): String =
         query {
-            val product =
-                ProductDAO.findById(productId)?.takeIf { it.deletedAt == null }
-                    ?: productId.throwNotFound("ProductResponse")
+            val product = requireActiveProduct(productId, "ProductResponse")
             product.softDelete()
             productId
         }
@@ -506,25 +485,12 @@ class ProductRepositoryImpl : ProductRepository {
             if (request.hotDeal == null && request.featured == null && request.bestSeller == null && request.status == null) {
                 throw ValidationException("At least one curation field is required")
             }
-            val product =
-                ProductDAO.findById(productId)?.takeIf { it.deletedAt == null }
-                    ?: productId.throwNotFound("ProductResponse")
+            val product = requireActiveProduct(productId, "ProductResponse")
             request.hotDeal?.let { product.hotDeal = it }
             request.featured?.let { product.featured = it }
             request.bestSeller?.let { product.bestSeller = it }
             request.status?.let { product.status = it }
-            val variantRows =
-                ProductVariantDAO.find {
-                    (ProductVariantTable.productId eq product.id) and
-                        (ProductVariantTable.status eq ProductStatus.ACTIVE)
-                }
-                    .orderBy(ProductVariantTable.sortOrder to SortOrder.ASC)
-                    .toList()
-            product.toProductResponse(
-                images = product.imageUrls,
-                variants = variantResponses(variantRows, stockByVariantIds(variantRows.map { it.id.value })),
-                stockQuantity = productStockByProductIds(listOf(product.id.value))[product.id.value] ?: 0,
-            )
+            product.toResponseWithVariants(images = product.imageUrls)
         }
 
     override suspend fun searchProduct(productQuery: ProductSearchRequest): SearchResponse =
@@ -547,10 +513,7 @@ class ProductRepositoryImpl : ProductRepository {
             val rowsById = rows.associateBy { it[ProductTable.id].value }
             val orderedRows = productIds.mapNotNull { rowsById[it] }
 
-            val products =
-                withPreloadedImages(orderedRows) { _, images, stock, product ->
-                    product.toProductResponse(images[product.id.value], stockQuantity = stock[product.id.value] ?: 0)
-                }
+            val products = orderedRows.toProductResponses()
 
             val facets = ProductSearchDao.facets(productQuery.name, productQuery, useFuzzy)
 
@@ -629,7 +592,8 @@ class ProductRepositoryImpl : ProductRepository {
                     .orderBy(orderBy)
                     .also { if (limit != null) it.limit(limit) }
                     .toList()
-            val imagesMap = if (products.isNotEmpty()) ProductImageDAO.imagesForProducts(products.map { it.id }) else emptyMap()
+            val imagesMap =
+                if (products.isNotEmpty()) ProductImageDAO.imagesForProducts(products.map { it.id }) else emptyMap()
             val stockMap = productStockByProductIds(products.map { it.id.value })
             val data =
                 products.map {

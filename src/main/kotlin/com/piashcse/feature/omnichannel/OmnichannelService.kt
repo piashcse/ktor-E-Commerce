@@ -31,7 +31,6 @@ import com.piashcse.utils.common.PaginatedResponse
 import com.piashcse.utils.extension.entityID
 import com.piashcse.utils.extension.query
 import com.piashcse.utils.extension.readQuery
-import com.piashcse.utils.extension.requireSellerByUserId
 import com.piashcse.utils.extension.throwNotFound
 import com.piashcse.utils.validator.FieldValidationException
 import com.piashcse.utils.validator.FieldViolation
@@ -192,29 +191,36 @@ class OmnichannelService(
         offset: Int,
     ): PaginatedResponse<OrderResponse> =
         readQuery {
-            val seller = requireSellerByUserId(sellerUserId)
-            val shopId = seller.shopId?.value ?: throw ValidationException("Seller has no shop")
+            val shopId = requireSellerShop(sellerUserId)
             OrderTable.selectAll()
                 .andWhere {
-                    (OrderTable.shopId eq shopId.entityID(ShopTable)) and
+                    (OrderTable.shopId eq shopId) and
                         (OrderTable.fulfillmentType eq FulfillmentType.PICKUP)
                 }
                 .orderBy(OrderTable.createdAt to SortOrder.DESC)
                 .toPosOrdersPaginated(limit, offset)
         }
 
+    private fun lockPickupOrder(
+        orderId: String,
+        shopId: String,
+    ): OrderDAO {
+        val order =
+            OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
+                .forUpdate()
+                .firstOrNull() ?: orderId.throwNotFound("Order")
+        if (order.shopId?.value != shopId) throw ForbiddenException("Order belongs to another shop")
+        if (order.fulfillmentType != FulfillmentType.PICKUP) throw ValidationException("Order is not a pickup order")
+        return order
+    }
+
     suspend fun markReady(
         sellerUserId: String,
         orderId: String,
     ): OrderResponse =
         query {
-            val seller = requireSellerByUserId(sellerUserId)
-            val order =
-                OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
-                    .forUpdate()
-                    .firstOrNull() ?: orderId.throwNotFound("Order")
-            if (order.shopId?.value != seller.shopId?.value) throw ForbiddenException("Order belongs to another shop")
-            if (order.fulfillmentType != FulfillmentType.PICKUP) throw ValidationException("Order is not a pickup order")
+            val shopId = requireSellerShop(sellerUserId).value
+            val order = lockPickupOrder(orderId, shopId)
             if (order.paymentStatus != PaymentStatus.COMPLETED && order.paymentMethod != PaymentMethod.COD) {
                 throw ValidationException("Order is not paid")
             }
@@ -232,15 +238,10 @@ class OmnichannelService(
         code: String,
     ): OrderResponse =
         query {
-            val seller = requireSellerByUserId(sellerUserId)
             // Lock the order and re-check every guard under the lock so two
             // counters cannot complete the same pickup concurrently.
-            val order =
-                OrderDAO.find { OrderTable.id eq orderId.entityID(OrderTable) }
-                    .forUpdate()
-                    .firstOrNull() ?: orderId.throwNotFound("Order")
-            if (order.shopId?.value != seller.shopId?.value) throw ForbiddenException("Order belongs to another shop")
-            if (order.fulfillmentType != FulfillmentType.PICKUP) throw ValidationException("Order is not a pickup order")
+            val shopId = requireSellerShop(sellerUserId).value
+            val order = lockPickupOrder(orderId, shopId)
             val collectCashAtPickup =
                 order.paymentMethod == PaymentMethod.COD && order.paymentStatus == PaymentStatus.PENDING
             if (order.paymentStatus != PaymentStatus.COMPLETED && !collectCashAtPickup) {

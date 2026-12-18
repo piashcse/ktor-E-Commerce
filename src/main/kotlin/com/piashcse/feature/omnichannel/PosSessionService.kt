@@ -7,7 +7,6 @@ import com.piashcse.database.entities.OrderTable
 import com.piashcse.database.entities.PosSessionDAO
 import com.piashcse.database.entities.PosSessionTable
 import com.piashcse.database.entities.UserTable
-import com.piashcse.database.entities.WarehouseDAO
 import com.piashcse.database.entities.base.currentUtc
 import com.piashcse.utils.common.Money
 import com.piashcse.utils.common.PaginatedResponse
@@ -15,11 +14,9 @@ import com.piashcse.utils.db.isUniqueViolation
 import com.piashcse.utils.extension.entityID
 import com.piashcse.utils.extension.query
 import com.piashcse.utils.extension.readQuery
-import com.piashcse.utils.extension.requireSellerByUserId
 import com.piashcse.utils.extension.throwNotFound
 import com.piashcse.utils.extension.toPaginatedResponse
 import com.piashcse.utils.validator.ConflictException
-import com.piashcse.utils.validator.ForbiddenException
 import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
@@ -34,18 +31,11 @@ class PosSessionService {
     ): PosSessionResponse =
         try {
             query {
-                val seller = requireSellerByUserId(sellerUserId)
-                val shopId = seller.shopId ?: throw ValidationException("Seller has no shop")
+                val shopId = requireSellerShop(sellerUserId)
                 requireOperationalShop(shopId.value)
                 val warehouse =
-                    request.warehouseId?.takeIf { it.isNotBlank() }?.let { warehouseId ->
-                        val row =
-                            WarehouseDAO.findById(warehouseId)
-                                ?: throw ValidationException("Warehouse not found")
-                        if (row.shopId.value != shopId.value) throw ForbiddenException("Warehouse belongs to another shop")
-                        if (!row.isActive) throw ValidationException("Warehouse is inactive")
-                        if (!row.supportsPos) throw ValidationException("Warehouse does not support POS")
-                        row
+                    request.warehouseId?.takeIf { it.isNotBlank() }?.let {
+                        requirePosWarehouse(it, shopId.value)
                     }
                 val existing =
                     PosSessionDAO.find {
@@ -74,8 +64,7 @@ class PosSessionService {
         request: PosSessionCloseRequest,
     ): PosSessionResponse =
         query {
-            val seller = requireSellerByUserId(sellerUserId)
-            val shopId = seller.shopId ?: throw ValidationException("Seller has no shop")
+            val shopId = requireSellerShop(sellerUserId)
             val session =
                 PosSessionDAO.find {
                     (PosSessionTable.id eq sessionId.entityID(PosSessionTable)) and
@@ -98,8 +87,7 @@ class PosSessionService {
         sessionId: String,
     ): String =
         query {
-            val seller = requireSellerByUserId(sellerUserId)
-            val shopId = seller.shopId ?: throw ValidationException("Seller has no shop")
+            val shopId = requireSellerShop(sellerUserId)
             val session =
                 PosSessionDAO.find {
                     (PosSessionTable.id eq sessionId.entityID(PosSessionTable)) and
@@ -146,8 +134,7 @@ class PosSessionService {
         offset: Int,
     ): PaginatedResponse<PosSessionResponse> =
         readQuery {
-            val seller = requireSellerByUserId(sellerUserId)
-            val shopId = seller.shopId ?: throw ValidationException("Seller has no shop")
+            val shopId = requireSellerShop(sellerUserId)
             PosSessionTable.selectAll()
                 .where { PosSessionTable.shopId eq shopId }
                 .orderBy(PosSessionTable.openedAt to SortOrder.DESC)

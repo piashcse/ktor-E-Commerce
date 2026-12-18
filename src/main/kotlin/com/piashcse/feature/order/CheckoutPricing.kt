@@ -1,6 +1,7 @@
 package com.piashcse.feature.order
 
 import com.piashcse.constants.AppConstants
+import com.piashcse.constants.Message
 import com.piashcse.database.entities.GiftCardDAO
 import com.piashcse.database.entities.GiftCardTable
 import com.piashcse.feature.coupon.CouponRules
@@ -8,8 +9,10 @@ import com.piashcse.feature.coupon.CouponSnapshot
 import com.piashcse.feature.promotion.PromotionMatch
 import com.piashcse.feature.tax.TaxQuote
 import com.piashcse.feature.tax.TaxService
+import com.piashcse.model.response.TaxLineResponse
 import com.piashcse.service.PricingService
 import com.piashcse.utils.common.Money
+import com.piashcse.utils.validator.ValidationException
 import org.jetbrains.exposed.v1.core.eq
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -70,6 +73,15 @@ internal data class PricingResult(
     val orders: List<PricedOrder>,
     val currency: String,
     val fxRate: BigDecimal,
+)
+
+/** Aggregated order-level totals across every split order in a checkout. */
+internal data class CheckoutTotals(
+    val subTotal: BigDecimal,
+    val shippingCost: BigDecimal,
+    val taxAmount: BigDecimal,
+    val discountAmount: BigDecimal,
+    val total: BigDecimal,
 )
 
 /**
@@ -135,6 +147,96 @@ internal object CheckoutPricing {
         return null
     }
 
+    /** Builds priced line inputs from a locked checkout context. */
+    fun pricingLines(
+        context: CheckoutContext,
+        taxService: TaxService,
+        userId: String,
+        businessTaxId: String?,
+    ): List<PricingLineInput> =
+        context.cartItems.map { cartItem ->
+            val product =
+                context.productsMap[cartItem.productId.value]
+                    ?: throw ValidationException(Message.Orders.PRODUCT_NOT_FOUND)
+            val variant = cartItem.variantId?.value?.let(context.variantsMap::get)
+            val shopId =
+                product.shopId?.value
+                    ?: throw ValidationException(Message.Orders.productDoesNotBelongToShop(product.id.value))
+            val quote =
+                taxService.resolve(
+                    country = context.taxCountry,
+                    region = context.taxRegion,
+                    categoryId = product.categoryId.value,
+                    taxClassId = product.taxClassId?.value,
+                    userId = userId,
+                    businessTaxId = businessTaxId,
+                )
+            PricingLineInput(
+                key = cartItem.id.value,
+                shopId = shopId,
+                productId = product.id.value,
+                categoryId = product.categoryId.value,
+                taxQuote = quote,
+                unitPriceUsd = PricingService.unitPriceUsd(product, variant),
+                quantity = cartItem.quantity,
+                isDigital = product.isDigital,
+                freeShipping = product.freeShipping,
+            )
+        }
+
+    /** Resolves the shipping tax quote with the same destination as the cart lines. */
+    fun shippingTaxQuote(
+        context: CheckoutContext,
+        taxService: TaxService,
+        userId: String,
+        businessTaxId: String?,
+    ): TaxQuote =
+        taxService.resolve(
+            country = context.taxCountry,
+            region = context.taxRegion,
+            categoryId = null,
+            taxClassId = null,
+            userId = userId,
+            businessTaxId = businessTaxId,
+        )
+
+    fun shopSubtotalsUsd(lines: List<PricingLineInput>): Map<String, BigDecimal> =
+        lines.groupBy { it.shopId }
+            .mapValues { (_, shopLines) ->
+                PricingService.subtotal(shopLines.map { it.unitPriceUsd to it.quantity })
+            }
+
+    fun taxLines(
+        lines: List<PricingLineInput>,
+        orders: List<PricedOrder>,
+    ): List<TaxLineResponse> {
+        val lineOrder = lines.mapIndexed { index, line -> line.key to index }.toMap()
+        return orders.flatMap { it.lines }
+            .sortedBy { lineOrder[it.key] ?: Int.MAX_VALUE }
+            .map { line ->
+                TaxLineResponse(
+                    productId = line.productId,
+                    taxClassId = line.taxClassId,
+                    rate = line.taxRate.toPlainString(),
+                    inclusive = line.taxInclusive,
+                    netAmount = line.netAmount.toPlainString(),
+                    taxAmount = line.taxAmount.toPlainString(),
+                    grossAmount = line.taxGrossAmount.toPlainString(),
+                )
+            }
+    }
+
+    fun totals(orders: List<PricedOrder>): CheckoutTotals {
+        fun sum(selector: (PricedOrder) -> BigDecimal): BigDecimal = orders.fold(BigDecimal.ZERO) { acc, order -> acc.add(selector(order)) }
+        return CheckoutTotals(
+            subTotal = sum { it.subTotal },
+            shippingCost = sum { it.shippingCost },
+            taxAmount = sum { it.taxAmount },
+            discountAmount = sum { it.discountAmount },
+            total = sum { it.total },
+        )
+    }
+
     fun compute(
         lines: List<PricingLineInput>,
         fxRate: BigDecimal,
@@ -157,6 +259,7 @@ internal object CheckoutPricing {
                 val unitPrice = PricingService.toCurrency(line.unitPriceUsd, fxRate)
                 Triple(line, unitPrice, Money.unitTotal(unitPrice, line.quantity))
             }
+        val pricedByKey = pricedInputs.associateBy { it.first.key }
         val grossByKey = pricedInputs.associate { (line, _, gross) -> line.key to gross }
 
         val couponShares = mutableMapOf<String, BigDecimal>()
@@ -171,13 +274,12 @@ internal object CheckoutPricing {
             eligible.forEachIndexed { index, (line, _, _) -> couponShares[line.key] = shares[index] }
         }
 
-        val promotionByShopNormalized = promotionByShop
         val promotionShares = mutableMapOf<String, BigDecimal>()
         val orders = mutableListOf<PricedOrder>()
 
         lines.groupBy { it.shopId }.forEach { (shopId, shopLines) ->
             val shopSubtotal = shopLines.fold(BigDecimal.ZERO) { acc, line -> acc.add(grossByKey[line.key] ?: ZERO) }
-            val promotion = promotionByShopNormalized[shopId]
+            val promotion = promotionByShop[shopId]
             val promoDiscountOrderCurrency =
                 if (coupon == null && promotion != null) {
                     PricingService.toCurrency(promotion.discount, fxRate)
@@ -192,7 +294,7 @@ internal object CheckoutPricing {
 
             val pricedLines =
                 shopLines.map { line ->
-                    val (_, unitPrice, gross) = pricedInputs.first { it.first.key == line.key }
+                    val (_, unitPrice, gross) = pricedByKey.getValue(line.key)
                     val combinedDiscount =
                         (couponShares[line.key] ?: ZERO).add(promotionShares[line.key] ?: ZERO)
                             .min(gross)
@@ -236,7 +338,7 @@ internal object CheckoutPricing {
             val itemTax = pricedLines.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.taxAmount) }
             val itemExclusiveTax =
                 pricedLines.filter { !it.taxInclusive }.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.taxAmount) }
-            val couponApplied = coupon != null && shopLines.any { couponEligibleKeys.contains(it.key) }
+            val couponApplied = coupon != null && shopLines.any { it.key in couponEligibleKeys }
             val orderTotal =
                 Money.scale2(
                     orderSubTotal.subtract(orderDiscount).max(BigDecimal.ZERO)

@@ -24,7 +24,6 @@ import java.security.Signature
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.RSAPublicKeySpec
 import java.time.Duration
-import java.util.Base64
 
 data class SocialIdentity(
     val email: String,
@@ -101,7 +100,7 @@ class GoogleTokenVerifier(
         if (idToken.isBlank()) throw ValidationException("idToken is required")
         val segments = idToken.split('.')
         return if (segments.size == 3) {
-            verifyJwt(idToken, segments)
+            verifyJwt(segments)
         } else {
             verifyViaTokenInfo(idToken)
         }
@@ -115,20 +114,13 @@ class GoogleTokenVerifier(
                 mapOf("Accept" to "application/json"),
             )
         if (response.status !in 200..299) throw ValidationException("Google token verification failed")
-        val root =
-            runCatching { json.parseToJsonElement(response.body).jsonObject }.getOrNull()
-                ?: throw ValidationException("Invalid Google token response")
+        val root = parseObject(response.body, "Invalid Google token response")
         return validateIdentity(root, enforceExpiry = true)
     }
 
-    private suspend fun verifyJwt(
-        idToken: String,
-        segments: List<String>,
-    ): SocialIdentity {
+    private suspend fun verifyJwt(segments: List<String>): SocialIdentity {
         val header =
-            runCatching {
-                json.parseToJsonElement(String(decode(segments[0]), StandardCharsets.UTF_8)).jsonObject
-            }.getOrElse { throw ValidationException("Invalid Google token header") }
+            parseObject(String(decodeBase64Url(segments[0]), StandardCharsets.UTF_8), "Invalid Google token header")
         if (header.string("alg") != "RS256") throw ValidationException("Unsupported Google token algorithm")
         val kid = header.string("kid")
         val key = resolveSigningKey(kid)
@@ -137,22 +129,22 @@ class GoogleTokenVerifier(
                 val verifier = Signature.getInstance("SHA256withRSA")
                 verifier.initVerify(key)
                 verifier.update((segments[0] + "." + segments[1]).toByteArray(StandardCharsets.UTF_8))
-                verifier.verify(decode(segments[2]))
+                verifier.verify(decodeBase64Url(segments[2]))
             }.getOrDefault(false)
         if (!signatureValid) throw ValidationException("Google token signature verification failed")
         val payload =
-            runCatching {
-                json.parseToJsonElement(String(decode(segments[1]), StandardCharsets.UTF_8)).jsonObject
-            }.getOrElse { throw ValidationException("Invalid Google token payload") }
+            parseObject(String(decodeBase64Url(segments[1]), StandardCharsets.UTF_8), "Invalid Google token payload")
         return validateIdentity(payload, enforceExpiry = true)
     }
+
+    private fun JwksCache.keyFor(kid: String?): RSAPublicKey? =
+        keys[kid] ?: if (kid == null && keys.size == 1) keys.values.first() else null
 
     private suspend fun resolveSigningKey(kid: String?): RSAPublicKey {
         val now = clock()
         val cached = jwksCache
         if (cached != null && now < cached.expiresAtMillis) {
-            val match = cached.keys[kid] ?: if (kid == null && cached.keys.size == 1) cached.keys.values.first() else null
-            if (match != null) return match
+            cached.keyFor(kid)?.let { return it }
         }
         // Cache miss/stale key: refresh once under a mutex so concurrent requests
         // do not stampede the JWKS endpoint.
@@ -168,20 +160,13 @@ class GoogleTokenVerifier(
             } finally {
                 refreshLock.unlock()
             }
-        return refreshed.keys[kid]
-            ?: if (kid == null && refreshed.keys.size == 1) {
-                refreshed.keys.values.first()
-            } else {
-                throw ValidationException("Unknown Google signing key")
-            }
+        return refreshed.keyFor(kid) ?: throw ValidationException("Unknown Google signing key")
     }
 
     private suspend fun fetchJwks(): JwksCache {
         val response = transport.get(jwksUrl, mapOf("Accept" to "application/json"))
         if (response.status !in 200..299) throw ValidationException("Google signing keys unavailable")
-        val root =
-            runCatching { json.parseToJsonElement(response.body).jsonObject }.getOrNull()
-                ?: throw ValidationException("Invalid Google JWKS response")
+        val root = parseObject(response.body, "Invalid Google JWKS response")
         val keysArray = root["keys"] as? JsonArray ?: throw ValidationException("Invalid Google JWKS response")
         val keys =
             keysArray.mapNotNull { element ->
@@ -191,8 +176,8 @@ class GoogleTokenVerifier(
                 val n = obj.string("n") ?: return@mapNotNull null
                 val e = obj.string("e") ?: return@mapNotNull null
                 runCatching {
-                    val modulus = BigInteger(1, decode(n))
-                    val exponent = BigInteger(1, decode(e))
+                    val modulus = BigInteger(1, decodeBase64Url(n))
+                    val exponent = BigInteger(1, decodeBase64Url(e))
                     val publicKey =
                         KeyFactory.getInstance("RSA")
                             .generatePublic(RSAPublicKeySpec(modulus, exponent)) as RSAPublicKey
@@ -248,11 +233,10 @@ class GoogleTokenVerifier(
         return SocialIdentity(email = email, subject = subject, name = root.string("name"))
     }
 
-    private fun decode(value: String): ByteArray {
-        val normalized = value.replace('-', '+').replace('_', '/')
-        val padded = normalized + "=".repeat((4 - normalized.length % 4) % 4)
-        return Base64.getDecoder().decode(padded)
-    }
+    private fun parseObject(
+        text: String,
+        errorMessage: String,
+    ): JsonObject = runCatching { json.parseToJsonElement(text).jsonObject }.getOrElse { throw ValidationException(errorMessage) }
 
     private fun JsonObject.string(key: String): String? =
         this[key]?.let { element ->

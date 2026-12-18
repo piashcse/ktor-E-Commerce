@@ -73,37 +73,13 @@ class WebhookAdminService(
                 paymentQuery
                     .orderBy(PaymentWebhookEventTable.receivedAt to SortOrder.DESC)
                     .limit(fetch)
-                    .mapTo(rows) { row ->
-                        WebhookEventResponse(
-                            id = row[PaymentWebhookEventTable.id].value,
-                            source = WebhookSource.PAYMENT,
-                            provider = row[PaymentWebhookEventTable.provider].name,
-                            eventId = row[PaymentWebhookEventTable.eventId],
-                            eventType = row[PaymentWebhookEventTable.eventType],
-                            status = row[PaymentWebhookEventTable.status],
-                            error = row[PaymentWebhookEventTable.error],
-                            receivedAt = row[PaymentWebhookEventTable.receivedAt].toUtcString(),
-                            processedAt = row[PaymentWebhookEventTable.processedAt]?.toUtcString(),
-                        )
-                    }
+                    .mapTo(rows) { row -> PaymentWebhookEventDAO.wrapRow(row).toResponse(includePayload = false) }
             }
             if (includeCarrier) {
                 carrierQuery
                     .orderBy(CarrierWebhookEventTable.receivedAt to SortOrder.DESC)
                     .limit(fetch)
-                    .mapTo(rows) { row ->
-                        WebhookEventResponse(
-                            id = row[CarrierWebhookEventTable.id].value,
-                            source = WebhookSource.CARRIER,
-                            provider = row[CarrierWebhookEventTable.provider],
-                            eventId = row[CarrierWebhookEventTable.eventId],
-                            eventType = row[CarrierWebhookEventTable.eventType],
-                            status = row[CarrierWebhookEventTable.status],
-                            error = row[CarrierWebhookEventTable.error],
-                            receivedAt = row[CarrierWebhookEventTable.receivedAt].toUtcString(),
-                            processedAt = row[CarrierWebhookEventTable.processedAt]?.toUtcString(),
-                        )
-                    }
+                    .mapTo(rows) { row -> CarrierWebhookEventDAO.wrapRow(row).toResponse(includePayload = false) }
             }
             val sorted = rows.sortedByDescending { it.receivedAt.orEmpty() }
             PaginatedResponse(
@@ -128,36 +104,10 @@ class WebhookAdminService(
     ): WebhookEventResponse =
         query {
             if (source == null || source == WebhookSource.PAYMENT) {
-                PaymentWebhookEventDAO.findById(id)?.let { row ->
-                    return@query WebhookEventResponse(
-                        id = row.id.value,
-                        source = WebhookSource.PAYMENT,
-                        provider = row.provider.name,
-                        eventId = row.eventId,
-                        eventType = row.eventType,
-                        status = row.status,
-                        error = row.error,
-                        payload = row.payload,
-                        receivedAt = row.receivedAt.toUtcString(),
-                        processedAt = row.processedAt?.toUtcString(),
-                    )
-                }
+                PaymentWebhookEventDAO.findById(id)?.let { row -> return@query row.toResponse() }
             }
             if (source == null || source == WebhookSource.CARRIER) {
-                CarrierWebhookEventDAO.findById(id)?.let { row ->
-                    return@query WebhookEventResponse(
-                        id = row.id.value,
-                        source = WebhookSource.CARRIER,
-                        provider = row.provider,
-                        eventId = row.eventId,
-                        eventType = row.eventType,
-                        status = row.status,
-                        error = row.error,
-                        payload = row.payload,
-                        receivedAt = row.receivedAt.toUtcString(),
-                        processedAt = row.processedAt?.toUtcString(),
-                    )
-                }
+                CarrierWebhookEventDAO.findById(id)?.let { row -> return@query row.toResponse() }
             }
             throw id.throwNotFound("Webhook event")
         }
@@ -166,4 +116,32 @@ class WebhookAdminService(
         eventId: String,
         actorUserId: String,
     ): CarrierWebhookResult = shipments.replayWebhook(eventId, actorUserId)
+
+    private fun PaymentWebhookEventDAO.toResponse(includePayload: Boolean = true) =
+        WebhookEventResponse(
+            id = id.value,
+            source = WebhookSource.PAYMENT,
+            provider = provider.name,
+            eventId = eventId,
+            eventType = eventType,
+            status = status,
+            error = error,
+            payload = payload.takeIf { includePayload },
+            receivedAt = receivedAt.toUtcString(),
+            processedAt = processedAt?.toUtcString(),
+        )
+
+    private fun CarrierWebhookEventDAO.toResponse(includePayload: Boolean = true) =
+        WebhookEventResponse(
+            id = id.value,
+            source = WebhookSource.CARRIER,
+            provider = provider,
+            eventId = eventId,
+            eventType = eventType,
+            status = status,
+            error = error,
+            payload = payload.takeIf { includePayload },
+            receivedAt = receivedAt.toUtcString(),
+            processedAt = processedAt?.toUtcString(),
+        )
 }

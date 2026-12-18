@@ -64,6 +64,20 @@ class PaymentIntentService(
         return existing
     }
 
+    private fun requireSameAmountAndMethod(
+        existing: PaymentDAO,
+        paymentRequest: PaymentRequest,
+        amountMessage: String,
+        methodMessage: String,
+    ) {
+        if (existing.amount.compareTo(paymentRequest.amount) != 0) {
+            throw ValidationException(amountMessage)
+        }
+        if (existing.paymentMethod != paymentRequest.paymentMethod) {
+            throw ValidationException(methodMessage)
+        }
+    }
+
     private fun ensureReplayMatches(
         existing: PaymentDAO,
         paymentRequest: PaymentRequest,
@@ -71,12 +85,12 @@ class PaymentIntentService(
         if (existing.orderId.value != paymentRequest.orderId) {
             throw ValidationException("Idempotency key is already bound to another order")
         }
-        if (existing.amount.compareTo(paymentRequest.amount) != 0) {
-            throw ValidationException("Idempotency key was already used with a different amount")
-        }
-        if (existing.paymentMethod != paymentRequest.paymentMethod) {
-            throw ValidationException("Idempotency key was already used with a different payment method")
-        }
+        requireSameAmountAndMethod(
+            existing,
+            paymentRequest,
+            "Idempotency key was already used with a different amount",
+            "Idempotency key was already used with a different payment method",
+        )
         if (existing.providerReference == null &&
             paymentRequest.transactionId != null &&
             existing.transactionId != null &&
@@ -142,12 +156,12 @@ class PaymentIntentService(
             }
             paymentRequest.transactionId?.let { txId ->
                 findPaymentByTxForCaller(txId, callerUserId, paymentRequest.orderId)?.let { existing ->
-                    if (existing.amount.compareTo(paymentRequest.amount) != 0) {
-                        throw ValidationException("transactionId was already used with a different amount")
-                    }
-                    if (existing.paymentMethod != paymentRequest.paymentMethod) {
-                        throw ValidationException("transactionId was already used with a different payment method")
-                    }
+                    requireSameAmountAndMethod(
+                        existing,
+                        paymentRequest,
+                        "transactionId was already used with a different amount",
+                        "transactionId was already used with a different payment method",
+                    )
                     return@query existing.toPaymentResponse()
                 }
             }
@@ -158,23 +172,25 @@ class PaymentIntentService(
         paymentRequest: PaymentRequest,
         callerUserId: String,
     ): PaymentResponse? {
+        val orderEntityId = paymentRequest.orderId.entityID(OrderTable)
+        val userEntityId = callerUserId.entityID(UserTable)
         // Offline orders already have a server-created PENDING payment row.
         val offlinePayment =
             query {
                 PaymentDAO.find {
-                    (PaymentTable.orderId eq paymentRequest.orderId.entityID(OrderTable)) and
-                        (PaymentTable.userId eq callerUserId.entityID(UserTable)) and
+                    (PaymentTable.orderId eq orderEntityId) and
+                        (PaymentTable.userId eq userEntityId) and
                         (PaymentTable.status eq PaymentStatus.PENDING) and
                         (PaymentTable.provider eq PaymentProvider.MANUAL)
                 }.firstOrNull()
             }
         if (offlinePayment != null) {
-            if (offlinePayment.amount.compareTo(paymentRequest.amount) != 0) {
-                throw ValidationException("Payment amount does not match the existing offline payment")
-            }
-            if (offlinePayment.paymentMethod != paymentRequest.paymentMethod) {
-                throw ValidationException("Payment method does not match the existing offline payment")
-            }
+            requireSameAmountAndMethod(
+                offlinePayment,
+                paymentRequest,
+                "Payment amount does not match the existing offline payment",
+                "Payment method does not match the existing offline payment",
+            )
             return offlinePayment.toPaymentResponse()
         }
 
@@ -182,8 +198,8 @@ class PaymentIntentService(
         val openIntent =
             query {
                 PaymentDAO.find {
-                    (PaymentTable.orderId eq paymentRequest.orderId.entityID(OrderTable)) and
-                        (PaymentTable.userId eq callerUserId.entityID(UserTable)) and
+                    (PaymentTable.orderId eq orderEntityId) and
+                        (PaymentTable.userId eq userEntityId) and
                         (PaymentTable.status eq PaymentStatus.PENDING) and
                         (PaymentTable.providerReference.isNotNull())
                 }.firstOrNull()

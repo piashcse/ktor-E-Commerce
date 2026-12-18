@@ -42,103 +42,98 @@ internal object AdminDashboardService {
 
     suspend fun getAdminQueues() =
         readQuery {
-            fun oldest(
-                column: org.jetbrains.exposed.v1.core.Column<*>,
+            fun queue(
+                id: String,
+                label: String,
                 query: org.jetbrains.exposed.v1.jdbc.Query,
-            ): String? =
-                query.orderBy(column to SortOrder.ASC)
-                    .limit(1)
-                    .firstOrNull()
-                    ?.let { row -> (row[column] as? java.time.LocalDateTime)?.toUtcString() }
-
-            val pendingShops = ShopTable.selectAll().where { ShopTable.status eq ShopStatus.PENDING }
-            val pendingKyc = SellerTable.selectAll().where { SellerTable.kycStatus eq KycStatus.PENDING }
-            val requestedPayouts = PayoutRequestTable.selectAll().where { PayoutRequestTable.status eq PayoutStatus.REQUESTED.name }
-            val pendingRefunds = RefundRequestTable.selectAll().where { RefundRequestTable.status eq RefundStatus.PENDING }
-            val requestedRmas = RmaTable.selectAll().where { RmaTable.status eq RmaStatus.REQUESTED }
-            val openDisputes =
-                SellerDisputeTable.selectAll().where {
-                    SellerDisputeTable.status inList listOf(DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW)
-                }
-            val chargebacks =
-                ChargebackTable.selectAll().where {
-                    ChargebackTable.status inList listOf(ChargebackStatus.OPEN, ChargebackStatus.UNDER_REVIEW)
-                }
-            val failedWebhooks =
-                PaymentWebhookEventTable.selectAll().where { PaymentWebhookEventTable.status eq WebhookEventStatus.FAILED }
-            val deadLetters = OutboxDeadLetterTable.selectAll()
-            val lowStock = InventoryTable.selectAll().where { InventoryTable.status eq InventoryStatus.LOW_STOCK }
+                column: org.jetbrains.exposed.v1.core.Column<*>,
+                path: String,
+            ): WorkQueueItem {
+                val count = query.count()
+                val oldest =
+                    query.orderBy(column to SortOrder.ASC)
+                        .limit(1)
+                        .firstOrNull()
+                        ?.let { row -> (row[column] as? java.time.LocalDateTime)?.toUtcString() }
+                return WorkQueueItem(id, label, count, oldest, path)
+            }
 
             WorkQueuesResponse(
                 listOf(
-                    WorkQueueItem(
+                    queue(
                         "shops",
                         "Pending shop approvals",
-                        pendingShops.count(),
-                        oldest(ShopTable.createdAt, pendingShops),
+                        ShopTable.selectAll().where { ShopTable.status eq ShopStatus.PENDING },
+                        ShopTable.createdAt,
                         "/admin/shops/status?status=PENDING",
                     ),
-                    WorkQueueItem(
+                    queue(
                         "kyc",
                         "Pending KYC reviews",
-                        pendingKyc.count(),
-                        oldest(SellerTable.kycSubmittedAt, pendingKyc),
+                        SellerTable.selectAll().where { SellerTable.kycStatus eq KycStatus.PENDING },
+                        SellerTable.kycSubmittedAt,
                         "/admin/sellers?status=PENDING",
                     ),
-                    WorkQueueItem(
+                    queue(
                         "payouts",
                         "Requested payouts",
-                        requestedPayouts.count(),
-                        oldest(PayoutRequestTable.createdAt, requestedPayouts),
+                        PayoutRequestTable.selectAll().where { PayoutRequestTable.status eq PayoutStatus.REQUESTED.name },
+                        PayoutRequestTable.createdAt,
                         "/admin/payouts/requests?status=REQUESTED",
                     ),
-                    WorkQueueItem(
+                    queue(
                         "refunds",
                         "Pending refunds",
-                        pendingRefunds.count(),
-                        oldest(RefundRequestTable.createdAt, pendingRefunds),
+                        RefundRequestTable.selectAll().where { RefundRequestTable.status eq RefundStatus.PENDING },
+                        RefundRequestTable.createdAt,
                         "/admin/refund-requests?status=PENDING",
                     ),
-                    WorkQueueItem(
+                    queue(
                         "rmas",
                         "Requested returns",
-                        requestedRmas.count(),
-                        oldest(RmaTable.createdAt, requestedRmas),
+                        RmaTable.selectAll().where { RmaTable.status eq RmaStatus.REQUESTED },
+                        RmaTable.createdAt,
                         "/admin/rma-requests?status=REQUESTED",
                     ),
-                    WorkQueueItem(
+                    queue(
                         "disputes",
                         "Open disputes",
-                        openDisputes.count(),
-                        oldest(SellerDisputeTable.createdAt, openDisputes),
+                        SellerDisputeTable.selectAll().where {
+                            SellerDisputeTable.status inList listOf(DisputeStatus.OPEN, DisputeStatus.UNDER_REVIEW)
+                        },
+                        SellerDisputeTable.createdAt,
                         "/admin/disputes?status=OPEN",
                     ),
-                    WorkQueueItem(
+                    queue(
                         "chargebacks",
                         "Open chargebacks",
-                        chargebacks.count(),
-                        oldest(ChargebackTable.evidenceDueAt, chargebacks),
+                        ChargebackTable.selectAll().where {
+                            ChargebackTable.status inList listOf(ChargebackStatus.OPEN, ChargebackStatus.UNDER_REVIEW)
+                        },
+                        ChargebackTable.evidenceDueAt,
                         "/admin/chargebacks?status=OPEN",
                     ),
-                    WorkQueueItem(
+                    queue(
                         "webhooks",
                         "Failed webhooks",
-                        failedWebhooks.count(),
-                        oldest(PaymentWebhookEventTable.receivedAt, failedWebhooks),
+                        PaymentWebhookEventTable.selectAll().where {
+                            PaymentWebhookEventTable.status eq WebhookEventStatus.FAILED
+                        },
+                        PaymentWebhookEventTable.receivedAt,
                         "/admin/webhooks?status=FAILED",
                     ),
-                    WorkQueueItem(
+                    queue(
                         "outbox",
                         "Dead letters",
-                        deadLetters.count(),
-                        oldest(OutboxDeadLetterTable.createdAt, deadLetters),
+                        OutboxDeadLetterTable.selectAll(),
+                        OutboxDeadLetterTable.createdAt,
                         "/admin/outbox/dead-letters",
                     ),
-                    WorkQueueItem(
+                    queue(
                         "inventory",
                         "Low-stock items",
-                        lowStock.count(),
-                        oldest(InventoryTable.updatedAt, lowStock),
+                        InventoryTable.selectAll().where { InventoryTable.status eq InventoryStatus.LOW_STOCK },
+                        InventoryTable.updatedAt,
                         "/admin/inventories?lowStock=true",
                     ),
                 ),

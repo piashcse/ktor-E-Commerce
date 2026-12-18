@@ -37,7 +37,6 @@ import org.jetbrains.exposed.v1.core.inList
 import org.jetbrains.exposed.v1.jdbc.andWhere
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.math.BigDecimal
-import java.util.UUID
 
 /** B2B purchase orders: fulfillment, cancellation and admin views. */
 class B2bPurchaseOrderService {
@@ -109,8 +108,7 @@ class B2bPurchaseOrderService {
                 OrderDAO.new {
                     this.userId = po.buyerUserId
                     this.shopId = shopId
-                    this.orderNumber =
-                        "B2B-${currentUtc().toLocalDate().toString().replace("-", "")}-${UUID.randomUUID().toString().take(6).uppercase()}"
+                    this.orderNumber = generateDocumentNumber("B2B")
                     status = OrderStatus.CONFIRMED
                     paymentStatus = PaymentStatus.PENDING
                     subTotal = po.total.subtract(taxAmount).max(BigDecimal.ZERO).setScale(2)
