@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -1810,6 +1833,15 @@
   <a href="#request-a-payout" class="md-nav__link">
     <span class="md-ellipsis">
       Request a payout
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#statement-accounting" class="md-nav__link">
+    <span class="md-ellipsis">
+      Statement accounting
     </span>
   </a>
   
@@ -2841,6 +2873,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#statement-accounting" class="md-nav__link">
+    <span class="md-ellipsis">
+      Statement accounting
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#admin-marks-a-payout-paid" class="md-nav__link">
     <span class="md-ellipsis">
       Admin marks a payout paid
@@ -3517,10 +3558,17 @@
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>    +-------reject----------+--&gt; REJECTED
 </span></code></pre></div>
 <ul>
-<li>A seller can only have one open request at a time; the balance is reserved when the request is created.</li>
-<li>Rejecting a request releases the reserved balance.</li>
-<li><code>pay</code> is the only transition that records the external transfer; it requires <code>APPROVED</code> status.</li>
-<li>Suspended sellers and shops without <code>APPROVED</code> status cannot request payouts.</li>
+<li>A seller can only have one open (<code>REQUESTED</code>/<code>APPROVED</code>) request at a time; the balance is reserved when the request is created.</li>
+<li>Requests must withdraw the full available balance for the selected currency and meet the minimum of <code>1.00</code>.</li>
+<li><code>payoutMethod</code> may be supplied when requesting; <code>pay</code> accepts optional <code>payoutMethod</code> and
+  <code>transferReference</code> metadata and records the acting admin/time.</li>
+<li>Rejecting a request releases the reserved balance. Refunded/canceled order rows are zeroed and
+  detached from any open request; request totals always equal the sum of attached rows.</li>
+<li><code>pay</code> is the only transition that records the external transfer; it requires <code>APPROVED</code> status and
+  refuses canceled/refunded orders.</li>
+<li>Suspended sellers, KYC-unverified sellers and shops without <code>APPROVED</code> status cannot request payouts.</li>
+<li><code>Idempotency-Key</code> replays must match the original amount and currency, otherwise <code>409</code> is returned;
+  status events are published only when a request is first created.</li>
 </ul>
 <h2 id="request-a-payout">Request a payout</h2>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>curl<span class="w"> </span>-X<span class="w"> </span><span class="s1">'POST'</span><span class="w"> </span><span class="se">\</span>
@@ -3530,6 +3578,11 @@
 </span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">'{"amount": "250.00"}'</span>
 </span></code></pre></div>
+<h2 id="statement-accounting">Statement accounting</h2>
+<p>Statements are grouped by currency and tax/debt-aware: refunded payout rows are reported separately
+and excluded from gross sales/commission/net payout; <code>taxCollected</code> is net of tax refunds;
+<code>debtRecovered</code>/<code>debtOutstanding</code> and currency-grouped <code>available</code> are derived from the shared
+payout balance/debt ledger. CSV exports are bounded to 10,000 rows.</p>
 <h2 id="admin-marks-a-payout-paid">Admin marks a payout paid</h2>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>curl<span class="w"> </span>-X<span class="w"> </span><span class="s1">'POST'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="s1">'http://localhost:8080/api/v1/admin/payouts/8f2c1a44-0001/approve'</span><span class="w"> </span><span class="se">\</span>

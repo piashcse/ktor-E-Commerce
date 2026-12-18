@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -1853,6 +1876,15 @@
       Table of contents
     </label>
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#revenue-definition" class="md-nav__link">
+    <span class="md-ellipsis">
+      Revenue definition
+    </span>
+  </a>
+  
+</li>
       
         <li class="md-nav__item">
   <a href="#authentication" class="md-nav__link">
@@ -2568,6 +2600,15 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#revenue-definition" class="md-nav__link">
+    <span class="md-ellipsis">
+      Revenue definition
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#authentication" class="md-nav__link">
     <span class="md-ellipsis">
       Authentication
@@ -2891,8 +2932,17 @@
 
 <h1 id="dashboard-analytics">Dashboard Analytics</h1>
 <p>Admin and seller statistics for revenue, orders, users, products and activity.</p>
+<h2 id="revenue-definition">Revenue definition</h2>
+<p>All revenue endpoints (admin summary, admin revenue range/daily, top products and seller dashboard)
+share one net revenue basis: paid, non-canceled orders converted to USD using each order's stored
+<code>fxRate</code>, minus partial refunds (merchandise + shipping + tax) on orders that remain <code>COMPLETED</code>.
+Fully refunded orders (<code>paymentStatus=REFUNDED</code>) are excluded once and never double-subtracted.
+Top-product revenue uses the same completed-order detection plus per-line refund subtraction.
+Seller dashboards, readiness and payout balances resolve the seller scope through active shop
+memberships and net seller debt from the shared payout balance service.</p>
 <h2 id="authentication">Authentication</h2>
-<p>All Dashboard endpoints require <code>ADMIN</code> role.</p>
+<p>Admin dashboard endpoints require an admin role with dashboard permission; seller dashboard and
+readiness routes require a seller or active shop member.</p>
 <h3 id="dashboard-endpoints">Dashboard Endpoints</h3>
 <table>
 <thead>

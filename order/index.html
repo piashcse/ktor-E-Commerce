@@ -1424,6 +1424,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#pricing-snapshots-and-line-totals" class="md-nav__link">
+    <span class="md-ellipsis">
+      Pricing snapshots and line totals
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#endpoint-details" class="md-nav__link">
     <span class="md-ellipsis">
       Endpoint Details
@@ -2196,6 +2205,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2951,6 +2983,15 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#pricing-snapshots-and-line-totals" class="md-nav__link">
+    <span class="md-ellipsis">
+      Pricing snapshots and line totals
+    </span>
+  </a>
   
 </li>
       
@@ -3794,6 +3835,28 @@
 </tr>
 </tbody>
 </table>
+<hr />
+<h2 id="pricing-snapshots-and-line-totals">Pricing snapshots and line totals</h2>
+<p>Orders are immutable pricing snapshots:</p>
+<ul>
+<li><code>order_item.total</code> is the pre-discount line gross (<code>quantity * price</code>). Inclusive tax is
+  inside this gross; exclusive tax is not. <code>order_item.discountAmount</code> is the allocated
+  coupon/promotion discount. Tax is computed on <code>total - discountAmount</code> (post-discount
+  taxable base) and stored in <code>order_item.taxAmount</code> with <code>taxRate</code>/<code>taxInclusive</code>/<code>taxClassId</code>.</li>
+<li>Order totals: <code>subTotal - discountAmount + shippingCost + exclusiveTax = total</code>, where
+  <code>discountAmount</code> includes coupon/promotion plus wallet/gift-card instruments (the
+  coupon/promotion snapshot is also stored in <code>couponDiscountAmount</code> / <code>promotionDiscountAmount</code>),
+  and <code>taxAmount</code> includes item tax plus shipping tax (<code>shippingTaxAmount</code>).</li>
+<li>Snapshot fields include <code>currency</code>, <code>fxRate</code>, <code>shippingMethod</code>, <code>shippingMethodId</code>,
+  <code>shippingMethodPrice</code> (observed USD base price), <code>couponId</code>, <code>couponCode</code>, <code>promotionId</code>,
+  <code>businessTaxId</code>, <code>taxExempt</code> and per-line tax/pricing fields.</li>
+<li>Line-level tax/pricing totals are identical to the checkout preview/guest quote because all
+  paths share the same allocation engine (eligible-line coupons, per-shop promotions, exact
+  cent remainder allocation, inclusive/exclusive tax on post-discount amounts, shipping tax).</li>
+</ul>
+<p>Idempotent placement (<code>Idempotency-Key</code> / body <code>idempotencyKey</code>, max 60 chars) stores a payload
+fingerprint per order: concurrent/same-key retries replay the committed orders even after the
+cart is consumed, while reusing the key with a different payload returns <code>409 Conflict</code>.</p>
 <hr />
 <h2 id="endpoint-details">Endpoint Details</h2>
 <h3 id="1-get-customer-orders">1. Get Customer Orders</h3>

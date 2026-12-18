@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2941,11 +2964,28 @@
 </span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="p">}</span>
 </span></code></pre></div>
 <ul>
-<li><code>REFUND</code> creates/links a normal refund request for the returned quantity.</li>
-<li><code>REPLACEMENT</code> requires <code>replacementOrderId</code> belonging to the same customer and shop; returned stock is restored.</li>
+<li>Partial/cumulative RMAs are supported: the sum of quantities across non-rejected/non-cancelled RMAs
+  (plus standalone refunds not linked to an RMA) cannot exceed the ordered item quantity.</li>
+<li><code>REFUND</code> is a two-phase completion:</li>
+<li>The first <code>COMPLETED</code> request creates and links a normal <code>PENDING</code> refund request for the RMA
+     quantity, stores <code>refundRequestId</code>, and leaves the RMA at <code>RECEIVED</code>.</li>
+<li>Once that linked refund settles to <code>REFUNDED</code>, a second <code>COMPLETED</code> request marks the RMA
+     <code>COMPLETED</code>. Another live refund for the same item is rejected; only the RMA's own linked refund
+     is reused.</li>
+<li><code>REPLACEMENT</code> requires <code>replacementOrderId</code> that is a different order belonging to the same customer
+  and shop, is not cancelled, is not already linked to another RMA, and contains at least the RMA
+  quantity of the same product/variant. Returned stock is restored to the exact original warehouse
+  allocations recorded on the order's stock reservations (including inactive warehouses), tracking
+  <code>restoredQuantity</code> so partial refunds/replacements cannot restore the same units twice. The
+  seller's sales total, commission and payout ledger are reversed for the returned units (paid
+  payouts create a recoverable balance adjustment).</li>
+<li><code>ship</code> and <code>cancel</code> lock the RMA row and re-check status under the lock; concurrent transitions
+  fail with a validation/conflict error instead of double-applying.</li>
 </ul>
 <h2 id="lifecycle">Lifecycle</h2>
-<p><code>REQUESTED → APPROVED → IN_TRANSIT → RECEIVED → COMPLETED</code>, or <code>REQUESTED/APPROVED → CANCELLED</code>, or <code>REQUESTED → REJECTED</code>.</p>
+<p><code>REQUESTED → APPROVED → IN_TRANSIT → RECEIVED → COMPLETED</code> (REFUND completion may require a second
+<code>COMPLETED</code> call after the linked refund is settled), or <code>REQUESTED/APPROVED → CANCELLED</code>, or
+<code>REQUESTED → REJECTED</code>.</p>
 <h2 id="endpoint-details">Endpoint Details</h2>
 <h3 id="1-create-returnexchange-request">1. Create return/exchange request</h3>
 <div class="endpoint-header">

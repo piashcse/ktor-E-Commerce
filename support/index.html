@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -3154,7 +3177,9 @@
 </tbody>
 </table>
 <p>Ticket responses include <code>firstResponseAt</code>, <code>responseDueAt</code>, <code>resolutionDueAt</code> and <code>slaBreached</code>.
-The first admin reply records <code>firstResponseAt</code>.</p>
+Deadlines are persisted on the ticket when it is created and recomputed if an admin changes the
+priority; legacy rows without stored deadlines fall back to the SLA table above. The first admin
+reply records <code>firstResponseAt</code>.</p>
 <ul>
 <li><code>RESOLVED</code> / <code>CLOSED</code> record <code>resolvedAt</code>.</li>
 <li><code>OPEN</code> clears <code>resolvedAt</code>.</li>
@@ -3201,8 +3226,10 @@ required.</p>
 <h2 id="attachments">Attachments</h2>
 <p><code>POST /api/v1/support/tickets/{id}/attachments</code> accepts a single multipart image from the ticket
 owner. Send one file part (<code>image/jpeg</code>, <code>image/png</code> or <code>image/webp</code>; maximum <strong>5 MB</strong>). The field
-name is not enforced; the examples use <code>file</code>. <code>GET /api/v1/support/tickets/{id}/attachments/{attachmentId}</code>
-and the admin counterpart serve the file privately with <code>Cache-Control: private, no-store</code>.</p>
+name is not enforced; the examples use <code>file</code>. Files uploaded during a failed validation/insert are
+deleted immediately, and erasure deletes attachment files from disk. Downloads are served privately
+with <code>Cache-Control: private, no-store</code>, <code>X-Content-Type-Options: nosniff</code>, an allowlisted
+<code>Content-Type</code>, and a sanitized RFC 5987 <code>Content-Disposition</code> filename.</p>
 <p>Attachments appear in ticket responses:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="p">{</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">  </span><span class="nt">"attachments"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
@@ -3228,7 +3255,7 @@ and the admin counterpart serve the file privately with <code>Cache-Control: pri
 <ul>
 <li>Score must be between 1 and 5.</li>
 <li>Only the ticket owner can rate, and only after the ticket is <code>RESOLVED</code> or <code>CLOSED</code>.</li>
-<li>Re-rating replaces the previous score/comment.</li>
+<li>Satisfaction is one-time: once rated, a second rating attempt is rejected (<code>400</code>).</li>
 </ul>
 <h2 id="endpoint-details">Endpoint Details</h2>
 <h3 id="3-list-my-support-tickets">3. List my support tickets</h3>

@@ -1736,6 +1736,15 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#81-reconcile-paymentrefund-state-drift" class="md-nav__link">
+    <span class="md-ellipsis">
+      8.1 Reconcile payment/refund state drift
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#9-provider-webhook" class="md-nav__link">
     <span class="md-ellipsis">
       9. Provider Webhook
@@ -1921,6 +1930,29 @@
   
   <span class="md-ellipsis">
     Inventory Control
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
     
   </span>
   
@@ -2986,6 +3018,15 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#81-reconcile-paymentrefund-state-drift" class="md-nav__link">
+    <span class="md-ellipsis">
+      8.1 Reconcile payment/refund state drift
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#9-provider-webhook" class="md-nav__link">
     <span class="md-ellipsis">
       9. Provider Webhook
@@ -3144,6 +3185,12 @@
 <td><span class="method-badge post">POST</span></td>
 <td><code>/api/v1/admin/payments/{id}/risk</code></td>
 <td>Record AVS/CVV results for a payment</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td><span class="method-badge post">POST</span></td>
+<td><code>/api/v1/admin/payments/reconcile</code></td>
+<td>Admin: idempotent payment/refund reconciliation sweep</td>
 <td>Yes</td>
 </tr>
 <tr>
@@ -3375,7 +3422,7 @@
 </span><span id="__span-8-11"><a id="__codelineno-8-11" name="__codelineno-8-11" href="#__codelineno-8-11"></a><span class="w">      </span><span class="nt">"createdAt"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2024-05-06T12:00:00"</span><span class="p">,</span>
 </span><span id="__span-8-12"><a id="__codelineno-8-12" name="__codelineno-8-12" href="#__codelineno-8-12"></a><span class="w">      </span><span class="nt">"provider"</span><span class="p">:</span><span class="w"> </span><span class="s2">"MANUAL"</span><span class="p">,</span>
 </span><span id="__span-8-13"><a id="__codelineno-8-13" name="__codelineno-8-13" href="#__codelineno-8-13"></a><span class="w">      </span><span class="nt">"providerReference"</span><span class="p">:</span><span class="w"> </span><span class="s2">"pi_123456789"</span><span class="p">,</span>
-</span><span id="__span-8-14"><a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a><span class="w">      </span><span class="nt">"clientSecret"</span><span class="p">:</span><span class="w"> </span><span class="s2">"pi_123_secret_456"</span><span class="p">,</span>
+</span><span id="__span-8-14"><a id="__codelineno-8-14" name="__codelineno-8-14" href="#__codelineno-8-14"></a><span class="w">      </span><span class="nt">"clientSecret"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
 </span><span id="__span-8-15"><a id="__codelineno-8-15" name="__codelineno-8-15" href="#__codelineno-8-15"></a><span class="w">      </span><span class="nt">"nextActionUrl"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://example.com/next"</span><span class="p">,</span>
 </span><span id="__span-8-16"><a id="__codelineno-8-16" name="__codelineno-8-16" href="#__codelineno-8-16"></a><span class="w">      </span><span class="nt">"scaStatus"</span><span class="p">:</span><span class="w"> </span><span class="s2">"NOT_REQUIRED"</span><span class="p">,</span>
 </span><span id="__span-8-17"><a id="__codelineno-8-17" name="__codelineno-8-17" href="#__codelineno-8-17"></a><span class="w">      </span><span class="nt">"providerStatus"</span><span class="p">:</span><span class="w"> </span><span class="s2">"succeeded"</span><span class="p">,</span>
@@ -3398,6 +3445,10 @@
 </span><span id="__span-8-34"><a id="__codelineno-8-34" name="__codelineno-8-34" href="#__codelineno-8-34"></a><span class="w">  </span><span class="p">}</span>
 </span><span id="__span-8-35"><a id="__codelineno-8-35" name="__codelineno-8-35" href="#__codelineno-8-35"></a><span class="p">}</span>
 </span></code></pre></div>
+<blockquote>
+<p>Admin list and high-risk responses never expose <code>clientSecret</code> (it is always <code>null</code> there);
+only <code>POST /api/v1/payments</code> and <code>GET /api/v1/payments/{id}</code> return the client confirmation secret.</p>
+</blockquote>
 <hr />
 <h3 id="5-record-avscvv-results-for-a-payment">5. Record AVS/CVV results for a payment</h3>
 <div class="endpoint-header">
@@ -3550,6 +3601,20 @@
 </span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="w">  </span><span class="s1">'http://localhost:8080/api/v1/admin/payments/4b68917d-4452-4d18-9012-47e843f05c15/confirm'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-17-3"><a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Authorization: Bearer &lt;admin_token&gt;'</span>
 </span></code></pre></div>
+<p>Admin confirmation is only allowed for <code>MANUAL</code> payments (COD and bank transfer). Provider-backed
+payments (<code>STRIPE</code>, etc.) must be confirmed by a signature-verified provider webhook; attempting to
+confirm them administratively returns <code>400</code>. Confirming a payment for an order already settled by a
+different completed payment is also rejected so an order keeps a single <code>COMPLETED</code> payment model.</p>
+<p>Partial captures are not enabled: a payment intent must settle the full remaining order amount.</p>
+<h3 id="81-reconcile-paymentrefund-state-drift">8.1 Reconcile payment/refund state drift</h3>
+<div class="endpoint-header">
+  <span class="method-badge post">POST</span>
+  <span class="endpoint-path">/api/v1/admin/payments/reconcile</span>
+</div>
+
+<p>Idempotent repair sweep that completes orders whose confirmed payments already cover the total,
+fails lingering pending provider intents on canceled/received orders, replays successful provider
+refunds that were not locally applied, and reports failed webhook and pending refund counts.</p>
 <hr />
 <h3 id="9-provider-webhook">9. Provider Webhook</h3>
 <div class="endpoint-header">
@@ -3557,20 +3622,36 @@
   <span class="endpoint-path">/api/v1/payments/webhook/{provider}</span>
 </div>
 
-<p>300 seconds and can be tuned with <code>STRIPE_WEBHOOK_TOLERANCE_SECONDS</code>.
-- Other adapters can use <code>X-Webhook-Signature</code>.
-- Deliveries are deduplicated by <code>(provider, event_id)</code>, so retries are safe.
-- <code>payment_intent.succeeded</code> completes the payment and marks the order <code>PAID</code> once the total is
-  covered; <code>payment_intent.payment_failed</code> marks it <code>FAILED</code>.
-- <code>refund.updated</code> mirrors the processor refund status onto the refund request.</p>
+<ul>
+<li>Stripe signature tolerance defaults to 300 seconds and can be tuned with <code>STRIPE_WEBHOOK_TOLERANCE_SECONDS</code>.</li>
+<li>Other adapters can use <code>X-Webhook-Signature</code>.</li>
+<li>Deliveries are deduplicated by <code>(provider, event_id)</code>, so retries are safe.</li>
+<li>Payloads over 1 MB are rejected (<code>400</code>); platform-level rate limiting should be applied at the edge.</li>
+<li><code>payment_intent.succeeded</code> completes the payment and marks the order <code>PAID</code> once the total is
+  covered; <code>payment_intent.payment_failed</code> marks it <code>FAILED</code>.</li>
+<li>A captured payment for a canceled/received/refunded order, or a duplicate capture for an order
+  already settled by another payment, is auto-refunded through the provider with a deterministic
+  idempotency key before the event is acknowledged as processed.</li>
+<li>An amount or currency mismatch never silently succeeds or becomes <code>IGNORED</code>: the webhook row is
+  stored as <code>FAILED</code>, the payment is flagged for risk <code>REVIEW</code> (with a <code>payment_risk</code> record and
+  <code>webhook_review:*</code> provider status), an alert is logged, and the API returns a review message.</li>
+<li><code>refund.updated</code> reconciles the provider refund id/status onto the refund request. If the
+  provider refund id is not visible locally yet, the event stays <code>RECEIVED</code> and the API returns
+  <code>500</code> so the provider retries instead of dropping it.</li>
+<li>Provider dispute events (<code>charge.dispute.*</code>) create/update the matching chargeback idempotently
+  by <code>provider_dispute_id</code>.</li>
+</ul>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>curl<span class="w"> </span>-X<span class="w"> </span><span class="s1">'POST'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="w">  </span><span class="s1">'http://localhost:8080/api/v1/payments/webhook/stripe'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Stripe-Signature: t=1700000000,v1=&lt;signature&gt;'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-18-4"><a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-18-5"><a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">'{"id":"evt_1","type":"payment_intent.succeeded","data":{"object":{"id":"pi_1","status":"succeeded"}}}'</span>
 </span></code></pre></div>
-<p>Invalid signatures return <code>400</code>; duplicate deliveries return <code>200</code>. Processing failures return a
-5xx so the provider retries rather than the event being permanently dropped.</p>
+<p>Invalid signatures return <code>400</code>; duplicate deliveries return <code>200</code>. Processing failures and
+incomplete/unmatched deliveries (missing payment/refund/order) return a 5xx so the provider retries
+rather than the event being permanently dropped. Admin replay of a stored payment webhook runs
+through this same live processor (including refund reconciliation and auto-refunds) and records its
+audit event through the transactional outbox.</p>
 <hr />
 <h2 id="provider-configuration">Provider configuration</h2>
 <table>
@@ -3583,7 +3664,7 @@
 <tbody>
 <tr>
 <td><code>PAYMENT_PROVIDER</code></td>
-<td><code>manual</code> (COD only, default) or <code>stripe</code></td>
+<td><code>manual</code> (COD and bank transfer, default) or <code>stripe</code></td>
 </tr>
 <tr>
 <td><code>STRIPE_SECRET_KEY</code></td>
@@ -3605,10 +3686,19 @@
 </table>
 <p><code>POST /api/v1/payments</code> also accepts <code>returnUrl</code> (where the customer returns after 3DS). Responses
 include <code>provider</code>, <code>providerReference</code>, <code>clientSecret</code>, <code>nextActionUrl</code>, <code>scaStatus</code> and
-<code>providerStatus</code>. A payment remains <code>PENDING</code> while <code>scaStatus</code> is <code>REQUIRED</code>/<code>PENDING</code>.</p>
+<code>providerStatus</code>. A payment remains <code>PENDING</code> while <code>scaStatus</code> is <code>REQUIRED</code>/<code>PENDING</code>. Manual
+COD/bank-transfer payments stay <code>PENDING</code> until an admin confirms collection/clearing.</p>
+<p>Money amounts are stored as <code>DECIMAL(12,2)</code> and API amounts are two-decimal strings. Stripe
+conversion is currency-aware: zero-decimal currencies (e.g. JPY/KRW) use scale 0, three-decimal
+currencies (e.g. KWD/BHD) use scale 3, and all others use 2 when calling Stripe and parsing its
+minor-unit amounts.</p>
 <p>When a refund is marked <code>REFUNDED</code> with <code>refundMethod=ORIGINAL</code> and the order has a completed
-provider payment, the API issues the refund through the processor and stores
-<code>providerRefundId</code>/<code>providerRefundStatus</code> on the refund request.</p>
+online provider payment, the API issues the refund through the matching provider gateway and stores
+<code>providerRefundId</code>/<code>providerRefundStatus</code> on the refund request. Failed provider refunds stay
+retryable/reissuable. Manual/COD/bank-transfer payments are excluded from provider refund selection:
+they have no provider step and are settled out-of-band (for example bank transfer). If an online
+payment exists but the configured gateway/reference cannot refund it, the request fails
+validation instead of being locally marked <code>REFUNDED</code>.</p>
 <hr />
 <h3 id="10-release-a-risk-review">10. Release a risk review</h3>
 <div class="endpoint-header">
@@ -3622,6 +3712,10 @@ provider payment, the API issues the refund through the processor and stores
   <span class="endpoint-path">/api/v1/admin/webhooks?source=PAYMENT&status=FAILED</span>
 </div>
 
+<p>Stored payment webhooks include <code>RECEIVED</code> (retryable), <code>PROCESSED</code>, <code>IGNORED</code> (terminal unsupported
+events) and <code>FAILED</code> (reviewable errors such as amount/currency mismatches or invalid stored
+payloads). Payment replay endpoints are <code>POST /api/v1/admin/webhooks/payments/{id}/replay</code> and
+<code>POST /api/v1/admin/webhooks/bulk/replay</code>.</p>
 <div class="endpoint-header">
   <span class="method-badge post">POST</span>
   <span class="endpoint-path">/api/v1/admin/webhooks/carriers/{id}/replay</span>

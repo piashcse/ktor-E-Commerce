@@ -769,9 +769,9 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#backup-and-restore" class="md-nav__link">
+  <a href="#migrations-and-backuprestore" class="md-nav__link">
     <span class="md-ellipsis">
-      Backup and restore
+      Migrations and backup/restore
     </span>
   </a>
   
@@ -1668,6 +1668,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2532,9 +2555,9 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#backup-and-restore" class="md-nav__link">
+  <a href="#migrations-and-backuprestore" class="md-nav__link">
     <span class="md-ellipsis">
-      Backup and restore
+      Migrations and backup/restore
     </span>
   </a>
   
@@ -2582,8 +2605,8 @@
 </tr>
 <tr>
 <td><code>GET /health/ready</code></td>
-<td>Primary + replica <code>SELECT 1</code></td>
-<td><code>200 READY</code> or <code>503</code> <code>ApiError</code></td>
+<td>Bounded primary + replica probes, Redis cache and worker status</td>
+<td><code>200</code> <code>{"message":"READY","checks":{...}}</code> or <code>503</code> <code>ApiError</code></td>
 </tr>
 <tr>
 <td><code>GET /metrics</code></td>
@@ -2598,7 +2621,15 @@
 <li>If it is empty, only loopback requests are allowed and only when <code>TRUST_PROXY=false</code> and <code>FORCE_HTTPS=false</code>.</li>
 <li>In production (behind a proxy/TLS), always set <code>METRICS_TOKEN</code>.</li>
 </ul>
-<p>Standard JVM/HTTP metrics are registered through Micrometer, plus application counters such as outbox dead letters, payment webhooks and email delivery. Logs include <code>[req=&lt;id&gt;]</code>; the same ID is returned as <code>X-Request-Id</code>.</p>
+<p>Standard JVM/HTTP metrics are registered through Micrometer, plus application counters:</p>
+<ul>
+<li>outbox: <code>app_outbox_delivered_total</code>, <code>app_outbox_failed_total</code>, <code>app_outbox_dead_lettered_total</code></li>
+<li>cache/rate limits: <code>app_cache_hits_total</code>, <code>app_cache_misses_total</code>, <code>app_cache_fallbacks_total</code>, <code>app_cache_errors_total</code>, <code>app_cache_serialization_errors_total</code>, <code>app_rate_limit_fallbacks_total</code></li>
+<li>workers/retention: <code>app_worker_tasks_succeeded_total</code>, <code>app_worker_tasks_failed_total</code>, <code>app_worker_leadership_changes_total</code>, <code>app_retention_runs_total</code>, <code>app_retention_failures_total</code>, <code>app_retention_purged_total</code></li>
+<li>HTTP: <code>app_http_errors_client_total</code>, <code>app_http_errors_server_total</code></li>
+<li>commerce: payments, refunds, payouts, subscriptions, digital downloads, webhooks, support/B2B counters</li>
+</ul>
+<p>Email delivery successes/failures are handled through the SMTP subscriber; failures surface in the outbox failure/dead-letter counters rather than a separate email counter. Logs include <code>[req=&lt;id&gt;]</code> via coroutine-propagated MDC; the same ID is returned as <code>X-Request-Id</code>. ANSI log colors are disabled when <code>APP_ENV=production</code>.</p>
 <h2 id="configuration">Configuration</h2>
 <p>Configuration is loaded from the environment (<code>.env</code> locally). <code>.env.example</code> is the canonical list. The most important groups:</p>
 <h3 id="core">Core</h3>
@@ -2629,17 +2660,42 @@
 <tr>
 <td><code>DB_POOL_SIZE</code> / <code>DB_MIN_IDLE</code> / <code>DB_CONNECTION_TIMEOUT_MS</code></td>
 <td><code>10</code> / <code>2</code> / <code>30000</code></td>
-<td>Hikari pool</td>
+<td>Hikari primary pool (validated)</td>
+</tr>
+<tr>
+<td><code>DB_STATEMENT_TIMEOUT_MS</code> / <code>DB_LOCK_TIMEOUT_MS</code> / <code>DB_IDLE_TX_TIMEOUT_MS</code></td>
+<td><code>30000</code> / <code>5000</code> / <code>60000</code></td>
+<td>PostgreSQL per-connection timeouts</td>
+</tr>
+<tr>
+<td><code>DB_LEADERSHIP_POOL_SIZE</code></td>
+<td><code>8</code></td>
+<td>Dedicated pool for pinned worker leadership locks</td>
+</tr>
+<tr>
+<td><code>MAX_JSON_BODY_BYTES</code> / <code>MAX_MULTIPART_BODY_BYTES</code> / <code>MAX_FORM_FIELD_BYTES</code></td>
+<td><code>1048576</code> / <code>8388608</code> / <code>65536</code></td>
+<td>Request body caps; oversized requests return <code>413</code></td>
+</tr>
+<tr>
+<td><code>APP_ENV</code></td>
+<td><code>development</code></td>
+<td>One of <code>development</code>, <code>test</code>, <code>staging</code>, <code>production</code></td>
 </tr>
 <tr>
 <td><code>JWT_SECRET</code></td>
 <td>—</td>
-<td>Required; generate with <code>openssl rand -base64 48</code></td>
+<td>Required nonblank; generate with <code>openssl rand -base64 48</code></td>
+</tr>
+<tr>
+<td><code>MFA_ENCRYPTION_KEY</code> / <code>DIGITAL_URL_SECRET</code></td>
+<td>unset</td>
+<td>Required in production; derived from <code>JWT_SECRET</code> with a warning in dev</td>
 </tr>
 <tr>
 <td><code>ALLOWED_ORIGINS</code></td>
 <td>local origins</td>
-<td>Comma-separated CORS allowlist</td>
+<td>Comma-separated absolute http(s) origins or <code>*</code></td>
 </tr>
 <tr>
 <td><code>FORCE_HTTPS</code></td>
@@ -2654,7 +2710,7 @@
 <tr>
 <td><code>REDIS_URL</code></td>
 <td>unset</td>
-<td>Optional Redis cache and shared rate limiter; falls back to in-process state if unreachable</td>
+<td>Optional <code>redis://</code>/<code>rediss://</code> cache and shared rate limiter; falls back to in-process state and metrics if unreachable</td>
 </tr>
 </tbody>
 </table>
@@ -2669,7 +2725,7 @@
 <tbody>
 <tr>
 <td><code>PAYMENT_PROVIDER</code></td>
-<td><code>manual</code> (COD) or <code>stripe</code></td>
+<td><code>manual</code> (COD and bank transfer) or <code>stripe</code></td>
 </tr>
 <tr>
 <td><code>STRIPE_SECRET_KEY</code>, <code>STRIPE_WEBHOOK_SECRET</code></td>
@@ -2704,7 +2760,7 @@
 <tbody>
 <tr>
 <td><code>RATE_LIMIT_*</code></td>
-<td><code>limit:refillMinutes</code> per scope (auth, OTP, refresh, write, search, seller/admin write, general)</td>
+<td><code>limit:refillMinutes</code> per scope (auth, OTP, refresh, write, search, seller/admin write, general); malformed/zero values fail startup</td>
 </tr>
 <tr>
 <td><code>FX_MAX_AGE_HOURS</code></td>
@@ -2736,7 +2792,9 @@
 <li>Point the container at PostgreSQL and run with a non-root user.</li>
 <li>Set <code>METRICS_TOKEN</code>, <code>FORCE_HTTPS=true</code> and <code>TRUST_PROXY=true</code> when behind TLS/proxy.</li>
 <li>Mount <code>UPLOAD_DIR</code> on persistent storage, or replace local uploads with object storage before scaling horizontally.</li>
-<li>Probes: <code>/health/live</code> for liveness, <code>/health/ready</code> for readiness.</li>
+<li>Probes: <code>/health/live</code> for liveness, <code>/health/ready</code> for readiness (returns checks for database, optional replica, Redis cache mode/health and worker leadership; sends compact <code>X-Readiness-*</code> headers).</li>
+<li><code>docker-compose.yml</code> passes all supported <code>.env.example</code> variables through to the app container; keep <code>.env</code> out of images and inject secrets at deploy time.</li>
+<li>Startup validates <code>APP_ENV</code>, required secrets, provider allowlists, URLs, pool/timeout bounds, body limits and rate-limit strings before accepting traffic.</li>
 </ol>
 <h2 id="background-work">Background work</h2>
 <table>
@@ -2749,7 +2807,7 @@
 <tbody>
 <tr>
 <td><code>OutboxPoller</code></td>
-<td>Claims outbox rows (60-minute stale-claim cutoff), publishes to <code>EventBus</code>, retries, dead-letters</td>
+<td>Claims outbox rows with a 5-minute lease, publishes to <code>EventBus</code> with per-(event, subscriber) dedup context, retries with exponential backoff (5s→30min), dead-letters after 100 attempts</td>
 </tr>
 <tr>
 <td><code>AsyncWorker</code></td>
@@ -2782,9 +2840,12 @@
 <h3 id="payment-webhook-failures">Payment webhook failures</h3>
 <p>Provider webhooks return <code>500</code> with an <code>ApiError</code> so the provider retries. Repeated <code>500</code>s usually mean:</p>
 <ul>
-<li>the payment/refund row is not visible yet (ordering issue), or</li>
-<li>signature verification fails (wrong <code>STRIPE_WEBHOOK_SECRET</code>).</li>
+<li>the payment/refund/order row is not visible yet (ordering issue; refund webhooks referencing an unknown provider refund id stay <code>RECEIVED</code> and retryable),</li>
+<li>a late/duplicate capture auto-refund failed at the provider, or</li>
+<li>signature verification/config is wrong (<code>STRIPE_WEBHOOK_SECRET</code>; invalid signatures return <code>400</code>, not <code>500</code>).</li>
 </ul>
+<p>Amount/currency mismatches are stored as <code>FAILED</code> webhook rows and flag the payment for risk review instead of retrying forever.
+<code>POST /api/v1/admin/payments/reconcile</code> repairs local paid-order/refund drift; webhook replay uses the same live processor and is audited via the transactional outbox.</p>
 <p>Confirm the provider secret and re-send the event from the provider dashboard after the local row exists.</p>
 <h3 id="stale-fx-rates">Stale FX rates</h3>
 <p>If checkout rejects quotes, check <code>/api/v1/fx-rates</code> and the last <code>fx_rate</code> update. Either refresh rates or raise <code>FX_MAX_AGE_HOURS</code> temporarily. Do not disable staleness in production without a documented decision.</p>
@@ -2792,12 +2853,16 @@
 <p>Seller payouts are captured by <code>PayoutLedger</code>. Check <code>GET /api/v1/admin/payouts</code> for <code>FAILED</code> rows, inspect the provider reference, then retry the payout action. Ledger writes are idempotent per order.</p>
 <h3 id="read-replica-down">Read replica down</h3>
 <p><code>/health/ready</code> returns <code>503</code> when the replica is unreachable. Remove <code>DB_READ_URL</code> and restart to fall back to the primary, or restore replica connectivity. Do not let readiness stay green with a broken replica.</p>
-<h2 id="backup-and-restore">Backup and restore</h2>
+<h2 id="migrations-and-backuprestore">Migrations and backup/restore</h2>
 <ul>
+<li>Flyway runs on startup with <code>validateOnMigrate=true</code>; applied migrations are immutable and out-of-order runs fail fast.</li>
+<li>Use expand/contract migrations: add nullable/backfilled columns first, deploy code, then tighten constraints in a later release. Set conservative <code>DB_STATEMENT_TIMEOUT_MS</code>/<code>DB_LOCK_TIMEOUT_MS</code> for migration safety on busy tables.</li>
+<li>Take a verified backup before upgrades and rehearse the upgrade path in CI (<code>MigrationUpgradeIntegrationTest</code> applies V1 then migrates to latest).</li>
 <li>Back up PostgreSQL with <code>pg_dump</code>/PITR; the database is the source of truth.</li>
 <li><code>UPLOAD_DIR</code> needs a matching filesystem backup.</li>
 <li>Outbox/dead-letter rows are part of the database backup; replaying after a restore may re-deliver events, so subscribers must remain idempotent.</li>
 <li>Test restores regularly; a backup that has never been restored is not verified.</li>
+<li>Secrets (<code>JWT_SECRET</code>, <code>MFA_ENCRYPTION_KEY</code>, <code>DIGITAL_URL_SECRET</code>, provider keys) should be rotated through the deployment secret store; rotating <code>JWT_SECRET</code> invalidates existing sessions, while <code>MFA_ENCRYPTION_KEY</code> changes require re-encrypting TOTP secrets first.</li>
 </ul>
 
 

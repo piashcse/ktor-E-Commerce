@@ -1483,6 +1483,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2458,7 +2481,7 @@ reviewed by legal/accounting before production use.</p>
 <tr>
 <td>Wallet ledger / gift-card redemptions</td>
 <td>7 years</td>
-<td>Financial audit trail; account identifiers pseudonymized</td>
+<td>Retained on erasure linked to the pseudonymous user id; referral code rotated</td>
 </tr>
 <tr>
 <td>B2B accounts/quotes/POs</td>
@@ -2491,14 +2514,17 @@ in pseudonymous form where required:</p>
 <li>fraud/security records required for investigations</li>
 <li>records subject to a legal hold</li>
 </ul>
-<p>Support tickets, passkeys, wallet account/ledger, digital entitlements, analytics events and social
-identities are removed or anonymized. Order contact PII and delivery snapshots are cleared.</p>
+<p>Support tickets/messages/attachment files, passkeys, digital entitlements, analytics events and
+social identities are removed or anonymized. Profile images and KYC document files are deleted from
+disk. Order contact PII and delivery snapshots are cleared. Policy consent evidence and wallet
+ledger/account financial balances are retained pseudonymously; consent rows have IP/user-agent
+request identifiers cleared.</p>
 <h2 id="data-subject-requests">Data-subject requests</h2>
 <ul>
 <li>Export endpoint returns account/profile, addresses, orders, payments, refunds, consents, reviews,
   notifications and additional wallet/subscription/support/passkey/B2B/analytics metadata.</li>
 <li>Erasure requires the account password and revokes all refresh tokens.</li>
-<li>Operators should record DSAR completion in the audit log.</li>
+<li>Erasure writes a <code>DSAR_ERASURE</code> audit-log row in the same transaction as the anonymization.</li>
 </ul>
 <h2 id="operational-jobs">Operational jobs</h2>
 <p><code>MaintenanceCleanup</code> runs daily and currently:</p>
@@ -2520,7 +2546,7 @@ identities are removed or anonymized. Order contact PII and delivery snapshots a
 <h2 id="open-decisions">Open decisions</h2>
 <ul>
 <li>Exact jurisdiction-specific financial retention periods.</li>
-<li>Whether wallet ledgers must be retained after erasure (currently deleted).</li>
+<li>Whether wallet ledgers must be retained after erasure (now retained pseudonymously; legal review still required).</li>
 <li>Whether support transcripts must be retained for dispute/legal holds.</li>
 <li>Backup restore procedures for re-applying erasure requests.</li>
 </ul>

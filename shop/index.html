@@ -1604,6 +1604,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#shop-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Shop behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#error-handling" class="md-nav__link">
     <span class="md-ellipsis">
       Error Handling
@@ -2176,6 +2185,29 @@
   
   <span class="md-ellipsis">
     Inventory Control
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
     
   </span>
   
@@ -3558,6 +3590,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#shop-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Shop behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#error-handling" class="md-nav__link">
     <span class="md-ellipsis">
       Error Handling
@@ -4652,6 +4693,13 @@ analyst, warehouse and POS. See <a href="../rbac/">RBAC</a> for the full role ca
 </span><span id="__span-44-3"><a id="__codelineno-44-3" name="__codelineno-44-3" href="#__codelineno-44-3"></a><span class="p">}</span>
 </span></code></pre></div>
 <hr />
+<h2 id="shop-behavior-notes">Shop behavior notes</h2>
+<ul>
+<li>Seller shop endpoints honor active shop staff membership: accepted members can retrieve/update the inviting shop and manage its products/variants; non-members remain forbidden.</li>
+<li>Creating a new shop is rejected when the user already owns a shop or has an active shop membership.</li>
+<li>Shop logo/cover image URLs are validated; responses include a deterministic <code>slug</code>.</li>
+<li>Public discovery only exposes <code>APPROVED</code> shops. <code>GET /api/v1/shops/public</code> supports <code>search</code>, <code>categoryId</code> (alias <code>category</code>), <code>status</code> (only <code>APPROVED</code> is accepted for the public list) and pagination.</li>
+</ul>
 <h2 id="error-handling">Error Handling</h2>
 <h3 id="success-responses">Success Responses</h3>
 <ul>

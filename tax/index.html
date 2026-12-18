@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -3241,7 +3264,9 @@
 <p>Tax zones, classes, rules and exemptions resolved per order line.</p>
 <h2 id="resolution-order">Resolution order</h2>
 <ol>
-<li>Customer/business exemption (active, matching country or global, not expired) → zero tax.</li>
+<li>Verified exemption (active, matching country or global, not expired) → zero tax.</li>
+<li>User-bound exemptions require the matching authenticated <code>userId</code> (and matching stored <code>businessTaxId</code> when the certificate stores one).</li>
+<li>Business-tax-ID-only exemptions require an admin-created exemption whose stored, normalized <code>businessTaxId</code> matches the checkout value. A client-supplied <code>businessTaxId</code> by itself never grants an exemption.</li>
 <li>A matching <code>tax_zone</code> with <code>isNexus = false</code> → zero tax.</li>
 <li>The most specific active rule for the destination country:</li>
 <li>zone-scoped beats country-wide</li>
@@ -3249,7 +3274,7 @@
 <li>category-scoped beats category-agnostic</li>
 <li>then highest <code>priority</code>, then oldest rule.</li>
 <li>The assigned product tax class default rate/mode.</li>
-<li>Application default (<code>TAX_DEFAULT_RATE</code>, default 5%).</li>
+<li>No matching rule or tax class → zero tax. There is no hardcoded 5% / application-wide fallback rate.</li>
 </ol>
 <p>A rule is only eligible when its zone/class/category (when set) matches the line.</p>
 <h2 id="inclusive-vs-exclusive">Inclusive vs exclusive</h2>
@@ -3258,6 +3283,12 @@
 <li><strong>Inclusive</strong>: the line amount is gross; tax is carved out (<code>net = gross / (1 + rate)</code>).
   The order total does not add inclusive tax again.</li>
 </ul>
+<p>Discounts (coupons on eligible lines and automatic promotions per shop) reduce the
+taxable base before tax is calculated, for both inclusive and exclusive modes.
+Shipping is taxed with the destination shipping quote (category/class-agnostic
+rules for the destination country/region); exclusive shipping tax is added to the
+order total and all tax (including inclusive shipping tax) is reported in
+<code>taxAmount</code> with the shipping share snapshotted in <code>shippingTaxAmount</code>.</p>
 <h2 id="admin-endpoints">Admin endpoints</h2>
 <table>
 <thead>
@@ -3378,8 +3409,11 @@
 </span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">  </span><span class="nt">"expiresAt"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2027-01-01T00:00:00"</span>
 </span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="p">}</span>
 </span></code></pre></div>
-<p>At least one of <code>userId</code> or <code>businessTaxId</code> is required. A null <code>country</code> applies to every
-destination. Checkout accepts <code>businessTaxId</code> and stores it with <code>taxExempt</code> on the order.</p>
+<p>At least one of <code>userId</code> or <code>businessTaxId</code> is required. <code>businessTaxId</code> values are normalized
+(trimmed, uppercase) when stored and matched. A null <code>country</code> applies to every
+destination. Checkout accepts <code>businessTaxId</code> and stores it with <code>taxExempt</code> on the order.
+A client-supplied <code>businessTaxId</code> alone never grants tax exemption: it must match a stored
+active exemption (and a user-bound exemption must also match the authenticated <code>userId</code>).</p>
 <h2 id="per-line-breakdown">Per-line breakdown</h2>
 <p><code>GET /api/v1/checkout/summary</code> (and order responses) expose:</p>
 <ul>
@@ -3387,7 +3421,11 @@ destination. Checkout accepts <code>businessTaxId</code> and stores it with <cod
 <li><code>taxLines[]</code> with <code>productId</code>, <code>taxClassId</code>, <code>rate</code>, <code>inclusive</code>, <code>netAmount</code>,
   <code>taxAmount</code>, <code>grossAmount</code></li>
 </ul>
-<p>Tax is calculated on the post-discount item total and snapshotted on the order line.</p>
+<p><code>order_item.total</code> is the pre-discount line gross (<code>quantity * price</code>; inclusive tax is
+inside this value, exclusive tax is not). <code>order_item.discountAmount</code> is the allocated
+coupon/promotion discount; tax is computed on <code>total - discountAmount</code> (the post-discount
+taxable base) and snapshotted on the order line. <code>taxLines[].grossAmount</code> is the taxable
+line plus exclusive tax (or the discounted gross for inclusive lines).</p>
 <h2 id="endpoint-details">Endpoint Details</h2>
 <h3 id="1-list-tax-rules">1. List tax rules</h3>
 <div class="endpoint-header">

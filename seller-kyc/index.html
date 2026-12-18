@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2803,7 +2826,13 @@
 <tr>
 <td><span class="method-badge post">POST</span></td>
 <td><code>/api/v1/seller/kyc</code></td>
-<td>Submit business/bank details and optional document URL</td>
+<td>Submit business/bank details and document URL</td>
+<td>Yes (Seller)</td>
+</tr>
+<tr>
+<td><span class="method-badge post">POST</span></td>
+<td><code>/api/v1/seller/kyc/document</code></td>
+<td>Upload a KYC document (multipart PDF/image)</td>
 <td>Yes (Seller)</td>
 </tr>
 <tr>
@@ -2822,6 +2851,18 @@
 <td><span class="method-badge put">PUT</span></td>
 <td><code>/api/v1/admin/sellers/{sellerId}/reject</code></td>
 <td>Reject KYC with a reason</td>
+<td>Yes (Admin)</td>
+</tr>
+<tr>
+<td><span class="method-badge put">PUT</span></td>
+<td><code>/api/v1/admin/sellers/{sellerId}/revoke</code></td>
+<td>Revoke verified KYC</td>
+<td>Yes (Admin)</td>
+</tr>
+<tr>
+<td><span class="method-badge post">POST</span></td>
+<td><code>/api/v1/admin/sellers/{sellerId}/reverify</code></td>
+<td>Re-open rejected/not-submitted KYC for review</td>
 <td>Yes (Admin)</td>
 </tr>
 <tr>
@@ -2856,7 +2897,10 @@
 </tr>
 </tbody>
 </table>
-<p>States: <code>NOT_SUBMITTED → PENDING → VERIFIED</code> or <code>PENDING → REJECTED</code>.</p>
+<p>States: <code>NOT_SUBMITTED → PENDING → VERIFIED</code> or <code>PENDING → REJECTED</code>. <code>REJECTED</code> and
+<code>NOT_SUBMITTED</code> may resubmit; resubmitting while <code>PENDING</code> returns <code>409</code>. <code>VERIFIED</code> is terminal
+until an admin revokes it (<code>VERIFIED → REJECTED</code>). Admin verify/reject/revoke actions are audited
+with the acting admin; transitions row-lock the seller.</p>
 <h3 id="1-submit-kyc">1. Submit KYC</h3>
 <div class="endpoint-header">
   <span class="method-badge post">POST</span>
@@ -2873,8 +2917,12 @@
 </span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="w">  </span><span class="nt">"documentUrl"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/uploads/kyc/acme.pdf"</span>
 </span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="p">}</span>
 </span></code></pre></div>
-<p>All fields are optional; submitting sets the status to <code>PENDING</code>. A <code>documentUrl</code> must point to an
-already-uploaded document.</p>
+<p>Required: <code>businessName</code>, <code>documentUrl</code>, <code>bankName</code>, <code>bankAccountNumber</code>. Business registration,
+tax id and routing number are optional. Submitting sets <code>PENDING</code> and stores history. <code>documentUrl</code>
+must be an uploaded <code>/uploads/kyc/...</code> or <code>/uploads/kyc-documents/...</code> PDF/image path (or HTTPS
+PDF/image URL) with a supported extension; upload files first via <code>POST /api/v1/seller/kyc/document</code>
+(multipart PDF/JPEG/PNG/WebP, max 5 MB, magic-byte checked). Responses mask <code>taxId</code> and
+<code>businessRegistrationNumber</code> (last 4 visible) and never return the bank account number.</p>
 <h3 id="2-verify-reject">2. Verify / reject</h3>
 <div class="endpoint-header">
   <span class="method-badge put">PUT</span>
@@ -2886,7 +2934,7 @@ already-uploaded document.</p>
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="p">}</span>
 </span></code></pre></div>
 <p>Marks the seller <code>REJECTED</code> and stores <code>rejectionReason</code>, which is returned by
-<code>GET /api/v1/seller/kyc</code>.</p>
+<code>GET /api/v1/seller/kyc</code>. Admin history for an unknown seller returns <code>404</code>.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>curl<span class="w"> </span>-X<span class="w"> </span><span class="s1">'PUT'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="s1">'http://localhost:8080/api/v1/admin/sellers/seller-1/reject'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Authorization: Bearer &lt;admin_token&gt;'</span><span class="w"> </span><span class="se">\</span>

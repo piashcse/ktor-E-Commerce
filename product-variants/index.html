@@ -1402,6 +1402,15 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#variant-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Variant behavior notes
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -1804,6 +1813,29 @@
   
   <span class="md-ellipsis">
     Inventory Control
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
     
   </span>
   
@@ -2846,6 +2878,15 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#variant-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Variant behavior notes
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -3318,6 +3359,14 @@
 </span><span id="__span-22-3"><a id="__codelineno-22-3" name="__codelineno-22-3" href="#__codelineno-22-3"></a><span class="p">}</span>
 </span></code></pre></div>
 <hr />
+<h2 id="variant-behavior-notes">Variant behavior notes</h2>
+<ul>
+<li><code>GET /api/v1/products/{id}/variants</code> and <code>GET /api/v1/products/{id}</code> both return only <code>ACTIVE</code> variants.</li>
+<li>Every variant write response (<code>create</code>, <code>update</code>, <code>set options</code>) returns the variant's real aggregated <code>stockQuantity</code>/<code>inStock</code> from active warehouse inventory rows.</li>
+<li>Variant <code>imageUrl</code> accepts http(s) URLs, site-relative paths or safe filenames (max 500 chars); SKU max 100 chars, name max 150 chars.</li>
+<li>Product-level stock never double-counts base and variant inventory rows (see <code>docs/product.md</code>).</li>
+<li>Active shop staff may manage variants for listings belonging to their shop.</li>
+</ul>
 
 
 

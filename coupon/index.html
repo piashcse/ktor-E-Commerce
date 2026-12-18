@@ -1971,6 +1971,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -3926,7 +3949,18 @@
 </span><span id="__span-34-10"><a id="__codelineno-34-10" name="__codelineno-34-10" href="#__codelineno-34-10"></a><span class="w">  </span><span class="nt">"usageLimit"</span><span class="p">:</span><span class="w"> </span><span class="mi">1000</span>
 </span><span id="__span-34-11"><a id="__codelineno-34-11" name="__codelineno-34-11" href="#__codelineno-34-11"></a><span class="p">}</span>
 </span></code></pre></div>
-<p>Types: <code>PERCENTAGE</code>, <code>FIXED</code>, <code>FREE_SHIPPING</code>. The highest-priority eligible promotion is used; usage limits are enforced atomically when the order is placed.</p>
+<p>Types: <code>PERCENTAGE</code>, <code>FIXED</code>, <code>FREE_SHIPPING</code>. The highest-priority eligible promotion is
+selected per shop for split-shop carts (each shop's own subtotal; seller promotions only apply
+to their shop, platform promotions may apply to each eligible shop). <strong>Coupon codes take
+precedence over automatic promotions.</strong></p>
+<p>Promotion usage limits are reserved atomically under a row lock when the order is placed.
+One usage row is created per resulting split-shop order, and the counter is incremented in the
+same transaction. If the remaining limit cannot cover every matched split order, the whole
+checkout is rejected and no usage rows or counter changes are written. Coupons use the same
+split-order usage ledger (one usage row per affected order, checked against the full number of
+split orders before inserting rows). Discounts are allocated exactly (remainder cents
+distributed deterministically) across eligible lines/orders, and cancelling or fully refunding
+an order releases only that order's usage row and counter.</p>
 
 
 

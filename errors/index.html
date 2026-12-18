@@ -1575,6 +1575,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2409,7 +2432,7 @@
 </tr>
 <tr>
 <td><code>code</code></td>
-<td>Stable machine-readable code (<code>BAD_REQUEST</code>, <code>UNAUTHORIZED</code>, <code>FORBIDDEN</code>, <code>NOT_FOUND</code>, <code>CONFLICT</code>, <code>VALIDATION_FAILED</code>, <code>SERVICE_UNAVAILABLE</code>, <code>INTERNAL_SERVER_ERROR</code>)</td>
+<td>Stable machine-readable code (<code>BAD_REQUEST</code>, <code>UNAUTHORIZED</code>, <code>FORBIDDEN</code>, <code>NOT_FOUND</code>, <code>CONFLICT</code>, <code>VALIDATION_FAILED</code>, <code>SERVICE_UNAVAILABLE</code>, <code>INTERNAL</code>)</td>
 </tr>
 <tr>
 <td><code>errors</code></td>
@@ -2513,6 +2536,18 @@
 <td style="text-align: left;">Validation / Business Rule Failure</td>
 <td style="text-align: left;">Malformed JSON, missing fields, invalid parameters, or a violated business constraint</td>
 <td style="text-align: left;"><code>"Requested quantity exceeds available stock"</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><span class="status-pill s400">413 Payload Too Large</span></td>
+<td style="text-align: left;">Body Limit Exceeded</td>
+<td style="text-align: left;">JSON/multipart body exceeds configured limits</td>
+<td style="text-align: left;"><code>"Request payload is too large"</code></td>
+</tr>
+<tr>
+<td style="text-align: left;"><span class="status-pill s400">415 Unsupported Media Type</span></td>
+<td style="text-align: left;">Content Type</td>
+<td style="text-align: left;">Missing/unsupported request or response content type</td>
+<td style="text-align: left;"><code>"Unsupported media type"</code></td>
 </tr>
 <tr>
 <td style="text-align: left;"><span class="status-pill s400">429 Too Many Requests</span></td>

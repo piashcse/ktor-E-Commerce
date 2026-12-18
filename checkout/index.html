@@ -1599,6 +1599,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2428,8 +2451,13 @@
 <code>POST /api/v1/checkout/guest</code> which is public and feature-flagged (<code>guest_checkout</code>).</p>
 <h3 id="0-guest-checkout-feature-flagged">0. Guest Checkout (feature-flagged)</h3>
 <p><code>POST /api/v1/checkout/guest</code></p>
-<p>Places an order without an account. The request may include a guest email; if an account with that
-email already exists the order is claimed by it. Disabled when the <code>guest_checkout</code> feature flag is off.</p>
+<p>Places an order without an account. A guest order uses or creates an unverified guest
+CUSTOMER for the email; if an email belongs to an existing verified or non-guest account the
+request is rejected instead of placing orders into someone else's account. The guest account
+is only claimed after the customer registers and verifies the OTP for that email. Disabled
+when the <code>guest_checkout</code> feature flag is off. Duplicate item lines are merged, failed
+attempts clean up created guest/address/cart rows, and same-email guest checkouts are
+serialized so their temporary carts do not clobber each other.</p>
 <p><strong>Request:</strong>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="p">{</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span><span class="nt">"email"</span><span class="p">:</span><span class="w"> </span><span class="s2">"guest@example.com"</span><span class="p">,</span>
@@ -2446,7 +2474,10 @@ email already exists the order is claimed by it. Disabled when the <code>guest_c
 </span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="w">  </span><span class="nt">"items"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="w"> </span><span class="nt">"productId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"uuid"</span><span class="p">,</span><span class="w"> </span><span class="nt">"quantity"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="w"> </span><span class="p">}]</span>
 </span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="p">}</span>
 </span></code></pre></div></p>
-<p>Returns <code>201 Created</code> with the created order(s).</p>
+<p>Returns <code>201 Created</code> with the created order(s). The request also accepts optional
+<code>couponCode</code>, <code>usePoints</code>, <code>walletCredit</code> (USD) and <code>giftCardCode</code>. Points/store credit only
+apply when the guest account itself has a balance (normally 0 for new guests); gift cards
+are validated and may surface <code>giftCardError</code> in <code>POST /api/v1/checkout/guest/summary</code>.</p>
 <h3 id="1-manage-shipping-address">1. Manage Shipping Address</h3>
 <ul>
 <li><code>POST /api/v1/checkout/shipping-address</code>: Add a new address.</li>
@@ -2481,7 +2512,12 @@ email already exists the order is claimed by it. Disabled when the <code>guest_c
 <h3 id="4-place-order">4. Place Order</h3>
 <p><code>POST /api/v1/checkout/place-order</code></p>
 <p>Finalizes the purchase and creates order records. Send <code>Idempotency-Key</code> (or the body
-<code>idempotencyKey</code>) to make retries safe; totals are server-validated against database prices.</p>
+<code>idempotencyKey</code>, max 60 characters) to make retries safe; totals are server-validated against
+database prices. Concurrent retries with the same key replay the committed orders (even after
+the cart was consumed), while reusing a key with a changed checkout payload is rejected with
+<code>409 Conflict</code>. Order responses include pricing/tax/coupon/shipping/FX snapshots
+(<code>shippingMethodId</code>, <code>shippingMethodPrice</code>, <code>shippingTaxAmount</code>, <code>couponId</code>,
+<code>couponDiscountAmount</code>, <code>promotionId</code>, <code>promotionDiscountAmount</code>, <code>fxRate</code>).</p>
 <p><strong>Request:</strong>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span>
 </span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">"shippingAddressId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"uuid"</span><span class="p">,</span>
@@ -2501,10 +2537,26 @@ email already exists the order is claimed by it. Disabled when the <code>guest_c
 A list of created orders (split by shop if multi-vendor).</p>
 <h2 id="guest-checkout">Guest Checkout</h2>
 <p><code>POST /api/v1/checkout/guest</code> places an order without an account. It is gated by the <code>guest_checkout</code> feature flag (disabled by default; enable via the super-admin feature-flags API).</p>
-<p>A guest order creates an unverified guest CUSTOMER for the checkout email. If that email later registers and verifies the OTP, the account (and order history) is claimed. Guest orders can be tracked with <code>GET /api/v1/orders/track?orderNumber=...&amp;email=...</code>.</p>
+<p>A guest order creates or reuses an unverified guest CUSTOMER for the checkout email. If the email
+already belongs to a verified or non-guest account, guest checkout is rejected (never silently
+claimed); after the guest email registers and verifies the OTP, that guest account becomes a
+normal account with its order history. Guest orders can be tracked with
+<code>GET /api/v1/orders/track?orderNumber=...&amp;email=...</code>.</p>
+<p>Guest limitations and capabilities:</p>
+<ul>
+<li>Duplicate request items are merged and revalidated against stock; validation failures clean up
+  newly created guest/address/cart rows.</li>
+<li>Same-email guest checkouts are serialized in-process to avoid cart clobbering.</li>
+<li><code>giftCardCode</code> is supported and invalid codes are reported in <code>giftCardError</code> on the quote.</li>
+<li><code>usePoints</code> / <code>walletCredit</code> are passed through but only apply when the guest account has a
+  balance (normally 0); customers with wallets should sign in.</li>
+<li>Shipping methods must be active and non-deleted; shop-scoped methods are only accepted when
+  the cart belongs to that single shop, and shops must be approved.</li>
+</ul>
 <p>Other operations:</p>
 <ul>
-<li><code>POST /api/v1/checkout/guest/summary</code> — Guest checkout quote</li>
+<li><code>POST /api/v1/checkout/guest/summary</code> — Guest checkout quote (coupon per-user usage, eligible
+  line discount allocation, shipping tax and gift card errors match placement)</li>
 </ul>
 
 

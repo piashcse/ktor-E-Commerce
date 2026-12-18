@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -1633,6 +1656,15 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#refund-and-provider-semantics" class="md-nav__link">
+    <span class="md-ellipsis">
+      Refund and provider semantics
+    </span>
+  </a>
   
 </li>
       
@@ -2661,6 +2693,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#refund-and-provider-semantics" class="md-nav__link">
+    <span class="md-ellipsis">
+      Refund and provider semantics
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#endpoint-details" class="md-nav__link">
     <span class="md-ellipsis">
       Endpoint Details
@@ -3123,6 +3164,41 @@
 </tbody>
 </table>
 <hr />
+<h2 id="refund-and-provider-semantics">Refund and provider semantics</h2>
+<ul>
+<li><strong>State machine</strong>: <code>PENDING -&gt; APPROVED | REJECTED</code>, <code>APPROVED -&gt; SHIPPED | REFUNDED | REJECTED</code>,
+  <code>SHIPPED -&gt; REFUNDED</code>; <code>REJECTED</code>/<code>REFUNDED</code> are terminal. Only an admin can move money by
+  transitioning to <code>REFUNDED</code>; sellers can approve/ship/reject.</li>
+<li><strong>Amounts</strong>: <code>refundAmount</code>, <code>refundShippingAmount</code> and <code>refundTaxAmount</code> are capped against the
+  item's net paid amount and the order's shipping/tax. Shipping refunds are reserved across all
+  live statuses (<code>PENDING</code>, <code>APPROVED</code>, <code>SHIPPED</code>) as well as <code>REFUNDED</code>, and concurrent updates
+  serialize on the order row, so two open requests cannot over-reserve shipping.</li>
+<li><strong>ORIGINAL refunds (<code>refundMethod=ORIGINAL</code>)</strong>:</li>
+<li>Orders with a completed online payment (<code>STRIPE</code>, etc.) require a provider-side refund through
+    the matching gateway and provider-owned reference. <code>providerRefundStatus</code> is one of the
+    canonical states <code>processing</code>, <code>pending</code>, <code>succeeded</code>, <code>failed</code> (plus
+    <code>amount_mismatch</code>/<code>currency_mismatch</code> when reconciliation detects a mismatch).</li>
+<li>The attempt is recorded (<code>processing</code>) before the gateway call and the returned
+    <code>providerRefundId</code>/status are persisted immediately. A failed provider result stores <code>failed</code>
+    and the local request stays open; an admin retry reissues with a new idempotency key. A pending
+    provider result keeps the local request open until the signed provider webhook confirms
+    <code>succeeded</code>.</li>
+<li>The refund is <strong>never</strong> marked locally <code>REFUNDED</code> without confirmed provider success. If an
+    online payment exists but the configured gateway/provider reference cannot process the refund,
+    the request fails validation instead of falling back to a local refund.</li>
+<li>Manual/COD/bank-transfer payments have no provider step and may be settled locally/out-of-band.</li>
+<li><strong>BANK_TRANSFER refunds</strong> skip the provider call and are recorded locally.</li>
+<li><strong>Refund webhooks</strong>: <code>refund.updated</code>/<code>charge.refunded</code> deliveries look up the local request by
+  <code>providerRefundId</code> (or bind an in-flight <code>processing</code> attempt) and apply <code>succeeded</code>/<code>failed</code>/
+  <code>pending</code> states idempotently. If the provider refund id is not visible locally yet the webhook
+  stays <code>RECEIVED</code> and returns a retryable <code>500</code>; the provider should retry rather than the event
+  being dropped. Amount/currency mismatches are recorded for review (<code>amount_mismatch</code>/
+  <code>currency_mismatch</code>) and never close the refund as <code>REFUNDED</code>.</li>
+<li><strong>Seller payouts</strong>: a completed refund reverses the payout row/debt using the per-line commission
+  snapshot; fully refunded rows are zeroed, detached from payout requests and marked <code>REFUNDED</code> so
+  settlement cannot resurrect them.</li>
+</ul>
+<hr />
 <h2 id="endpoint-details">Endpoint Details</h2>
 <h3 id="1-refund-evidence">1. Refund evidence</h3>
 <div class="endpoint-header">
@@ -3521,8 +3597,8 @@
 </span><span id="__span-18-4"><a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Authorization: Bearer &lt;admin_token&gt;'</span>
 </span></code></pre></div>
 <h4 id="response_8">Response</h4>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>id,status,amount,currency,createdAt
-</span><span id="__span-19-2"><a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>example-id,PAID,250.00,USD,2024-05-06T12:00:00
+<div class="language-text highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>id,order_number,customer_email,product,status,refund_amount,decision_reason,created_at
+</span><span id="__span-19-2"><a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>example-id,ORD-20240506-0001-A1B2C3D4,jane@example.com,Wireless Headphones,APPROVED,250.00,Policy violation,2024-05-06T12:00:00Z
 </span></code></pre></div>
 <hr />
 <h3 id="12-upload-private-evidence-for-a-refund-request">12. Upload private evidence for a refund request</h3>

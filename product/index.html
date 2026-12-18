@@ -1860,6 +1860,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#catalog-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Catalog behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#error-handling" class="md-nav__link">
     <span class="md-ellipsis">
       Error Handling
@@ -2326,6 +2335,29 @@
   
   <span class="md-ellipsis">
     Inventory Control
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
     
   </span>
   
@@ -3849,6 +3881,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#catalog-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Catalog behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#error-handling" class="md-nav__link">
     <span class="md-ellipsis">
       Error Handling
@@ -4163,6 +4204,12 @@
 </thead>
 <tbody>
 <tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>Yes</td>
+<td>Search term (name, description, search vector, product translations)</td>
+</tr>
+<tr>
 <td><code>categoryId</code></td>
 <td>string</td>
 <td>No</td>
@@ -4184,19 +4231,31 @@
 <td><code>minPrice</code></td>
 <td>number</td>
 <td>No</td>
-<td>Minimum price</td>
+<td>Minimum effective selling price (<code>discountPrice</code> when set, else <code>price</code>)</td>
 </tr>
 <tr>
 <td><code>maxPrice</code></td>
 <td>number</td>
 <td>No</td>
-<td>Maximum price</td>
+<td>Maximum effective selling price</td>
+</tr>
+<tr>
+<td><code>minRating</code></td>
+<td>number</td>
+<td>No</td>
+<td>Minimum rating (0..5)</td>
+</tr>
+<tr>
+<td><code>inStockOnly</code></td>
+<td>boolean</td>
+<td>No</td>
+<td>Only purchasable products (variant-aware stock)</td>
 </tr>
 <tr>
 <td><code>sortBy</code></td>
 <td>string</td>
 <td>No</td>
-<td>price, name, createdAt</td>
+<td>relevance, price, name, createdAt/newest, best-selling, top-rated (Default: relevance)</td>
 </tr>
 <tr>
 <td><code>sortOrder</code></td>
@@ -4208,13 +4267,13 @@
 <td><code>limit</code></td>
 <td>number</td>
 <td>No</td>
-<td>Default: 20</td>
+<td>1..100 (Default: 20)</td>
 </tr>
 <tr>
 <td><code>offset</code></td>
 <td>number</td>
 <td>No</td>
-<td>Default: 0</td>
+<td>&gt;= 0 (Default: 0)</td>
 </tr>
 </tbody>
 </table>
@@ -5101,6 +5160,20 @@
 </span><span id="__span-58-3"><a id="__codelineno-58-3" name="__codelineno-58-3" href="#__codelineno-58-3"></a><span class="p">}</span>
 </span></code></pre></div>
 <hr />
+<h2 id="catalog-behavior-notes">Catalog behavior notes</h2>
+<ul>
+<li><code>POST /api/v1/seller/products</code> and <code>PUT /api/v1/seller/products/{id}</code> honor <code>hotDeal</code> and <code>featured</code> merchant flags.</li>
+<li><code>UpdateProductRequest</code> supports clearing nullable fields with explicit flags: <code>clearSubCategoryId</code>, <code>clearBrandId</code>, <code>clearBarcode</code>, <code>clearWeight</code>, <code>clearDimensions</code>, <code>clearVideoLink</code>, <code>clearDigitalAssetUrl</code>, <code>clearDigitalFileName</code>, plus <code>clearDiscountPrice</code>.</li>
+<li>Product writes validate that the category exists, <code>subCategoryId</code> belongs to <code>categoryId</code>, <code>brandId</code> exists, and image URLs are safe (http/https, site-relative path or safe filename) with at most 10 images.</li>
+<li>Product stock is variant-aware: when a product has variants, <code>stockQuantity</code>/<code>inStock</code>/<code>inStockOnly</code> use ACTIVE variant inventory rows only; otherwise legacy base (<code>variant_id IS NULL</code>) rows are used. Variant rows and base rows are never summed together.</li>
+<li><code>GET /api/v1/products/{id}</code> returns only ACTIVE variants and increments <code>viewCount</code> atomically only after existence/approval validation succeeds (deduplicated per IP/product for 5 minutes).</li>
+<li><code>GET /api/v1/products/suggest</code> escapes LIKE wildcards and returns at most <code>limit</code> combined suggestions.</li>
+<li>Search facets are disjunctive for category/brand/subcategory; <code>minPrice</code>/<code>maxPrice</code> and <code>price</code> sorting use the effective discounted price, and ILIKE matching escapes <code>%</code>, <code>_</code> and <code>\</code>.</li>
+<li>Active shop staff (accepted membership) can manage products and variants for their shop in seller routes, subject to the existing shop-ownership resolution.</li>
+<li>Responses include a deterministic <code>slug</code> (name + id) for SEO/canonical URLs.</li>
+<li>Admin curation/moderation: <code>PUT /api/v1/admin/products/{id}/curation</code> accepts <code>{ "hotDeal": true|false, "featured": true|false, "bestSeller": true|false, "status": "ACTIVE"|"OUT_OF_STOCK" }</code> (at least one field).</li>
+<li>Product category/brand/subcategory/shop-category delete guards ignore soft-deleted products; soft-deleted products can be purged without blocking catalog deletes.</li>
+</ul>
 <h2 id="error-handling">Error Handling</h2>
 <h2 id="public-catalog-and-recommendations">Public catalog and recommendations</h2>
 <table>

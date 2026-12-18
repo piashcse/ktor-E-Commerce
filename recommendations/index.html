@@ -1177,6 +1177,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#endpoint-details" class="md-nav__link">
     <span class="md-ellipsis">
       Endpoint Details
@@ -1642,6 +1651,29 @@
   
   <span class="md-ellipsis">
     Inventory Control
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
     
   </span>
   
@@ -2436,6 +2468,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#endpoint-details" class="md-nav__link">
     <span class="md-ellipsis">
       Endpoint Details
@@ -2606,6 +2647,24 @@
 <li>Only <code>ACTIVE</code>, non-deleted products from <code>APPROVED</code> shops are returned.</li>
 <li><code>limit</code> is clamped to <code>1..50</code> (default <code>10</code>).</li>
 <li>Results are cached for the cache TTL (default 5 minutes).</li>
+</ul>
+<h2 id="behavior-notes">Behavior notes</h2>
+<ul>
+<li>Personalized signals use paid, non-canceled orders only (plus current cart and wishlist). The
+  same list of purchased/cart/wishlist items is excluded from candidate ranking <strong>and</strong> from the
+  best-seller backfill, so already-owned/saved items are never suggested back.</li>
+<li>Personalization ranks by weighted category affinity (purchased 3x, cart 2x, wishlist 1x), brand
+  affinity (4x category weight) and price proximity to the customer's signal average where feasible.</li>
+<li><code>best-sellers</code> ordering/limit is executed in SQL (<code>best_seller</code>, <code>total_sales</code>, <code>rating</code>, <code>id</code>)
+  over ACTIVE, non-deleted products in APPROVED shops; the service no longer loads/sorts the full
+  catalog in memory.</li>
+<li>All limits are normalized to <code>1..50</code> before cache-key construction and ranking. Backfill is bounded
+  by the remaining limit.</li>
+<li>Personalized recommendation caches are invalidated when cart/wishlist items mutate (wishlist
+  mutations call <code>CatalogCache.invalidateUserRecommendations</code>; catalog/order writes invalidate all
+  recommendation caches).</li>
+<li>Personalized responses with no ranking candidates return <code>strategy = "best-sellers"</code>; otherwise
+  <code>strategy = "personalized"</code>.</li>
 </ul>
 <h2 id="endpoint-details">Endpoint Details</h2>
 <h3 id="2-best-seller-recommendations">2. Best-seller recommendations</h3>

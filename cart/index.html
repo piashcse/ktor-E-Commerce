@@ -1806,6 +1806,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2837,6 +2860,10 @@
 
 <h1 id="cart">Cart</h1>
 <p>Manage the authenticated customer's shopping cart, update item quantities, and calculate cart checkout totals.</p>
+<p>Cart lines store only product/variant/quantity; prices, discounts and stock are always resolved
+live from the catalog (price reconciliation happens on every read). Soft-deleted products are
+excluded from cart listings, summaries, subtotals, shop summaries and <code>itemCount</code>. Concurrent
+adds merge into the existing line only after revalidating stock against the combined quantity.</p>
 <hr />
 <h2 id="authentication">Authentication</h2>
 <p>All Cart endpoints require <strong>Bearer JWT access token</strong> authentication for a registered <code>CUSTOMER</code> account:</p>

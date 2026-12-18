@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2695,7 +2718,10 @@ carry <code>Content-Language</code>.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>curl<span class="w"> </span><span class="s1">'http://localhost:8080/api/v1/i18n/messages?locale=es'</span>
 </span></code></pre></div>
 <p>Returns key → translated value for the catalog. Unknown messages fall back to English. Error
-responses (<code>message</code>/<code>title</code>) are translated automatically when the error text is in the catalog.</p>
+responses translate the top-level <code>message</code> when it matches a catalog key or English catalog value
+(locale from <code>?lang=</code>, <code>X-Locale</code> or <code>Accept-Language</code>); field-level validation messages and
+unmapped messages remain in their supplied English text. (<code>message</code> is the only error field;
+there is no <code>title</code>.)</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>curl<span class="w"> </span><span class="s1">'http://localhost:8080/api/v1/i18n/locales'</span>
 </span></code></pre></div>
 <h2 id="localized-checkout">Localized checkout</h2>

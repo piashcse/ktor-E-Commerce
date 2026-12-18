@@ -1259,6 +1259,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#category-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Category behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#error-handling" class="md-nav__link">
     <span class="md-ellipsis">
       Error Handling
@@ -1819,6 +1828,29 @@
   
   <span class="md-ellipsis">
     Inventory Control
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
     
   </span>
   
@@ -2787,6 +2819,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#category-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Category behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#error-handling" class="md-nav__link">
     <span class="md-ellipsis">
       Error Handling
@@ -3189,6 +3230,12 @@ public listing endpoint is unauthenticated; create/update/delete and image uploa
 <div class="language-json highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="s2">"75b44e08-2c94-438f-b500-b204c7c90cca"</span>
 </span></code></pre></div>
 <hr />
+<h2 id="category-behavior-notes">Category behavior notes</h2>
+<ul>
+<li>Category names are unique case-insensitively on create and rename (renaming to the same name is allowed).</li>
+<li>Category image must be a valid image URL/path; responses include a deterministic <code>slug</code>.</li>
+<li>Delete is blocked with <code>409 Conflict</code> while subcategories or non-deleted products still reference the category; soft-deleted products do not block deletion.</li>
+</ul>
 <h2 id="error-handling">Error Handling</h2>
 <p>This API follows industry-standard error handling patterns (Stripe, GitHub, OpenAI):</p>
 <h3 id="success-responses">Success Responses</h3>

@@ -1593,6 +1593,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2412,7 +2435,7 @@
 <h1 id="api-contracts">API Contracts</h1>
 <h2 id="versioning">Versioning</h2>
 <p>All business endpoints are under <code>/api/v1</code>. Health and metrics endpoints are unversioned (<code>/health*</code>, <code>/metrics</code>). Breaking changes require a new version prefix; additive fields and new optional query parameters do not.</p>
-<p>The generated OpenAPI document is the machine-readable contract. Use <code>/swagger</code> for interactive exploration.</p>
+<p>The generated OpenAPI document is the machine-readable contract; it is generated at runtime from the route tree and served at <code>/swagger/documentation.yaml</code> (no committed static YAML file). Use <code>/swagger</code> for interactive exploration.</p>
 <h2 id="success-responses">Success responses</h2>
 <ul>
 <li><code>200 OK</code> with the resource or list payload.</li>
@@ -2422,28 +2445,29 @@
 </ul>
 <p>Lists use the pagination envelope <code>{ "data": [...], "metadata": { ... } }</code> for endpoints that return paginated results; single resources are returned directly.</p>
 <h2 id="errors">Errors</h2>
-<p>Every failure uses the <code>ApiError</code> shape (<code>message</code>, <code>code</code>, optional <code>errors</code>/<code>requestId</code>, plus RFC 9457 aliases). See <a href="../errors/">Error Handling</a> for the schema and status mapping. Validation and business-rule failures both use <code>400</code>; there is no <code>422</code> mapping.</p>
+<p>Every failure uses the <code>ApiError</code> shape (<code>message</code>, <code>code</code>, optional <code>errors</code>/<code>requestId</code>, plus RFC 9457 aliases). See <a href="../errors/">Error Handling</a> for the schema and status mapping. Validation and business-rule failures both use <code>400</code>; there is no <code>422</code> mapping. Unexpected server failures use <code>500</code> with <code>code: "INTERNAL"</code>.</p>
 <h2 id="idempotency">Idempotency</h2>
 <p>Mutating endpoints that can be retried safely accept an <code>Idempotency-Key</code> header:</p>
 <ul>
-<li>order placement/checkout</li>
-<li>payment creation and confirmation</li>
-<li>refunds</li>
-<li>payout requests</li>
-<li>B2B invoice settlement</li>
+<li>order placement/checkout (including guest checkout)</li>
+<li>payment intent creation</li>
+<li>seller payout requests</li>
+<li>POS sales and shipment label purchase</li>
+<li>shipping label creation (body <code>idempotencyKey</code> fallback)</li>
 </ul>
-<p>Reuse the same key when retrying the same logical operation. A different payload with the same key is a client error. Keys are scoped per user where the endpoint is user-scoped.</p>
+<p>Reuse the same key when retrying the same logical operation. A different payload with the same key is a client error. Keys are scoped per user/shop where the endpoint is scoped; header values are capped (checkout/order keys at 60 characters, payment/payout keys at 100). Refund, RMA and B2B endpoints do not currently honor <code>Idempotency-Key</code> and rely on their state-transition guards instead.</p>
 <h2 id="authentication">Authentication</h2>
 <ul>
 <li><code>Authorization: Bearer &lt;jwt&gt;</code> for user, seller and admin endpoints.</li>
-<li>API keys use the <code>X-API-Key</code> header and are scope-checked like roles.</li>
+<li>Scoped API keys use the same bearer scheme: <code>Authorization: Bearer &lt;apiKey&gt;</code> (not <code>X-API-Key</code>) and are scope-checked like roles.</li>
 <li>Webhooks are public but verified with the provider signature header (<code>Stripe-Signature</code>, <code>X-Webhook-Signature</code>, <code>X-Carrier-Signature</code>).</li>
 </ul>
 <h2 id="pagination-and-filtering">Pagination and filtering</h2>
 <ul>
-<li><code>limit</code> and <code>offset</code> are the canonical parameters (<code>page</code>/<code>size</code> aliases may be accepted on some endpoints).</li>
-<li>Response metadata includes total count and current page information where supported.</li>
-<li>Unknown query parameters are ignored; invalid values return <code>400</code>.</li>
+<li>When <code>page</code>/<code>perPage</code> are present they take precedence; otherwise <code>limit</code>/<code>offset</code> are used. Both parameter families are supported on paginated endpoints.</li>
+<li>Malformed (non-numeric) pagination values return <code>400</code>; numeric values outside safe bounds are clamped (<code>perPage</code>/<code>limit</code> to 1..100, <code>page</code> to &gt;= 1, offset to &lt;= 10000).</li>
+<li>Response metadata includes total count, current page/perPage and hasNext/hasPrev where supported.</li>
+<li>Unknown query parameters are ignored.</li>
 </ul>
 <h2 id="event-catalog">Event catalog</h2>
 <p>Durable outbox event types (stable strings; do not rename without a migration/version):</p>

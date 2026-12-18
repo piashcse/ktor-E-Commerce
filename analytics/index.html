@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2499,7 +2522,11 @@
 funnel stage.</p>
 <p>Ingestion is skipped when <code>consent</code> is <code>false</code> or the request is identified as bot/crawler traffic
 (common bot user agents). Rejected events return <code>{ "accepted": 0, "rejected": N }</code> so storefronts
-can treat this as a successful no-op.</p>
+can treat this as a successful no-op. Batches are capped at 50 events and 100 KB aggregate metadata.
+Each event is validated independently: <code>sessionId</code> 1..100 chars, <code>value</code> between <code>0</code> and
+<code>1,000,000,000</code>, 3-letter ISO currency, <code>occurredAt</code> parseable and within the last year / 5 minutes
+of clock skew, and product/order references must exist. Invalid events increment <code>rejected</code> without
+failing the rest of the batch.</p>
 <h3 id="2-funnel">2. Funnel</h3>
 <div class="endpoint-header">
   <span class="method-badge get">GET</span>
@@ -2519,7 +2546,9 @@ can treat this as a successful no-op.</p>
 </span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">  </span><span class="nt">"overallConversion"</span><span class="p">:</span><span class="w"> </span><span class="mf">4.5</span>
 </span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="p">}</span>
 </span></code></pre></div>
-<p><code>purchase</code> counts paid, non-canceled orders in the range.</p>
+<p>Each stage is ordered (session sets are intersected with the prior stage); <code>purchase</code> counts paid,
+non-canceled orders in the range whose <code>attributionSessionId</code> also reached <code>checkout_start</code> in the
+range, so funnel conversion can never exceed 100%.</p>
 <h3 id="3-attribution">3. Attribution</h3>
 <div class="endpoint-header">
   <span class="method-badge get">GET</span>
@@ -2543,7 +2572,8 @@ can treat this as a successful no-op.</p>
 </span><span id="__span-2-15"><a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="w">  </span><span class="nt">"totalRevenueUsd"</span><span class="p">:</span><span class="w"> </span><span class="s2">"1200.00"</span>
 </span><span id="__span-2-16"><a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a><span class="p">}</span>
 </span></code></pre></div>
-<p>Revenue is normalized to USD via the order FX rate.</p>
+<p><code>revenue</code> is the nominal sum of order totals (orders may span currencies); <code>revenueUsd</code> and
+<code>totalRevenueUsd</code> are normalized to USD via each order's stored FX rate.</p>
 <h3 id="4-product-conversion">4. Product conversion</h3>
 <div class="endpoint-header">
   <span class="method-badge get">GET</span>
@@ -2551,10 +2581,13 @@ can treat this as a successful no-op.</p>
 </div>
 
 <ul>
-<li><code>addToCart</code> — distinct <code>ADD_TO_CART</code> events</li>
+<li><code>views</code> — distinct sessions with <code>PRODUCT_VIEW</code></li>
+<li><code>addToCart</code> — distinct sessions with <code>ADD_TO_CART</code></li>
 <li><code>purchases</code> — units in paid orders</li>
-<li><code>conversionRate</code> — purchases / views</li>
-<li><code>revenue</code> — paid-order item revenue (USD)</li>
+<li><code>conversionRate</code> — distinct purchasing sessions (by order attribution session, falling back to
+  order id) / <code>views</code>, capped at 100%</li>
+<li><code>revenue</code> — net paid-order item revenue in USD: <code>(total − line discount − refunded amount)</code> using
+  the order's stored FX rate (fully refunded orders excluded).</li>
 </ul>
 <h2 id="checkout-attribution">Checkout attribution</h2>
 <p><code>CheckoutRequest</code> accepts an optional first-touch attribution block:</p>

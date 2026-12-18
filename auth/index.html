@@ -1950,14 +1950,20 @@
   
 </li>
         
-          <li class="md-nav__item">
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#administrative-user-management-guidelines" class="md-nav__link">
     <span class="md-ellipsis">
       Administrative User Management Guidelines
     </span>
   </a>
   
-</li>
+    <nav class="md-nav" aria-label="Administrative User Management Guidelines">
+      <ul class="md-nav__list">
         
           <li class="md-nav__item">
   <a href="#role-management" class="md-nav__link">
@@ -2698,6 +2704,29 @@
   
   <span class="md-ellipsis">
     Inventory Control
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
     
   </span>
   
@@ -4593,14 +4622,20 @@
   
 </li>
         
-          <li class="md-nav__item">
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#administrative-user-management-guidelines" class="md-nav__link">
     <span class="md-ellipsis">
       Administrative User Management Guidelines
     </span>
   </a>
   
-</li>
+    <nav class="md-nav" aria-label="Administrative User Management Guidelines">
+      <ul class="md-nav__list">
         
           <li class="md-nav__item">
   <a href="#role-management" class="md-nav__link">
@@ -4734,6 +4769,12 @@
 </tr>
 <tr>
 <td><span class="method-badge post">POST</span></td>
+<td><code>/api/v1/auth/mfa/recovery-codes</code></td>
+<td>Regenerate MFA recovery codes (password step-up)</td>
+<td>Yes</td>
+</tr>
+<tr>
+<td><span class="method-badge post">POST</span></td>
 <td><code>/api/v1/auth/social/google</code></td>
 <td>Google social login with an ID token</td>
 <td>No</td>
@@ -4834,6 +4875,12 @@
 <td>Admin: clear login and OTP lockouts</td>
 <td>Yes</td>
 </tr>
+<tr>
+<td><span class="method-badge post">POST</span></td>
+<td><code>/api/v1/admin/users/{id}/mfa/reset</code></td>
+<td>Admin: reset a user's MFA and revoke sessions</td>
+<td>Yes</td>
+</tr>
 </tbody>
 </table>
 <hr />
@@ -4918,7 +4965,7 @@
 </span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">  </span><span class="p">},</span>
 </span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">  </span><span class="nt">"accessToken"</span><span class="p">:</span><span class="w"> </span><span class="s2">"eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9..."</span><span class="p">,</span>
 </span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">  </span><span class="nt">"refreshToken"</span><span class="p">:</span><span class="w"> </span><span class="s2">"a1b2c3d4-e5f6-7890-abcd-ef1234567890"</span><span class="p">,</span>
-</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="w">  </span><span class="nt">"expiresIn"</span><span class="p">:</span><span class="w"> </span><span class="mi">86400</span>
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="w">  </span><span class="nt">"expiresIn"</span><span class="p">:</span><span class="w"> </span><span class="mi">900</span>
 </span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="p">}</span>
 </span></code></pre></div>
 <h4 id="error-responses">Error Responses</h4>
@@ -5114,7 +5161,7 @@
 <td>User's email address</td>
 </tr>
 <tr>
-<td><code>otp</code></td>
+<td><code>verificationCode</code></td>
 <td>string</td>
 <td>Yes</td>
 <td>Verification code from email</td>
@@ -5140,7 +5187,7 @@
 </span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">'{</span>
 </span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="s1">    "email": "piash@gmail.com",</span>
-</span><span id="__span-10-7"><a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="s1">    "otp": "9889",</span>
+</span><span id="__span-10-7"><a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="s1">    "verificationCode": "9889",</span>
 </span><span id="__span-10-8"><a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="s1">    "newPassword": "Str0ng!NewPass",</span>
 </span><span id="__span-10-9"><a id="__codelineno-10-9" name="__codelineno-10-9" href="#__codelineno-10-9"></a><span class="s1">    "userType": "customer"</span>
 </span><span id="__span-10-10"><a id="__codelineno-10-10" name="__codelineno-10-10" href="#__codelineno-10-10"></a><span class="s1">  }'</span>
@@ -5190,11 +5237,11 @@
 <div class="language-json highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="p">{</span>
 </span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">  </span><span class="nt">"accessToken"</span><span class="p">:</span><span class="w"> </span><span class="s2">"eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9..."</span><span class="p">,</span>
 </span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="w">  </span><span class="nt">"refreshToken"</span><span class="p">:</span><span class="w"> </span><span class="s2">"b2c3d4e5-f6g7-8901-bcde-fg2345678901"</span><span class="p">,</span>
-</span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="w">  </span><span class="nt">"expiresIn"</span><span class="p">:</span><span class="w"> </span><span class="mi">86400</span>
+</span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="w">  </span><span class="nt">"expiresIn"</span><span class="p">:</span><span class="w"> </span><span class="mi">900</span>
 </span><span id="__span-13-5"><a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="p">}</span>
 </span></code></pre></div>
 <h4 id="error-responses_1">Error Responses</h4>
-<p><strong>Invalid/Expired Token (404):</strong>
+<p><strong>Invalid/Expired/Revoked Token (401):</strong>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="p">{</span>
 </span><span id="__span-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="w">  </span><span class="nt">"message"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Invalid or expired refresh token"</span>
 </span><span id="__span-14-3"><a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="p">}</span>
@@ -5242,7 +5289,7 @@
 <td><code>refreshToken</code></td>
 <td>string</td>
 <td>No</td>
-<td>Specific refresh token to revoke (if empty, all user tokens revoked)</td>
+<td>Specific refresh token to revoke. If omitted/empty, logout-all revokes every refresh token and bumps <code>tokenVersion</code> (all access tokens become invalid).</td>
 </tr>
 </tbody>
 </table>
@@ -5541,10 +5588,13 @@
 </tr>
 </tbody>
 </table>
+<p>Password re-authentication is required.</p>
 <h4 id="request_11">Request</h4>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a>curl<span class="w"> </span>-X<span class="w"> </span><span class="s1">'POST'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-25-2"><a id="__codelineno-25-2" name="__codelineno-25-2" href="#__codelineno-25-2"></a><span class="w">  </span><span class="s1">'http://localhost:8080/api/v1/auth/mfa/setup'</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-25-3"><a id="__codelineno-25-3" name="__codelineno-25-3" href="#__codelineno-25-3"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Authorization: Bearer eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9...'</span>
+</span><span id="__span-25-3"><a id="__codelineno-25-3" name="__codelineno-25-3" href="#__codelineno-25-3"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Authorization: Bearer eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9...'</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-25-4"><a id="__codelineno-25-4" name="__codelineno-25-4" href="#__codelineno-25-4"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-25-5"><a id="__codelineno-25-5" name="__codelineno-25-5" href="#__codelineno-25-5"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">'{ "password": "current-password" }'</span>
 </span></code></pre></div>
 <h4 id="response_11">Response</h4>
 <p><strong>Status: 200 OK</strong></p>
@@ -5576,6 +5626,12 @@
 <td>Yes</td>
 <td>6-digit TOTP code from the authenticator app</td>
 </tr>
+<tr>
+<td><code>password</code></td>
+<td>string</td>
+<td>Yes</td>
+<td>Current account password (step-up)</td>
+</tr>
 </tbody>
 </table>
 <h4 id="request_12">Request</h4>
@@ -5583,11 +5639,11 @@
 </span><span id="__span-27-2"><a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a><span class="w">  </span><span class="s1">'http://localhost:8080/api/v1/auth/mfa/enable'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-27-3"><a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Authorization: Bearer eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9...'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-27-4"><a id="__codelineno-27-4" name="__codelineno-27-4" href="#__codelineno-27-4"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-27-5"><a id="__codelineno-27-5" name="__codelineno-27-5" href="#__codelineno-27-5"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">'{ "code": "123456" }'</span>
+</span><span id="__span-27-5"><a id="__codelineno-27-5" name="__codelineno-27-5" href="#__codelineno-27-5"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">'{ "code": "123456", "password": "current-password" }'</span>
 </span></code></pre></div>
 <h4 id="response_12">Response</h4>
 <p><strong>Status: 200 OK</strong></p>
-<div class="language-json highlight"><pre><span></span><code><span id="__span-28-1"><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a><span class="p">{</span><span class="w"> </span><span class="nt">"message"</span><span class="p">:</span><span class="w"> </span><span class="s2">"MFA enabled"</span><span class="w"> </span><span class="p">}</span>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-28-1"><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a><span class="p">{</span><span class="w"> </span><span class="nt">"message"</span><span class="p">:</span><span class="w"> </span><span class="s2">"MFA enabled"</span><span class="p">,</span><span class="w"> </span><span class="nt">"recoveryCodes"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"ABCD-EFGH"</span><span class="p">,</span><span class="w"> </span><span class="s2">"..."</span><span class="p">]</span><span class="w"> </span><span class="p">}</span>
 </span></code></pre></div>
 <hr />
 <h3 id="14-disable-mfa">14. Disable MFA</h3>
@@ -5612,6 +5668,12 @@
 <td>Yes</td>
 <td>6-digit TOTP code from the authenticator app</td>
 </tr>
+<tr>
+<td><code>password</code></td>
+<td>string</td>
+<td>Yes</td>
+<td>Current account password (step-up)</td>
+</tr>
 </tbody>
 </table>
 <h4 id="request_13">Request</h4>
@@ -5619,7 +5681,7 @@
 </span><span id="__span-29-2"><a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a><span class="w">  </span><span class="s1">'http://localhost:8080/api/v1/auth/mfa/disable'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-29-3"><a id="__codelineno-29-3" name="__codelineno-29-3" href="#__codelineno-29-3"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Authorization: Bearer eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9...'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-29-4"><a id="__codelineno-29-4" name="__codelineno-29-4" href="#__codelineno-29-4"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-29-5"><a id="__codelineno-29-5" name="__codelineno-29-5" href="#__codelineno-29-5"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">'{ "code": "123456" }'</span>
+</span><span id="__span-29-5"><a id="__codelineno-29-5" name="__codelineno-29-5" href="#__codelineno-29-5"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">'{ "code": "123456", "password": "current-password" }'</span>
 </span></code></pre></div>
 <h4 id="response_13">Response</h4>
 <p><strong>Status: 200 OK</strong></p>
@@ -5635,9 +5697,12 @@
 <div class="language-json highlight"><pre><span></span><code><span id="__span-31-1"><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a><span class="p">{</span><span class="w"> </span><span class="nt">"idToken"</span><span class="p">:</span><span class="w"> </span><span class="s2">"google-id-token"</span><span class="p">,</span><span class="w"> </span><span class="nt">"mfaCode"</span><span class="p">:</span><span class="w"> </span><span class="s2">"123456"</span><span class="w"> </span><span class="p">}</span>
 </span></code></pre></div>
 <p><code>mfaCode</code> is required when the linked account has TOTP MFA enabled.</p>
-<p>The server verifies the token through Google's <code>tokeninfo</code> endpoint and checks:</p>
+<p>The server verifies the token signature against Google's JWKS (cached) or, for opaque/test tokens,
+through Google's <code>tokeninfo</code> endpoint, and checks:</p>
 <ul>
+<li><code>iss</code> is <code>accounts.google.com</code> or <code>https://accounts.google.com</code></li>
 <li><code>aud</code> matches <code>GOOGLE_CLIENT_ID</code></li>
+<li><code>azp</code> (when present) matches <code>GOOGLE_CLIENT_ID</code></li>
 <li><code>email_verified = true</code></li>
 <li><code>exp</code> is in the future</li>
 </ul>
@@ -5661,8 +5726,10 @@ login.</p>
 </span><span id="__span-33-4"><a id="__codelineno-33-4" name="__codelineno-33-4" href="#__codelineno-33-4"></a><span class="w">  </span><span class="nt">"publicKey"</span><span class="p">:</span><span class="w"> </span><span class="s2">"base64-spki-public-key"</span><span class="p">,</span>
 </span><span id="__span-33-5"><a id="__codelineno-33-5" name="__codelineno-33-5" href="#__codelineno-33-5"></a><span class="w">  </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Laptop"</span><span class="p">,</span>
 </span><span id="__span-33-6"><a id="__codelineno-33-6" name="__codelineno-33-6" href="#__codelineno-33-6"></a><span class="w">  </span><span class="nt">"transports"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"internal"</span><span class="p">],</span>
-</span><span id="__span-33-7"><a id="__codelineno-33-7" name="__codelineno-33-7" href="#__codelineno-33-7"></a><span class="w">  </span><span class="nt">"password"</span><span class="p">:</span><span class="w"> </span><span class="s2">"current-password"</span>
-</span><span id="__span-33-8"><a id="__codelineno-33-8" name="__codelineno-33-8" href="#__codelineno-33-8"></a><span class="p">}</span>
+</span><span id="__span-33-7"><a id="__codelineno-33-7" name="__codelineno-33-7" href="#__codelineno-33-7"></a><span class="w">  </span><span class="nt">"password"</span><span class="p">:</span><span class="w"> </span><span class="s2">"current-password"</span><span class="p">,</span>
+</span><span id="__span-33-8"><a id="__codelineno-33-8" name="__codelineno-33-8" href="#__codelineno-33-8"></a><span class="w">  </span><span class="nt">"authenticatorData"</span><span class="p">:</span><span class="w"> </span><span class="s2">"base64url-authenticator-data"</span><span class="p">,</span>
+</span><span id="__span-33-9"><a id="__codelineno-33-9" name="__codelineno-33-9" href="#__codelineno-33-9"></a><span class="w">  </span><span class="nt">"attestationObject"</span><span class="p">:</span><span class="w"> </span><span class="s2">"base64url-attestation-object"</span>
+</span><span id="__span-33-10"><a id="__codelineno-33-10" name="__codelineno-33-10" href="#__codelineno-33-10"></a><span class="p">}</span>
 </span></code></pre></div>
 <p>Passkey registration and deletion require step-up re-authentication. Supply the current password,
 or the current TOTP <code>mfaCode</code> when MFA is enabled. Accounts with MFA must supply a valid MFA code.</p>
@@ -5686,9 +5753,13 @@ or the current TOTP <code>mfaCode</code> when MFA is enabled. Accounts with MFA 
 </span></code></pre></div>
 <p>Validation:</p>
 <ul>
+<li>registration requires authenticator proof (<code>attestationObject</code>, or <code>authenticatorData</code> when
+  attestation is not supplied); <code>rpIdHash</code>, UP/UV flags and attested credential ID/COSE P-256
+  public key are parsed and matched against the request, and supported attestation statements
+  (<code>none</code>, <code>packed</code>) are verified</li>
 <li>challenge is single-use and expires after 5 minutes</li>
 <li>ceremony type (<code>webauthn.create</code> / <code>webauthn.get</code>) and origin must match</li>
-<li>ES256 signatures are verified against the stored SPKI public key</li>
+<li>ES256 signatures are verified against the stored P-256 SPKI public key before MFA step consumption</li>
 <li>credentials are scoped to the owning user</li>
 <li>when <code>WEBAUTHN_REQUIRE_UV=true</code>, the authenticator must assert user verification (UV)</li>
 <li>passkey changes require recent password/MFA re-authentication</li>
@@ -5707,10 +5778,11 @@ or the current TOTP <code>mfaCode</code> when MFA is enabled. Accounts with MFA 
 </span><span id="__span-37-4"><a id="__codelineno-37-4" name="__codelineno-37-4" href="#__codelineno-37-4"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">'{"password":"current-password"}'</span>
 </span></code></pre></div>
 <p>Passkey login returns the same access/refresh token pair as password login. When the account has
-TOTP MFA enabled, <code>mfaCode</code> is required. The authenticator RP-ID hash, user-presence flag and
-signature counter are validated; a counter regression is rejected. Attestation statement
-verification is intentionally left to the relying-party deployment; this API stores the registered
-SPKI key and verifies assertions.</p>
+TOTP MFA enabled, <code>mfaCode</code> (or a recovery code) is required and shares the same failure lockout as
+password login. The authenticator RP-ID hash, user-presence/user-verification flags and signature
+counter are validated, and the assertion is verified before the MFA step is consumed; a counter
+regression is rejected. Unknown emails receive a synthetic challenge with an empty
+<code>allowCredentials</code> list to avoid account enumeration (login remains email-first).</p>
 <hr />
 <h2 id="administrative-auth-endpoints">Administrative Auth Endpoints</h2>
 <h3 id="administrative-auth-endpoints-table">Administrative Auth Endpoints Table</h3>
@@ -6249,9 +6321,15 @@ SPKI key and verifies assertions.</p>
 <hr />
 <h2 id="security-features">Security Features</h2>
 <h3 id="rate-limiting">Rate Limiting</h3>
-<p>Auth endpoints (<code>login</code>, <code>register</code>, <code>forgot-password</code>, <code>reset-password</code>) are rate-limited to <strong>5 requests per 10 minutes</strong> per IP address. Exceeding this limit returns a <code>429 Too Many Requests</code> response.</p>
+<p>Auth/security endpoints are rate-limited per zone (defaults, configurable via <code>RATE_LIMIT_*</code>):
+auth endpoints (<code>5/10m</code>), OTP verification/registration (<code>10/10m</code>), refresh-token (<code>10/10m</code>),
+ordinary writes (<code>30/1m</code>), search (<code>60/1m</code>), and admin writes (<code>100/1m</code>). Exceeding a limit returns
+<code>429 Too Many Requests</code>.</p>
 <h3 id="account-lockout">Account Lockout</h3>
-<p>After <strong>5 consecutive failed login attempts</strong>, the account is automatically locked for <strong>30 minutes</strong>. The login response includes remaining attempts count until the lockout is triggered.</p>
+<p>After <strong>5 consecutive failed login attempts per account</strong> (and per IP), the account is locked for
+<strong>30 minutes</strong>. Failed MFA/recovery-code attempts count toward the same lockout across password,
+Google social login and passkey login. Login responses include the remaining attempts count until
+the lockout is triggered. Timed-out locks decay and reset rather than staying saturated.</p>
 <h3 id="password-strength">Password Strength</h3>
 <p>All passwords must meet the following criteria:
 - Minimum 8 characters
@@ -6263,25 +6341,37 @@ SPKI key and verifies assertions.</p>
 <ul>
 <li>RFC 6238 TOTP with SHA-1, 6 digits and a 30-second period</li>
 <li>One time step of clock drift is accepted in either direction</li>
-<li>The secret is generated server-side and stored AES-GCM encrypted (<code>MFA_ENCRYPTION_KEY</code>, falling
-  back to <code>JWT_SECRET</code> in development); enable/disable requires a valid code</li>
-<li>A TOTP time step can only be used once, preventing code replay within the 30-second window</li>
-<li>When MFA is enabled, login must include <code>mfaCode</code></li>
+<li>The secret is stored AES-GCM encrypted with key-id versioning (<code>MFA_ENCRYPTION_KEY</code>, optional
+  <code>MFA_ENCRYPTION_KEY_ID</code> and <code>MFA_ENCRYPTION_PREVIOUS_KEYS</code> for rotation); when no dedicated key is
+  configured a warning is logged and a fallback is derived from <code>JWT_SECRET</code></li>
+<li><code>mfa/setup</code>, <code>mfa/enable</code> and <code>mfa/disable</code> require the current password for step-up</li>
+<li>A TOTP time step can only be used once, enforced atomically at login/social/passkey/re-auth</li>
+<li>When MFA is enabled, login must include <code>mfaCode</code> (6-digit TOTP or a single-use recovery code)</li>
 <li>Missing code returns <code>401 MFA_REQUIRED</code>; an incorrect code returns <code>401 INVALID_MFA_CODE</code></li>
 <li>Failed MFA attempts count toward the same 5-attempt lockout as bad passwords</li>
+<li>Enabling MFA returns one-time recovery codes; <code>POST /api/v1/auth/mfa/recovery-codes</code> regenerates
+  them after password step-up. Administrators can reset a user's MFA via
+  <code>POST /api/v1/admin/users/{id}/mfa/reset</code>, which revokes that user's sessions and API keys.</li>
 </ul>
 <h3 id="refresh-token-security">Refresh Token Security</h3>
 <ul>
 <li>Refresh tokens are hashed before storage (SHA-256)</li>
 <li>Tokens expire after 7 days</li>
-<li>Each token refresh automatically revokes the old token and issues a new pair</li>
-<li>Logout revokes all user refresh tokens</li>
+<li>Each refresh rotates the token within a session family; reusing an already-rotated token revokes
+  only that family. Explicitly revoked tokens (logout) are rejected without killing sibling
+  sessions.</li>
+<li>Refresh reuse detection commits its revocation before returning <code>401</code></li>
+<li>Logout with a <code>refreshToken</code> revokes that user's matching refresh token only (and the current
+  access token is blacklisted); logout without a body is logout-all: every refresh token is revoked
+  and <code>tokenVersion</code> is bumped so all access tokens are rejected. Machine API keys are not
+  deactivated by logout-all.</li>
+<li>Access-token blacklist rows are purged after expiry and inserted conflict-safely.</li>
 </ul>
-<h3 id="administrative-user-management-guidelines">Administrative User Management Guidelines</h3>
+<h2 id="administrative-user-management-guidelines">Administrative User Management Guidelines</h2>
 <h3 id="role-management">Role Management</h3>
 <ul>
 <li>Admin endpoints require both an <code>ADMIN</code> account and the relevant permission.</li>
-<li>User type changes update the linked platform role assignment.</li>
+<li>User type changes update the linked platform role assignment in the same transaction and revoke existing sessions/API keys.</li>
 <li>Deactivated users cannot log in but their data remains intact.</li>
 <li>Activation restores account access; roles remain assigned.</li>
 <li>Role and permission management lives under <code>/api/v1/admin/rbac/*</code>; see <a href="../rbac/">RBAC</a>.</li>

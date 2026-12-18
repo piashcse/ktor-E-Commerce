@@ -1635,6 +1635,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2532,7 +2555,11 @@
 </span></code></pre></div>
 <p>Scopes accept the stable permission codes (<code>order:manage</code>, <code>inventory:manage</code>) or legacy
 <code>Permission</code> enum names (<code>ORDER_MANAGE</code>, <code>INVENTORY_MANAGE</code>). Codes are preferred.</p>
-<p>The plaintext <code>key</code> is returned <strong>only once</strong> in <code>ApiKeyCreatedResponse</code>.</p>
+<p>The plaintext <code>key</code> is returned <strong>only once</strong> in <code>ApiKeyCreatedResponse</code> together with <code>id</code>,
+<code>name</code>, <code>prefix</code>, <code>scopes</code> and <code>createdAt</code>. List responses return metadata only (<code>id</code>, <code>name</code>,
+<code>prefix</code>, <code>scopes</code>, <code>isActive</code>, <code>lastUsedAt</code>, <code>expiresAt</code>, <code>createdAt</code>) and never the secret.</p>
+<p>Keys are rejected on unmapped seller routes (fail closed), and scope checks still require the key's
+account type to satisfy the route's role gate (e.g. a SELLER key on seller routes).</p>
 <h2 id="effective-permissions">Effective permissions</h2>
 <p>A key can only receive scopes the owner currently holds. Scopes are re-checked against the
 owner's <strong>effective permissions</strong> on every authenticated request, so a role change narrows an
@@ -2597,11 +2624,11 @@ returns:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="p">{</span>
 </span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">  </span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"6c5078d3-f8e3-4c88-9afe-48b5423c664f"</span><span class="p">,</span>
 </span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="w">  </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Example"</span><span class="p">,</span>
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="w">  </span><span class="nt">"prefix"</span><span class="p">:</span><span class="w"> </span><span class="s2">"string"</span><span class="p">,</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="w">  </span><span class="nt">"prefix"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ek_0123456789ab"</span><span class="p">,</span>
 </span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="w">  </span><span class="nt">"scopes"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="w">    </span><span class="s2">"string"</span>
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="w">    </span><span class="s2">"order:manage"</span>
 </span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="w">  </span><span class="p">],</span>
-</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="w">  </span><span class="nt">"key"</span><span class="p">:</span><span class="w"> </span><span class="s2">"pending-orders"</span><span class="p">,</span>
+</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="w">  </span><span class="nt">"key"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ek_0123456789abcdef..."</span><span class="p">,</span>
 </span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a><span class="w">  </span><span class="nt">"createdAt"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2024-05-06T12:00:00"</span>
 </span><span id="__span-6-10"><a id="__codelineno-6-10" name="__codelineno-6-10" href="#__codelineno-6-10"></a><span class="p">}</span>
 </span></code></pre></div>

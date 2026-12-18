@@ -1286,9 +1286,18 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#query-parameters" class="md-nav__link">
+  <a href="#body-or-query-parameters" class="md-nav__link">
     <span class="md-ellipsis">
-      Query Parameters
+      Body or Query Parameters
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#validation" class="md-nav__link">
+    <span class="md-ellipsis">
+      Validation
     </span>
   </a>
   
@@ -1918,6 +1927,29 @@
   
   <span class="md-ellipsis">
     Inventory Control
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
     
   </span>
   
@@ -2798,9 +2830,18 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#query-parameters" class="md-nav__link">
+  <a href="#body-or-query-parameters" class="md-nav__link">
     <span class="md-ellipsis">
-      Query Parameters
+      Body or Query Parameters
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#validation" class="md-nav__link">
+    <span class="md-ellipsis">
+      Validation
     </span>
   </a>
   
@@ -3096,7 +3137,7 @@
 <h1 id="review-rating">Review Rating</h1>
 <p>Product reviews, ratings, helpful votes, images and moderation.</p>
 <h2 id="authentication">Authentication</h2>
-<p>All Review Rating endpoints require Bearer token authentication. Include the access token in the Authorization header:</p>
+<p>Public review listing and rating summary endpoints (<code>GET /api/v1/reviews</code>, <code>GET /api/v1/reviews/summary</code>) require no authentication. Customer write endpoints require a customer Bearer token; admin routes require an admin token. Include the access token in the Authorization header:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>Authorization: Bearer &lt;your_access_token&gt;
 </span></code></pre></div>
 <h3 id="review-rating-endpoints">Review Rating Endpoints</h3>
@@ -3217,27 +3258,11 @@
 </tbody>
 </table>
 <h4 id="headers">Headers</h4>
-<table>
-<thead>
-<tr>
-<th>Header</th>
-<th>Value</th>
-<th>Required</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>Authorization</code></td>
-<td><code>Bearer &lt;access_token&gt;</code></td>
-<td>Yes</td>
-</tr>
-</tbody>
-</table>
+<p>None. This endpoint is public.</p>
 <h4 id="request">Request</h4>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>curl<span class="w"> </span>-X<span class="w"> </span><span class="s1">'GET'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="s1">'http://localhost:8080/api/v1/reviews?productId=cbd630f6-bf9f-48ad-ac51-f806807d99fd&amp;limit=10'</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'accept: application/json'</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Authorization: Bearer eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9...'</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'accept: application/json'</span>
 </span></code></pre></div>
 <h4 id="response">Response</h4>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span>
@@ -3284,13 +3309,25 @@
 <td><code>rating</code></td>
 <td>number</td>
 <td>Yes</td>
-<td>Numerical rating for the product</td>
+<td>Integer 1..5</td>
 </tr>
 <tr>
 <td><code>reviewText</code></td>
 <td>string</td>
 <td>Yes</td>
-<td>Text content of the review</td>
+<td>Non-blank text, max 500 chars</td>
+</tr>
+<tr>
+<td><code>title</code></td>
+<td>string</td>
+<td>No</td>
+<td>Optional review title, max 200 chars</td>
+</tr>
+<tr>
+<td><code>images</code></td>
+<td>string[]</td>
+<td>No</td>
+<td>At most 8 valid image URLs/paths (http(s), <code>/uploads/...</code> or safe filename)</td>
 </tr>
 </tbody>
 </table>
@@ -3363,31 +3400,15 @@
 </tr>
 </tbody>
 </table>
-<h4 id="query-parameters">Query Parameters</h4>
-<table>
-<thead>
-<tr>
-<th>Parameter</th>
-<th>Type</th>
-<th>Required</th>
-<th>Description</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>review</code></td>
-<td>string</td>
-<td>No</td>
-<td>Updated review text content</td>
-</tr>
-<tr>
-<td><code>rating</code></td>
-<td>number</td>
-<td>No</td>
-<td>Updated numerical rating</td>
-</tr>
-</tbody>
-</table>
+<h4 id="body-or-query-parameters">Body or Query Parameters</h4>
+<p><code>PUT /api/v1/reviews/{id}</code> accepts a JSON body <code>{ "review": "...", "rating": 4, "title": "..." }</code> or legacy query params <code>review</code>, <code>rating</code>, optional <code>title</code>.</p>
+<h4 id="validation">Validation</h4>
+<ul>
+<li>Review text must be non-blank and at most 500 characters; title at most 200 characters; rating 1..5.</li>
+<li>Only reviews with status <code>ACTIVE</code> can be edited or have images replaced; hidden/flagged (moderated) reviews reject edits with <code>400</code>.</li>
+<li>Adding a review requires an active, non-deleted product from an approved shop.</li>
+<li>Review images are validated (max 8, safe URLs/paths).</li>
+</ul>
 <h4 id="headers_2">Headers</h4>
 <table>
 <thead>
@@ -3485,7 +3506,9 @@
 </span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">  </span><span class="s1">'http://localhost:8080/api/v1/reviews/6c5078d3-f8e3-4c88-9afe-48b5423c664f/helpful?helpful=true'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Authorization: Bearer &lt;access_token&gt;'</span>
 </span></code></pre></div>
-<p>Returns the updated review with its <code>helpfulCount</code>.</p>
+<p>Returns the updated review with its counters. <code>helpful=true</code> creates or updates the caller's
+helpful vote; <code>helpful=false</code> <strong>removes</strong> the caller's vote. Counter updates are serialized on the
+review row so concurrent votes cannot lose increments.</p>
 <h3 id="6-replace-review-images">6. Replace Review Images</h3>
 <div class="endpoint-header">
   <span class="method-badge put">PUT</span>
@@ -3508,7 +3531,10 @@
 
 <div class="language-json highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="p">{</span><span class="w"> </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"HIDDEN"</span><span class="w"> </span><span class="p">}</span>
 </span></code></pre></div>
-<p>Hiding a review removes it from public product review lists and recalculates the product rating.</p>
+<p>Setting a review to <code>HIDDEN</code> or <code>FLAGGED</code> removes it from public product review lists and recalculates
+the product rating with a single SQL aggregate. Setting it back to <code>ACTIVE</code> clears <code>moderationReason</code>.
+Moderation reason max length is 500 chars. Seller replies require non-blank text (max 2000 chars) and
+are limited to the product's shop owner or active shop staff.</p>
 <hr />
 <h3 id="8-admin-bulk-moderate-reviews">8. Admin: bulk moderate reviews</h3>
 <div class="endpoint-header">
@@ -3518,7 +3544,7 @@
 
 <h4 id="request_4">Request</h4>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>curl<span class="w"> </span>-X<span class="w"> </span><span class="s1">'POST'</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">  </span><span class="s1">'http://localhost:8080/api/v1/admin/reviews/bulk/status?status=PENDING'</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">  </span><span class="s1">'http://localhost:8080/api/v1/admin/reviews/bulk/status?status=HIDDEN'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'accept: application/json'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-12-4"><a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Authorization: Bearer &lt;admin_token&gt;'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-12-5"><a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Content-Type: application/json'</span><span class="w"> </span><span class="se">\</span>
@@ -3544,13 +3570,13 @@
 </div>
 
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>curl<span class="w"> </span>-X<span class="w"> </span><span class="s1">'GET'</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="w">  </span><span class="s1">'http://localhost:8080/api/v1/admin/reviews/export?status=PENDING'</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="w">  </span><span class="s1">'http://localhost:8080/api/v1/admin/reviews/export?status=FLAGGED'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-14-3"><a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'accept: text/csv'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-14-4"><a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Authorization: Bearer &lt;admin_token&gt;'</span>
 </span></code></pre></div>
 <h4 id="response_5">Response</h4>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>id,status,amount,currency,createdAt
-</span><span id="__span-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>example-id,PAID,250.00,USD,2024-05-06T12:00:00
+<div class="language-text highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>id,user_id,product_id,rating,status,title,created_at
+</span><span id="__span-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>example-id,user-id,product-id,5,ACTIVE,Great product,2024-05-06T12:00:00
 </span></code></pre></div>
 <hr />
 <h3 id="10-rating-distribution-for-a-product">10. Rating distribution for a product</h3>

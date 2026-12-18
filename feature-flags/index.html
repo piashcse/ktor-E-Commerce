@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2491,6 +2514,9 @@
 </tbody>
 </table>
 <p>Unknown flags default to disabled (<code>FeatureFlags.isEnabled</code> returns <code>false</code>).</p>
+<p>Flag lookups are cached in the shared cache (<code>FEATURE_FLAG_CACHE_SECONDS</code>, default 60 seconds) to
+avoid a database round-trip per request. Updates (<code>PUT</code>) invalidate and refresh the flag cache and
+the cached list immediately; cache failures degrade to reading the database.</p>
 <h2 id="endpoint-details">Endpoint Details</h2>
 <h3 id="1-list-feature-flags">1. List feature flags</h3>
 <div class="endpoint-header">

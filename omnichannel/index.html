@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2058,6 +2081,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#pos-limitations" class="md-nav__link">
+    <span class="md-ellipsis">
+      POS limitations
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#endpoint-details" class="md-nav__link">
     <span class="md-ellipsis">
       Endpoint Details
@@ -2556,6 +2588,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#pos-limitations" class="md-nav__link">
+    <span class="md-ellipsis">
+      POS limitations
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#endpoint-details" class="md-nav__link">
     <span class="md-ellipsis">
       Endpoint Details
@@ -2791,7 +2832,9 @@
 
 <ul>
 <li>With coordinates, results include <code>distanceKm</code> (Haversine) and are sorted nearest-first.</li>
-<li><code>radiusKm</code> filters stores with a known distance.</li>
+<li><code>lat</code> and <code>lng</code> must be supplied together and within valid ranges (<code>-90..90</code>, <code>-180..180</code>).</li>
+<li><code>radiusKm</code> must be non-negative and filters to stores with a known distance within the radius;
+  stores with unknown coordinates are excluded when a radius is supplied.</li>
 <li><code>limit</code> is clamped to <code>1..100</code>.</li>
 </ul>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="p">[</span>
@@ -2901,10 +2944,17 @@
 <li>Items may include <code>variantId</code>; variant prices and warehouse stock are used.</li>
 <li>Creates a completed order with <code>fulfillmentType = POS</code>, <code>shippingMethod = POS</code> and zero shipping.</li>
 <li>Tax is calculated from the POS warehouse country and the normal tax rules.</li>
-<li><code>idempotencyKey</code> can be supplied to make retries safe.</li>
-<li>Stock is decremented at the selected POS warehouse.</li>
-<li><code>posSessionId</code> links the sale to an open cash-drawer session; <code>COD</code> is treated as cash and other
-  methods as card for drawer reconciliation.</li>
+<li><code>idempotencyKey</code> can be supplied to make retries safe (database-scoped per shop, covering guest
+  and customer sales and concurrent retries).</li>
+<li>Stock is decremented at the selected active POS warehouse; the quantity update and immutable
+  inventory movement ledger write happen in the same transaction, and catalog cache is invalidated
+  after the sale.</li>
+<li><code>posSessionId</code> links the sale to an open cash-drawer session; when omitted, the shop's currently
+  open session is linked automatically if one exists. An explicit warehouse must match the open
+  session's warehouse. <code>COD</code> is treated as cash and other methods as card for drawer reconciliation.</li>
+<li><code>idempotencyKey</code> is unique per shop at the database level for POS orders (partial unique index on
+  <code>"order"(shop_id, idempotency_key) WHERE fulfillment_type = 'POS'</code>). Concurrent guest/customer
+  retries with the same key replay the original sale; an unresolvable collision returns <code>409</code>.</li>
 <li>Decrements stock, increments sales counters, records a completed manual payment, grants digital
   entitlements, awards loyalty points and emits the normal payment-completed event (seller payouts,
   commission and notifications).</li>
@@ -2972,6 +3022,18 @@
 <li>Sessions remain available for POS history/export.</li>
 <li>Receipts and session reports are returned as printable HTML (<code>text/html</code>) and only for the
   seller's own shop.</li>
+<li>Concurrent open attempts collide on the one-open-session partial unique index and return <code>409</code>.</li>
+</ul>
+<h2 id="pos-limitations">POS limitations</h2>
+<ul>
+<li>POS payment methods are limited to <code>COD</code> (cash drawer) and <code>BANK_TRANSFER</code>; <code>CREDIT_CARD</code> and
+  <code>PAYPAL</code> are rejected because no in-store card/PayPal terminal integration is configured.</li>
+<li>Drawer sessions are single-open per shop and tied to at most one POS-enabled warehouse.</li>
+<li>POS sales create completed orders with zero shipping; POS returns/refunds must go through the
+  regular refund/RMA workflow. Manual returns at the counter are not a separate POS flow.</li>
+<li>POS tax uses the POS warehouse country (or <code>US</code> fallback) with no region; region-specific tax
+  rules are not resolved for in-store sales.</li>
+<li>Receipts and session reports are printable HTML only (no PDF/localization).</li>
 </ul>
 <h2 id="endpoint-details">Endpoint Details</h2>
 <h3 id="3-seller-list-pickup-orders">3. Seller: list pickup orders</h3>

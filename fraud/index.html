@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -3280,11 +3303,29 @@
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span><span class="nt">"providerDisputeId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"dp_123"</span><span class="p">,</span>
 </span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">  </span><span class="nt">"amount"</span><span class="p">:</span><span class="w"> </span><span class="mf">25.00</span><span class="p">,</span>
 </span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">  </span><span class="nt">"reason"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Fraudulent card use"</span><span class="p">,</span>
-</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">  </span><span class="nt">"evidenceDueAt"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-06-01T00:00:00"</span>
-</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="p">}</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">  </span><span class="nt">"evidenceDueAt"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-06-01T00:00:00"</span><span class="p">,</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">  </span><span class="nt">"evidenceUrl"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://example.com/evidence.pdf"</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="p">}</span>
 </span></code></pre></div>
 <p>Statuses: <code>OPEN</code> → <code>UNDER_REVIEW</code> → <code>WON</code> / <code>LOST</code> / <code>CLOSED</code>. Terminal states cannot be changed;
-<code>resolvedAt</code> is set automatically.</p>
+<code>resolvedAt</code> is set automatically. Opening a chargeback on a <code>REFUNDED</code> payment is rejected.</p>
+<ul>
+<li><strong>Locking/idempotency</strong>: create locks the payment row; updates lock the chargeback, payment and
+  order rows. Repeating the same status/provider transition is idempotent and never applies loss
+  effects twice. Duplicate <code>providerDisputeId</code> ingestion returns the existing dispute.</li>
+<li><strong>Evidence workflow</strong>: evidence can be attached (or supplied on create/update) with an http(s)
+  URL or uploaded file path while the dispute is unresolved; resolved disputes reject evidence
+  changes. <code>evidenceDueAt</code> is surfaced for review queues and exports.</li>
+<li><strong>Partial losses</strong>: a <code>LOST</code> chargeback reverses the seller payout/paid-payout debt pro-rata to
+  <code>chargeback.amount / payment.amount</code> (using the stored payout snapshot) plus a balanced refund
+  ledger entry. A full-amount loss also applies the full refund effects (stock restoration,
+  coupon/promotion/loyalty/digital reversal, order/payment <code>REFUNDED</code>); a partial loss marks the
+  payment <code>REFUNDED</code> with <code>provider_status=chargeback-lost:partial</code> while leaving the order's
+  remaining paid state intact.</li>
+<li><strong>Provider disputes</strong>: signed Stripe <code>charge.dispute.*</code> webhooks are ingested idempotently by
+  <code>provider_dispute_id</code> and mapped to <code>UNDER_REVIEW</code>/<code>WON</code>/<code>LOST</code>/<code>CLOSED</code>. Unknown payments keep
+  the webhook retryable.</li>
+</ul>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="p">{</span><span class="w"> </span><span class="nt">"status"</span><span class="p">:</span><span class="w"> </span><span class="s2">"WON"</span><span class="p">,</span><span class="w"> </span><span class="nt">"outcome"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Evidence accepted"</span><span class="w"> </span><span class="p">}</span>
 </span></code></pre></div>
 <h2 id="payment-response-fields">Payment response fields</h2>
@@ -3511,8 +3552,8 @@ to <code>ALLOW</code> and finalizes the order if the payment was captured:</p>
 </span><span id="__span-21-11"><a id="__codelineno-21-11" name="__codelineno-21-11" href="#__codelineno-21-11"></a><span class="w">      </span><span class="nt">"createdAt"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2024-05-06T12:00:00"</span><span class="p">,</span>
 </span><span id="__span-21-12"><a id="__codelineno-21-12" name="__codelineno-21-12" href="#__codelineno-21-12"></a><span class="w">      </span><span class="nt">"provider"</span><span class="p">:</span><span class="w"> </span><span class="s2">"MANUAL"</span><span class="p">,</span>
 </span><span id="__span-21-13"><a id="__codelineno-21-13" name="__codelineno-21-13" href="#__codelineno-21-13"></a><span class="w">      </span><span class="nt">"providerReference"</span><span class="p">:</span><span class="w"> </span><span class="s2">"pi_123456789"</span><span class="p">,</span>
-</span><span id="__span-21-14"><a id="__codelineno-21-14" name="__codelineno-21-14" href="#__codelineno-21-14"></a><span class="w">      </span><span class="nt">"clientSecret"</span><span class="p">:</span><span class="w"> </span><span class="s2">"pi_123_secret_456"</span><span class="p">,</span>
-</span><span id="__span-21-15"><a id="__codelineno-21-15" name="__codelineno-21-15" href="#__codelineno-21-15"></a><span class="w">      </span><span class="nt">"nextActionUrl"</span><span class="p">:</span><span class="w"> </span><span class="s2">"https://example.com/next"</span><span class="p">,</span>
+</span><span id="__span-21-14"><a id="__codelineno-21-14" name="__codelineno-21-14" href="#__codelineno-21-14"></a><span class="w">      </span><span class="nt">"clientSecret"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
+</span><span id="__span-21-15"><a id="__codelineno-21-15" name="__codelineno-21-15" href="#__codelineno-21-15"></a><span class="w">      </span><span class="nt">"nextActionUrl"</span><span class="p">:</span><span class="w"> </span><span class="kc">null</span><span class="p">,</span>
 </span><span id="__span-21-16"><a id="__codelineno-21-16" name="__codelineno-21-16" href="#__codelineno-21-16"></a><span class="w">      </span><span class="nt">"scaStatus"</span><span class="p">:</span><span class="w"> </span><span class="s2">"NOT_REQUIRED"</span><span class="p">,</span>
 </span><span id="__span-21-17"><a id="__codelineno-21-17" name="__codelineno-21-17" href="#__codelineno-21-17"></a><span class="w">      </span><span class="nt">"providerStatus"</span><span class="p">:</span><span class="w"> </span><span class="s2">"succeeded"</span><span class="p">,</span>
 </span><span id="__span-21-18"><a id="__codelineno-21-18" name="__codelineno-21-18" href="#__codelineno-21-18"></a><span class="w">      </span><span class="nt">"riskScore"</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
@@ -3564,7 +3605,7 @@ to <code>ALLOW</code> and finalizes the order if the payment was captured:</p>
 </div>
 
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-24-1"><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a>curl<span class="w"> </span>-X<span class="w"> </span><span class="s1">'GET'</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-24-2"><a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a><span class="w">  </span><span class="s1">'http://localhost:8080/api/v1/admin/chargebacks?page=1&amp;perPage=20&amp;status=PENDING'</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-24-2"><a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a><span class="w">  </span><span class="s1">'http://localhost:8080/api/v1/admin/chargebacks?page=1&amp;perPage=20&amp;status=OPEN'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-24-3"><a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'accept: application/json'</span><span class="w"> </span><span class="se">\</span>
 </span><span id="__span-24-4"><a id="__codelineno-24-4" name="__codelineno-24-4" href="#__codelineno-24-4"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'Authorization: Bearer &lt;admin_token&gt;'</span>
 </span></code></pre></div>

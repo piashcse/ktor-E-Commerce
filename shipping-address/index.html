@@ -1635,6 +1635,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2494,7 +2517,8 @@
 
 
 <h1 id="shipping-address">Shipping Address</h1>
-<p>Saved shipping addresses for authenticated customers.</p>
+<p>Saved shipping addresses for authenticated customers. <code>email</code> stores up to 255 characters and
+<code>phoneNumber</code> up to 50 characters; orders snapshot the masked address/contact at checkout.</p>
 <blockquote>
 <p>[!NOTE]
 Shipping addresses are nested under the <strong>Checkout</strong> module. There is no standalone <code>/shipping-address</code> prefix — all endpoints below live under <code>/api/v1/checkout/shipping-address</code> (see <code>CheckoutRoutes.kt</code>).</p>

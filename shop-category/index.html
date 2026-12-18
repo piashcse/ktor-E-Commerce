@@ -1167,6 +1167,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#shop-category-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Shop category behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#error-handling" class="md-nav__link">
     <span class="md-ellipsis">
       Error Handling
@@ -1777,6 +1786,29 @@
   
   <span class="md-ellipsis">
     Inventory Control
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
     
   </span>
   
@@ -2745,6 +2777,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#shop-category-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Shop category behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#error-handling" class="md-nav__link">
     <span class="md-ellipsis">
       Error Handling
@@ -3104,6 +3145,12 @@
 </span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="p">}</span>
 </span></code></pre></div>
 <hr />
+<h2 id="shop-category-behavior-notes">Shop category behavior notes</h2>
+<ul>
+<li>Shop category names are unique case-insensitively on create and rename.</li>
+<li>Delete is blocked with <code>409 Conflict</code> while any shop still references the category.</li>
+<li>Responses include a deterministic <code>slug</code>.</li>
+</ul>
 <h2 id="error-handling">Error Handling</h2>
 <p>This API follows industry-standard error handling patterns (Stripe, GitHub, OpenAI):</p>
 <h3 id="success-responses">Success Responses</h3>

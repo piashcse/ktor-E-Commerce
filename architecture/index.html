@@ -1602,6 +1602,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2484,7 +2507,7 @@
 <h2 id="request-lifecycle">Request lifecycle</h2>
 <ol>
 <li><code>RequestTracing</code> assigns/propagates <code>X-Request-Id</code>.</li>
-<li>Ktor plugins run in order: content negotiation, compression, CORS, call logging, metrics, status pages, rate limiting, auth.</li>
+<li>Ktor plugins run in order: security headers, CORS, request body limits (JSON/multipart caps), content negotiation, call logging, metrics, status pages, rate limiting, auth. Responses are not compressed in-process (terminate TLS/compression at a proxy/CDN if needed).</li>
 <li>The route resolves dependencies with <code>by inject()</code> and validates path/query/body input.</li>
 <li>A service or repository runs the use case, usually inside <code>query {}</code> / <code>retryQuery {}</code>.</li>
 <li><code>ConfigureStatusPage</code> converts <code>AppException</code> into the canonical <code>ApiError</code> envelope.</li>
@@ -2501,6 +2524,7 @@
 <p>There are two delivery paths:</p>
 <ul>
 <li><strong>Transactional outbox</strong> (durable): business events inserted in the same transaction as the state change. <code>OutboxPoller</code> relays them at least once. This is the required path for money, orders, refunds, email/OTP and seller payouts.</li>
+<li>Email is delivered over SMTP; SMS and PUSH channels are inert stubs that log and skip until a provider is configured.</li>
 <li><strong>Direct <code>EventBus.publish</code></strong> (best effort): only for telemetry/UI events where loss is acceptable. Callers must not assume delivery.</li>
 </ul>
 <p>Event type names and serializers are registered once in <code>OutboxPublisher</code>. Add a new event by adding one codec entry and a subscriber; do not create a second <code>when</code> block.</p>
@@ -2508,8 +2532,8 @@
 <ul>
 <li>Order placement now lives in <code>OrderPlacementService</code>; other repositories may still mix orchestration and persistence, so extract use cases incrementally.</li>
 <li><code>service/</code> mixes domain services, infrastructure adapters and background jobs. Prefer <code>infrastructure/</code> and <code>jobs/</code> subpackages when touching it.</li>
-<li>Cache and rate limits can be shared via <code>REDIS_URL</code>, and workers elect one leader through Postgres advisory locks. The <code>EventBus</code> remains in-process, and leader loss requires a restart/redeploy to re-elect.</li>
-<li>Some feature services still hold Exposed queries; move them behind repositories incrementally (<code>FeatureFlags</code> and <code>NotificationPreferencesService</code> are migrated).</li>
+<li>Cache and rate limits can be shared via <code>REDIS_URL</code>; cached values are versioned JSON with type descriptors, and Redis failures degrade to an in-process cache/limiter with metrics. Leader-elected workers hold Postgres advisory locks on a dedicated pool and reconcile/elect at runtime via a heartbeat. The <code>EventBus</code> remains in-process, so outbox events are relayed by the elected poller; <code>AsyncWorker</code> runs on every replica because uploads are instance-local.</li>
+<li>Some feature services still hold Exposed queries; move them behind repositories incrementally (<code>FeatureFlags</code> and <code>NotificationPreferencesService</code> are migrated). Request logging redacts token-bearing paths/queries and uses coroutine-propagated MDC request IDs; ANSI colors are disabled in production.</li>
 </ul>
 <p>Payment no longer imports subscription or refund features: the gateway contract,
 subscription billing and refund reconciliation live behind ports in

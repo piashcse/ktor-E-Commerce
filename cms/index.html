@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2045,6 +2068,21 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="CMS pages">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#html-sanitization" class="md-nav__link">
+    <span class="md-ellipsis">
+      HTML sanitization
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2322,6 +2360,21 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="CMS pages">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#html-sanitization" class="md-nav__link">
+    <span class="md-ellipsis">
+      HTML sanitization
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -2416,6 +2469,16 @@
 </ul>
 <p>Publishing sets <code>publishedAt</code>; unpublishing clears it. Slugs must match
 <code>^[a-z0-9]+(?:-[a-z0-9]+)*$</code>.</p>
+<h3 id="html-sanitization">HTML sanitization</h3>
+<p>Page bodies are sanitized by an allowlist tokenizer before storage (not regex rewriting):
+allowed tags are basic formatting/links/images/tables (<code>p</code>, headings, lists, <code>a</code>, <code>img</code>, <code>table</code>
+etc.), and only allowlisted attributes are emitted. Event handler attributes and raw-text/foreign
+elements (<code>script</code>, <code>style</code>, <code>iframe</code>, <code>svg</code>, <code>form</code>, etc.) are removed together with their
+contents, unclosed tags are balanced, and text/attributes are entity-decoded and re-escaped.
+URL attributes (<code>href</code>/<code>src</code>) are rejected with <code>400</code> when the decoded/normalized scheme is not
+<code>http</code>/<code>https</code> (plus <code>mailto</code>/<code>tel</code> for links); <code>javascript:</code>, <code>vbscript:</code> and <code>data:</code> (including
+<code>data:image/...</code>) are not allowed. Links with <code>target="_blank"</code> are emitted with
+<code>rel="noopener noreferrer"</code>.</p>
 <h2 id="endpoints">Endpoints</h2>
 <table>
 <thead>

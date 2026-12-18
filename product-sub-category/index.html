@@ -1258,6 +1258,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#subcategory-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Subcategory behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#error-handling" class="md-nav__link">
     <span class="md-ellipsis">
       Error Handling
@@ -1714,6 +1723,29 @@
   
   <span class="md-ellipsis">
     Inventory Control
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
     
   </span>
   
@@ -2658,6 +2690,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#subcategory-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Subcategory behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#error-handling" class="md-nav__link">
     <span class="md-ellipsis">
       Error Handling
@@ -2963,6 +3004,14 @@
 </div>
 </div>
 <hr />
+<h2 id="subcategory-behavior-notes">Subcategory behavior notes</h2>
+<ul>
+<li>Subcategory names are validated (non-blank, max 255 chars) and unique case-insensitively per parent category on create and rename.</li>
+<li><code>image</code> is accepted on create and can be replaced via <code>POST /api/v1/admin/product-subcategories/{id}/image</code> (same image upload rules as category images).</li>
+<li>Responses include a deterministic <code>slug</code>.</li>
+<li>Delete is blocked with <code>409 Conflict</code> while non-deleted products reference the subcategory; soft-deleted products do not block deletion.</li>
+<li>Queries and saves always bind the parent <code>categoryId</code> as a <code>category</code> id (fixed entity-id bug).</li>
+</ul>
 <h2 id="error-handling">Error Handling</h2>
 <div class="admonition tip">
 <p class="admonition-title">Standard Error Responses</p>

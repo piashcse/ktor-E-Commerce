@@ -1716,6 +1716,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2791,7 +2814,9 @@
   <span class="auth-badge">Bearer Token Required</span>
 </div>
 
-<p>Updates profile information for the authenticated account.</p>
+<p>Updates profile information for the authenticated account. A JSON body is preferred; the legacy
+query-parameter form is also accepted. All fields are optional and omitted fields keep their
+current value.</p>
 <h4 id="query-form-parameters">Query / Form Parameters</h4>
 <table>
 <thead>
@@ -2844,6 +2869,24 @@
 <td style="text-align: left;">string</td>
 <td style="text-align: left;"><span class="badge-opt">Optional</span></td>
 <td style="text-align: left;">Postal / ZIP code</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>identificationType</code></td>
+<td style="text-align: left;">string</td>
+<td style="text-align: left;"><span class="badge-opt">Optional</span></td>
+<td style="text-align: left;">Identification document type</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>identificationNo</code></td>
+<td style="text-align: left;">string</td>
+<td style="text-align: left;"><span class="badge-opt">Optional</span></td>
+<td style="text-align: left;">Identification document number</td>
+</tr>
+<tr>
+<td style="text-align: left;"><code>occupation</code></td>
+<td style="text-align: left;">string</td>
+<td style="text-align: left;"><span class="badge-opt">Optional</span></td>
+<td style="text-align: left;">Occupation</td>
 </tr>
 <tr>
 <td style="text-align: left;"><code>gender</code></td>

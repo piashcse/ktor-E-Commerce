@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2926,22 +2949,24 @@
 <tbody>
 <tr>
 <td><code>IN_APP</code></td>
-<td>Always written to the user's notification inbox</td>
+<td>Default channel; domain events always write an idempotent row to the user's inbox</td>
 </tr>
 <tr>
 <td><code>EMAIL</code></td>
-<td>Sent through SMTP (default extra channel)</td>
+<td>Sent through SMTP when selected by an explicit <code>channel</code> or preference</td>
 </tr>
 <tr>
 <td><code>SMS</code></td>
-<td>Inert until an SMS provider is configured; skipped events are logged</td>
+<td>Inert until an SMS provider is configured; delivery status is <code>SKIPPED</code></td>
 </tr>
 <tr>
 <td><code>PUSH</code></td>
-<td>Inert until a push provider is configured; skipped events are logged</td>
+<td>Inert until a push provider is configured; delivery status is <code>SKIPPED</code></td>
 </tr>
 </tbody>
 </table>
+<p>Supported channels are <code>IN_APP</code>, <code>EMAIL</code>, <code>SMS</code> and <code>PUSH</code>; unsupported channel values are rejected
+with <code>400</code>. The default channel for new users and an unresolved preference is <code>IN_APP</code>.</p>
 <p>Domain events currently dispatched: <code>ORDER_PLACED</code>, <code>ORDER_&lt;STATUS&gt;</code> (shipped/delivered/canceled),
 <code>PAYMENT_COMPLETED</code>, <code>BACK_IN_STOCK</code>, <code>REFUND_&lt;STATUS&gt;</code>, <code>RMA_&lt;STATUS&gt;</code>, <code>USER_REGISTERED</code>.</p>
 <h2 id="global-channel-preference">Global channel preference</h2>
@@ -2966,7 +2991,7 @@
 </tr>
 </tbody>
 </table>
-<div class="language-json highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="p">{</span><span class="w"> </span><span class="nt">"channel"</span><span class="p">:</span><span class="w"> </span><span class="s2">"EMAIL"</span><span class="w"> </span><span class="p">}</span>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="p">{</span><span class="w"> </span><span class="nt">"channel"</span><span class="p">:</span><span class="w"> </span><span class="s2">"IN_APP"</span><span class="w"> </span><span class="p">}</span>
 </span></code></pre></div>
 <h2 id="per-event-preference">Per-event preference</h2>
 <table>
@@ -2990,9 +3015,11 @@
 </tr>
 </tbody>
 </table>
-<p>Example: <code>PUT /api/v1/notifications/preferences/REFUND_APPROVED</code> with
-<code>{ "channel": "SMS" }</code>. The in-app notification is always recorded; the
-override controls the additional delivery channel.</p>
+<p>Example: <code>PUT /api/v1/notifications/preferences/refund_approved</code> with
+<code>{ "channel": "SMS" }</code>. Preferences are stored in the dedicated <code>notification_preference</code> table with
+uppercase event types/channels (the global default uses the <code>DEFAULT</code> pseudo-event). The in-app
+notification is always recorded for domain events; the override controls the additional delivery
+channel. An explicit <code>channel</code> on <code>POST /notifications/send</code> overrides preferences for that send.</p>
 <h2 id="inbox">Inbox</h2>
 <table>
 <thead>
@@ -3041,7 +3068,10 @@ override controls the additional delivery channel.</p>
 </tbody>
 </table>
 <p>Sellers/admins can send announcements with <code>POST /api/v1/notifications/send</code>
-(sellers may only target customers who ordered from their shop).</p>
+(sellers may only target customers who ordered from their shop). Send responses include
+<code>deliveryStatus</code> (<code>DELIVERED</code>, <code>SKIPPED</code> when the provider is unavailable, or <code>FAILED</code>).
+In-app rows carry a per-recipient <code>eventKey</code>; retries of the same event are deduplicated so
+notification subscribers remain at-least-once while the inbox is idempotent.</p>
 <h2 id="endpoint-details">Endpoint Details</h2>
 <h3 id="1-get-global-notification-channel">1. Get global notification channel</h3>
 <div class="endpoint-header">

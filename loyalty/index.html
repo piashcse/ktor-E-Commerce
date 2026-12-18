@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2964,10 +2987,16 @@ balances are never burned. Points/credit/gift-card debits are recorded in
 </span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span><span class="nt">"expiresAt"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2027-01-01T00:00:00"</span>
 </span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="p">}</span>
 </span></code></pre></div>
-<p><code>code</code> is optional; a unique 16-character code is generated when omitted. Codes are
-case-insensitive on redemption. Partial redemptions reduce the balance; a zero balance marks the
-card <code>REDEEMED</code>. Voided, expired and non-USD cards cannot be redeemed. Unused balance stays on the
-card.</p>
+<p><code>code</code> is optional; a unique 16-character code is generated when omitted. Custom codes must be
+8-32 uppercase letters, digits or hyphens (at least 8 chars for entropy). Codes are case-insensitive
+on redemption. The issue response returns the full code once; list and balance-lookup responses mask
+the code (<code>GI****1234</code>). Lookup/preview and redemption attempts are rate-limited per user via the
+shared cache. Partial redemptions reduce the balance; a zero balance marks the card <code>REDEEMED</code>.
+Voided, expired and non-USD cards cannot be redeemed. Redemption is idempotent per gift card and
+order (a replay returns zero instead of debiting twice). Unused balance stays on the card.
+Gift-card codes remain stored in their lookup column because checkout/order repositories query it
+directly; hashing the column requires a cross-module change plus migration and is tracked in the
+remediation report.</p>
 <h2 id="store-credit">Store credit</h2>
 <p>Admins can credit a customer for goodwill/refunds:</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span><span class="w"> </span><span class="nt">"amount"</span><span class="p">:</span><span class="w"> </span><span class="mf">25.00</span><span class="p">,</span><span class="w"> </span><span class="nt">"note"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Goodwill credit"</span><span class="w"> </span><span class="p">}</span>

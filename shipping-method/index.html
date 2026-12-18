@@ -1722,6 +1722,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2669,6 +2692,13 @@
 
 <h1 id="shipping-method">Shipping Method</h1>
 <p>Delivery methods, prices and delivery estimates.</p>
+<p>Methods have an <code>isActive</code> flag and are soft-deleted (<code>deletedAt</code>) instead of physically
+removed, preserving historical order references. Public checkout listing returns only active,
+non-deleted methods; deleting a method deactivates and soft-deletes it. Admin/seller
+create/update bodies accept an optional <code>isActive</code> toggle (create defaults to active; update
+leaves it unchanged when omitted). Checkout rejects inactive/deleted methods, and a
+shop-scoped method is only valid when the cart belongs to that single shop (shops must be
+approved). Orders snapshot the chosen method id, name and observed base price.</p>
 <p><strong>Admin URL:</strong> <code>http://localhost:8080/api/v1/admin/shipping-methods</code> (Admin)</p>
 <blockquote>
 <p>[!NOTE]

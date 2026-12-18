@@ -1325,6 +1325,15 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#rate-history" class="md-nav__link">
+    <span class="md-ellipsis">
+      Rate history
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#admin-endpoints" class="md-nav__link">
     <span class="md-ellipsis">
       Admin endpoints
@@ -1627,6 +1636,29 @@
   
   <span class="md-ellipsis">
     Inventory Control
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
     
   </span>
   
@@ -2379,6 +2411,15 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#rate-history" class="md-nav__link">
+    <span class="md-ellipsis">
+      Rate history
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#admin-endpoints" class="md-nav__link">
     <span class="md-ellipsis">
       Admin endpoints
@@ -2515,7 +2556,12 @@
 <p>Stored FX rates used for non-USD checkout, refunds and payouts.</p>
 <p>Rates are expressed as units of the target currency per 1 USD. Supported currencies are
 <code>USD</code>, <code>EUR</code>, <code>GBP</code>, <code>BDT</code> and <code>INR</code>. A rate older than <code>FX_MAX_AGE_HOURS</code> (default <code>168</code>)
-is rejected for new checkout calculations.</p>
+is rejected for new checkout calculations. Every rate update appends an immutable snapshot to
+the FX rate history for auditing; orders persist the applied <code>currency</code> and <code>fxRate</code> on the
+order itself.</p>
+<h4 id="rate-history">Rate history</h4>
+<p><code>GET /api/v1/admin/fx-rates/history?targetCurrency=EUR</code> returns <code>FxRateResponse</code> rows newest
+first (omit <code>targetCurrency</code> for all currencies).</p>
 <h2 id="admin-endpoints">Admin endpoints</h2>
 <table>
 <thead>
@@ -2531,6 +2577,12 @@ is rejected for new checkout calculations.</p>
 <td><span class="method-badge get">GET</span></td>
 <td><code>/api/v1/admin/fx-rates</code></td>
 <td>List stored rates</td>
+<td>Yes (Admin)</td>
+</tr>
+<tr>
+<td><span class="method-badge get">GET</span></td>
+<td><code>/api/v1/admin/fx-rates/history</code></td>
+<td>List append-only rate history (optional <code>targetCurrency</code>)</td>
 <td>Yes (Admin)</td>
 </tr>
 <tr>

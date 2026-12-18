@@ -1719,6 +1719,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2870,17 +2893,22 @@
 </table>
 <p>Custom roles may include codes that do not have an enum constant yet. Route gates still use enum constants, so new route-level checks require a code constant; business-level checks can use raw codes through the resolver.</p>
 <h2 id="4-effective-permissions">4. Effective permissions</h2>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>effective(user) =
+<div class="language-text highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>global(user) =
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>  union(permissions of active platform roles)
-</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>  ∪ union(permissions of active shop memberships)
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>shop(user, shopId) =
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>  union(permissions of active SHOP roles for the ACTIVE membership in shopId)
 </span></code></pre></div>
+<p>SHOP role permissions are <strong>never unioned into the global principal</strong>. Seller portal requests
+require an explicit shop context (single active membership, or <code>X-Shop-Id</code> / <code>?shopId=</code> when the
+user belongs to multiple shops) and are checked against <code>shop(user, shopId)</code>.</p>
 <p>Rules:</p>
 <ul>
-<li>If the user has <strong>no assignments</strong>, the legacy <code>UserType.defaultPermissions()</code> mapping is used for customers and sellers. This keeps existing behavior working.</li>
+<li>If the user has <strong>no platform role assignments</strong>, the legacy <code>UserType.defaultPermissions()</code> mapping is used for customers and sellers. This keeps onboarding behavior working.</li>
 <li>Platform admins are the exception: an <code>ADMIN</code>/<code>SUPER_ADMIN</code> with no role assignment gets <strong>no permissions</strong>, so an orphaned admin can never fall back to full access.</li>
-<li>If the user has <strong>any assignment</strong>, the result is exact. An assigned role with no permissions grants nothing.</li>
-<li>Results are cached by <code>userId + authz_version</code> for 60 seconds.</li>
-<li>Any role assignment or membership change increments <code>authz_version</code>, so the next request resolves fresh permissions.</li>
+<li>If the user has <strong>any platform assignment</strong>, the global result is exact. An assigned role with no permissions grants nothing.</li>
+<li>Global results are cached by <code>userId + authz_version</code> for 60 seconds; shop membership/shop permission lookups are cached by <code>userId + authz_version (+ shopId)</code> for 30 seconds.</li>
+<li>Any role assignment or membership change increments <code>authz_version</code>, so the next request resolves fresh permissions. Privilege changes also increment <code>token_version</code> and revoke sessions.</li>
 </ul>
 <h2 id="5-authentication-flow">5. Authentication flow</h2>
 <p><code>ConfigureAuth</code> now:</p>
@@ -2891,11 +2919,16 @@
 </ol>
 <p><code>JwtTokenRequest.hasPermission()</code>:</p>
 <ul>
-<li>JWT: checks the resolved permission set (code or legacy enum name).</li>
-<li>API key: checks explicit scopes (legacy enum names or codes).</li>
+<li>JWT: checks the resolved global permission set (code or legacy enum name).</li>
+<li>API key: checks explicit scopes (legacy enum names or codes) and fails closed on unmapped seller paths.</li>
 <li>Fallback: role defaults only when no resolved set was supplied.</li>
 </ul>
-<p>API keys are validated against the owner's effective permissions at creation <strong>and</strong> at authentication, so a role change narrows an existing key.</p>
+<p><code>ShopMemberAuthorizationPlugin</code> enforces shop-scoped permissions on every <code>/api/v1/seller/*</code> route.
+Seller accounts with no active shop membership retain legacy seller defaults for onboarding (e.g.
+creating the first shop). Active members must hold the route's mapped permission in the selected
+shop's SHOP roles. Multi-shop users must pass <code>X-Shop-Id</code>; ambiguous requests are denied.</p>
+<p>API keys are validated against the owner's effective global permissions at creation <strong>and</strong> at
+authentication, so a role change narrows an existing key.</p>
 <h2 id="6-seeded-roles">6. Seeded roles</h2>
 <h3 id="platform-global">Platform (<code>GLOBAL</code>)</h3>
 <table>
@@ -2982,7 +3015,10 @@
 </span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>PUT    /api/v1/seller/members/{id}/roles
 </span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>DELETE /api/v1/seller/members/{id}
 </span></code></pre></div>
-<p>The seller must own the shop. The invitation token is returned once; deliver it by email.</p>
+<p>The seller must own the shop. The invitation token is returned once and an invitation email is
+enqueued through the transactional outbox. Invitations expire after 7 days; accepting an expired
+invitation commits the EXPIRED status transition and acceptance is audited. Membership and role
+changes bump <code>authz_version</code> and invalidate membership caches.</p>
 <h3 id="shared">Shared</h3>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>GET  /api/v1/me/permissions
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>POST /api/v1/invitations/accept
@@ -3105,10 +3141,10 @@
 </tr>
 </tbody>
 </table>
-<p>Mixed customer/seller/admin routes use <code>requireAdminPermission(...)</code> so a narrowly-scoped admin cannot bypass the permission gate through a customer or seller endpoint. <code>sellerAuth</code> is exact <code>SELLER</code> only; admins use the admin console.</p>
+<p>Mixed customer/seller/admin routes use <code>requireAdminPermission(...)</code> so a narrowly-scoped admin cannot bypass the permission gate through a customer or seller endpoint. <code>sellerAuth</code> accepts SELLER accounts and active shop members (including CUSTOMER accounts with an ACTIVE membership); admins use the admin console.</p>
 <h2 id="10-behavior-changes-from-the-old-model">10. Behavior changes from the old model</h2>
 <ul>
-<li><code>sellerAuth</code> now allows <strong>exact <code>SELLER</code></strong> accounts only. Admins use the admin console instead of inheriting seller routes.</li>
+<li><code>sellerAuth</code> accepts <code>SELLER</code> accounts and active shop members (including <code>CUSTOMER</code> staff). Admins use the admin console instead of inheriting seller routes. Shop staff are restricted to the permissions of their SHOP role in the explicit shop context; SHOP roles never grant global permissions.</li>
 <li>Customer order detail, refund evidence and invoice routes no longer give admins implicit access. Admin access is checked with <code>requireAdminPermission(...)</code> (<code>order:manage</code> / <code>refund:manage</code>) or through the admin routes.</li>
 <li><code>notifications/send</code> requires <code>notification:send</code> instead of any admin/seller role.</li>
 <li>Feature flags now require <code>feature_flag:manage</code>; a plain <code>ADMIN</code> no longer gets implicit access (only <code>SUPER_ADMIN</code>/<code>platform:developer</code> do).</li>
@@ -3118,11 +3154,9 @@
 </ul>
 <h2 id="11-known-limitations-next-phase">11. Known limitations / next phase</h2>
 <ul>
-<li>Seller <strong>service</strong> authorization still uses <code>requireSellerByUserId</code> and <code>sellerOwnsShop</code>. Invited staff have a membership, but seller endpoints that require a <code>seller</code> row will reject them. The next phase is to replace those checks with <code>requireShopPermission(user, shopId, permission)</code>.</li>
-<li>Invited staff should be <code>SELLER</code> accounts to enter the seller center in this phase. A <code>CUSTOMER</code> invitee can accept and receive a membership, but the seller portal gate will reject them until membership-based portal access lands.</li>
 <li>Route gates are still coarse (<code>CATALOG_MANAGE</code>, not <code>catalog:read</code> / <code>catalog:write</code>). Granular route gates can be added incrementally.</li>
+<li>Seller service repositories still mostly resolve the caller's shop via <code>requireSellerShopId</code> / <code>findSellerByUserId</code>; multi-shop staff fail closed there until handlers pass <code>call.currentShopIdOrNull()</code> through to repositories. The route gate records the explicit shop context.</li>
 <li><code>platform:finance_approver</code> and <code>platform:finance_payer</code> currently share the coarse <code>payout:manage</code> code. Split into <code>payout:approve</code> and <code>payout:pay</code> when payout endpoints are migrated.</li>
-<li>Invitation emails are not sent yet; the token is returned by the API.</li>
 <li><code>SUPER_ADMIN</code> should be removed from <code>UserType</code> after a data backfill and client migration.</li>
 <li>B2B company memberships are out of scope.</li>
 </ul>

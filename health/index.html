@@ -1638,6 +1638,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2535,7 +2558,7 @@
 <td style="text-align: left;"><span class="method-badge get">GET</span></td>
 <td style="text-align: left;"><code>/health/ready</code></td>
 <td style="text-align: left;">Kubernetes Readiness probe</td>
-<td style="text-align: left;">Database connection pool (<code>SELECT 1</code>)</td>
+<td style="text-align: left;">Bounded database probe pools (<code>SELECT 1</code>), Redis cache status, worker leadership</td>
 <td style="text-align: left;"><code>200 OK</code> or <code>503 Service Unavailable</code></td>
 </tr>
 </tbody>
@@ -2572,7 +2595,7 @@
   <span class="auth-badge public">Public / No Auth Required</span>
 </div>
 
-<p>Executes an active test query (<code>SELECT 1</code>) against the PostgreSQL database connection pool with a <strong>3,000 ms timeout</strong>. If the database is unreachable or connection pools are exhausted, the endpoint responds with <code>503 Service Unavailable</code> so the load balancer temporarily diverts traffic.</p>
+<p>Executes an active <code>SELECT 1</code> (2s JDBC query timeout) on dedicated readiness probe pools with a <strong>3,000 ms overall timeout</strong>, then reports Redis cache health and background-worker leadership. Redis degradation does not fail readiness because cache/rate-limit operations fall back locally; database failure (or a configured read replica being unreachable) returns <code>503 Service Unavailable</code> with the standard <code>ApiError</code> shape. Compact <code>X-Readiness-Database</code>, <code>X-Readiness-Redis</code> and <code>X-Readiness-Workers</code> headers are included on both success and failure responses.</p>
 <h4 id="request_1">Request</h4>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>curl<span class="w"> </span>-i<span class="w"> </span>http://localhost:8080/health/ready
 </span></code></pre></div>
@@ -2581,8 +2604,14 @@
 <div class="tabbed-content">
 <div class="tabbed-block">
 <div class="language-json highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">"message"</span><span class="p">:</span><span class="w"> </span><span class="s2">"READY"</span>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="p">}</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">"message"</span><span class="p">:</span><span class="w"> </span><span class="s2">"READY"</span><span class="p">,</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">  </span><span class="nt">"checks"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-3-4"><a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">    </span><span class="nt">"database"</span><span class="p">:</span><span class="w"> </span><span class="s2">"UP"</span><span class="p">,</span>
+</span><span id="__span-3-5"><a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="w">    </span><span class="nt">"replica"</span><span class="p">:</span><span class="w"> </span><span class="s2">"DISABLED"</span><span class="p">,</span>
+</span><span id="__span-3-6"><a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">    </span><span class="nt">"redis"</span><span class="p">:</span><span class="w"> </span><span class="s2">"DISABLED"</span><span class="p">,</span>
+</span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">    </span><span class="nt">"workers"</span><span class="p">:</span><span class="w"> </span><span class="s2">"async-worker=UP; leaders=maintenance-cleanup,outbox-poller; standby=none"</span>
+</span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="w">  </span><span class="p">}</span>
+</span><span id="__span-3-9"><a id="__codelineno-3-9" name="__codelineno-3-9" href="#__codelineno-3-9"></a><span class="p">}</span>
 </span></code></pre></div>
 </div>
 <div class="tabbed-block">

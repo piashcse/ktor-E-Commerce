@@ -1479,6 +1479,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#wishlist-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Wishlist behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#error-handling" class="md-nav__link">
     <span class="md-ellipsis">
       Error Handling
@@ -1807,6 +1816,29 @@
   
   <span class="md-ellipsis">
     Inventory Control
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
     
   </span>
   
@@ -2805,6 +2837,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#wishlist-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Wishlist behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#error-handling" class="md-nav__link">
     <span class="md-ellipsis">
       Error Handling
@@ -3210,6 +3251,16 @@
 </span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="p">]</span>
 </span></code></pre></div>
 <hr />
+<h2 id="wishlist-behavior-notes">Wishlist behavior notes</h2>
+<ul>
+<li>Add, list and move-to-cart only accept/return products from <code>APPROVED</code> shops; products from
+  pending/rejected/suspended shops are rejected on add/move-to-cart and hidden from list results.</li>
+<li><code>addToWishlist</code> requires an ACTIVE, non-deleted product from an approved shop.</li>
+<li><code>moveToCart</code> also validates the same shop/status rules and stock before removing the wishlist row.</li>
+<li>Wishlist mutations invalidate the caller's personalized recommendation cache so recommendations
+  immediately reflect the saved/cart state.</li>
+<li>Wishlist product cards report variant-aware effective stock and <code>inStock</code>.</li>
+</ul>
 <h2 id="error-handling">Error Handling</h2>
 <p>This API follows industry-standard error handling patterns (Stripe, GitHub, OpenAI):</p>
 <h3 id="success-responses">Success Responses</h3>

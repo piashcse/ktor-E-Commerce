@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -1899,6 +1922,15 @@
       Table of contents
     </label>
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#integrity-and-attribution" class="md-nav__link">
+    <span class="md-ellipsis">
+      Integrity and attribution
+    </span>
+  </a>
+  
+</li>
       
         <li class="md-nav__item">
   <a href="#authentication" class="md-nav__link">
@@ -2388,6 +2420,15 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#integrity-and-attribution" class="md-nav__link">
+    <span class="md-ellipsis">
+      Integrity and attribution
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#authentication" class="md-nav__link">
     <span class="md-ellipsis">
       Authentication
@@ -2531,6 +2572,21 @@
 
 <h1 id="audit-log">Audit Log</h1>
 <p>Immutable audit trail for administrative actions, actors and outcomes.</p>
+<h2 id="integrity-and-attribution">Integrity and attribution</h2>
+<ul>
+<li>Each audit record stores a tamper-evidence chain (<code>prevHash</code>/<code>entryHash</code>, SHA-256 over the previous
+  hash plus the canonical row fields) and optional <code>requestId</code> correlation when the additive
+  integrity table is migrated.</li>
+<li>Admin mutations record outcome (<code>SUCCESS</code>/<code>FAILURE</code>), client IP (proxy-aware via <code>clientIp</code>) and
+  user-agent; resource ids are extracted from route parameters and action/resource fields are
+  length-clamped to the schema.</li>
+<li>KYC verify/reject/revoke/reverify and payout approve/reject/pay/mark-paid emit explicit audit
+  events attributed to the acting admin; seller KYC submissions, payout requests, review replies and
+  dispute messages/resolutions are attributed to the acting seller/customer/admin.</li>
+<li>Retried events are deduplicated by actor + action + resource + outcome + event timestamp, so a
+  SUCCESS retry cannot be merged with a FAILURE. Audit enqueue failures are logged and propagated
+  (never silently swallowed).</li>
+</ul>
 <h2 id="authentication">Authentication</h2>
 <p>All Audit Log endpoints require <code>ADMIN</code> role.</p>
 <h3 id="audit-log-endpoints">Audit Log Endpoints</h3>

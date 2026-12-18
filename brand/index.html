@@ -1287,6 +1287,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#brand-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Brand behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#error-handling" class="md-nav__link">
     <span class="md-ellipsis">
       Error Handling
@@ -1828,6 +1837,29 @@
   
   <span class="md-ellipsis">
     Inventory Control
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
     
   </span>
   
@@ -2847,6 +2879,15 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#brand-behavior-notes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Brand behavior notes
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#error-handling" class="md-nav__link">
     <span class="md-ellipsis">
       Error Handling
@@ -3266,6 +3307,12 @@
 </span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="p">}</span>
 </span></code></pre></div>
 <hr />
+<h2 id="brand-behavior-notes">Brand behavior notes</h2>
+<ul>
+<li>Brand names are unique case-insensitively on create and rename.</li>
+<li>Brand logo must be a valid image URL/path; responses include a deterministic <code>slug</code>.</li>
+<li>Delete is blocked with <code>409 Conflict</code> while non-deleted products still reference the brand; soft-deleted products do not block deletion.</li>
+</ul>
 <h2 id="error-handling">Error Handling</h2>
 <p>This API follows industry-standard error handling patterns (Stripe, GitHub, OpenAI):</p>
 <h3 id="success-responses">Success Responses</h3>

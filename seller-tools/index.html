@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -3150,9 +3173,14 @@
 </span></code></pre></div>
 <p>Types: <code>ORDER_ISSUE</code>, <code>PAYOUT</code>, <code>REVIEW</code>, <code>OTHER</code>.</p>
 <ul>
-<li>A linked order is only accessible by its customer, its shop's seller, or an admin.</li>
+<li>A linked order is only accessible by its customer, its shop's seller/staff, or an admin.</li>
+<li>A supplied <code>sellerId</code> must exist and must match the order's seller when <code>orderId</code> is present.</li>
 <li>Without an order, the caller's seller profile (if any) is attached.</li>
-<li><code>GET /api/v1/disputes</code> returns disputes where the caller is the customer or the seller.</li>
+<li><code>GET /api/v1/disputes</code> returns disputes where the caller is the customer or the seller/staff.</li>
+<li>Message bodies accept up to 10 <code>attachments</code> (uploaded <code>/uploads/...</code> paths or HTTPS URLs).</li>
+<li>Messages (including evidence) are rejected after a dispute reaches <code>RESOLVED</code> or <code>REJECTED</code>.</li>
+<li>Dispute creation, messages and status/resolution changes emit audit events with the acting user
+  (internal notes are hidden from non-admin participants).</li>
 </ul>
 <p>Admin lifecycle:</p>
 <table>
@@ -3182,7 +3210,10 @@
 <p>Resolution stores the admin user and timestamp.</p>
 <h2 id="commission-rules">Commission rules</h2>
 <p>Rules are matched by scope; <strong>seller (4) &gt; shop (2) &gt; category (1)</strong>, then highest <code>priority</code>,
-then oldest rule. If no rule matches, the seller's <code>commissionRate</code> is used.</p>
+then the oldest rule (creation time, then id for deterministic ties). If no rule matches, the
+seller's <code>commissionRate</code> is used. Every rule carries a <code>version</code> that increments on update.
+<code>GET /api/v1/seller/commission</code> reports <code>source: "rule"</code> whenever a rule matched (even if its rate
+equals the seller default), plus the matching <code>ruleId</code> and <code>version</code>.</p>
 <div class="language-json highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="p">{</span>
 </span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">  </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Electronics seller rate"</span><span class="p">,</span>
 </span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">  </span><span class="nt">"sellerId"</span><span class="p">:</span><span class="w"> </span><span class="s2">"seller-uuid"</span><span class="p">,</span>
@@ -3208,9 +3239,12 @@ then oldest rule. If no rule matches, the seller's <code>commissionRate</code> i
 <div class="language-json highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="p">{</span><span class="w"> </span><span class="nt">"rate"</span><span class="p">:</span><span class="w"> </span><span class="s2">"3.00"</span><span class="p">,</span><span class="w"> </span><span class="nt">"source"</span><span class="p">:</span><span class="w"> </span><span class="s2">"rule"</span><span class="w"> </span><span class="p">}</span>
 </span></code></pre></div>
 <h3 id="payout-integration">Payout integration</h3>
-<p>Seller payouts now compute commission per order line using the resolved category/seller/shop rule
-(weighted by each line's net amount) instead of always using <code>seller.commissionRate</code>. Refund
-commission reversals use the same resolver for the refunded item's category.</p>
+<p>Seller payouts compute commission per order line using the resolved category/seller/shop rule
+(weighted by each line's net amount) at payment completion, and persist per-line rate/commission
+snapshots. Seller dashboard totals accrue at payment completion from that snapshot. Refund
+commission reversals use the stored per-line snapshot (prorated by refunded quantity) — current
+rule changes never rewrite historical refunds. The fallback for legacy rows without snapshots is
+the payout row's stored <code>commissionRate</code>.</p>
 <h2 id="endpoint-details">Endpoint Details</h2>
 <h3 id="2-list-active-reviews-for-a-seller">2. List active reviews for a seller</h3>
 <div class="endpoint-header">

@@ -1593,6 +1593,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2458,15 +2481,19 @@
 <p>Integration tests use <code>PostgresTestSupport</code>, which reuses one container per JVM. They prefer <code>DB_*</code> variables when present and are skipped locally when neither a database nor Docker is available. In CI, <code>COVERAGE_ENFORCE_DB=true</code> fails the build instead of skipping.</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>./gradlew<span class="w"> </span><span class="nb">test</span>
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>./gradlew<span class="w"> </span><span class="nb">test</span><span class="w"> </span>--tests<span class="w"> </span><span class="s1">'com.piashcse.feature.coupon.*'</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>./gradlew<span class="w"> </span><span class="nb">test</span><span class="w"> </span>--tests<span class="w"> </span><span class="s1">'com.piashcse.service.CacheSerializationTest'</span>
 </span></code></pre></div>
+<p>CI also runs a Redis service job (<code>TEST_REDIS_URL</code>) for <code>RedisCacheIntegrationTest</code>, a migration-upgrade check, and OpenAPI/startup contract checks. Request bodies are capped (<code>MAX_JSON_BODY_BYTES</code>, <code>MAX_MULTIPART_BODY_BYTES</code>, <code>MAX_FORM_FIELD_BYTES</code>); oversized requests return <code>413</code> with <code>PAYLOAD_TOO_LARGE</code>.</p>
 <p>Coverage is written to <code>build/reports/jacoco/test/html/index.html</code>; the CI gate is configured by <code>COVERAGE_MIN</code> in <code>.github/workflows/ci.yml</code>.</p>
 <h2 id="database-migrations">Database migrations</h2>
 <ul>
 <li>Migrations live in <code>src/main/resources/db/migration</code>.</li>
 <li>Name files <code>V&lt;next&gt;__&lt;snake_case_description&gt;.sql</code>.</li>
 <li>Never edit an applied migration; add a new one.</li>
-<li>Keep migrations safe for rolling deploys: add columns as nullable or with defaults, backfill, then enforce constraints in a later migration.</li>
+<li>Keep migrations safe for rolling deploys (expand/contract): add columns as nullable or with defaults, backfill, then enforce constraints in a later migration. Avoid long exclusive locks on large tables; use <code>DB_STATEMENT_TIMEOUT_MS</code>/<code>DB_LOCK_TIMEOUT_MS</code> and take a backup before upgrading production.</li>
 <li>Seed/repeatable data belongs in <code>R__*.sql</code>.</li>
+<li>Keep Exposed table/entity declarations aligned with migration indexes (for example <code>LoginAttemptTable</code> mirrors V73's <code>(email, user_type, COALESCE(ip_address, ''))</code> uniqueness).</li>
+<li>CI runs the migration-upgrade test (<code>MigrationUpgradeIntegrationTest</code>), which applies the V1 schema then migrates to latest, in addition to the fresh-database integration suite.</li>
 </ul>
 <h2 id="adding-a-feature">Adding a feature</h2>
 <ol>

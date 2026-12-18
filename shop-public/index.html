@@ -1659,6 +1659,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2587,12 +2610,12 @@
 </thead>
 <tbody>
 <tr>
-<td><code>search</code></td>
+<td><code>search</code> (alias <code>q</code>)</td>
 <td>string</td>
-<td>Match shop name/description</td>
+<td>Case-insensitive match on shop name/description (LIKE wildcards escaped)</td>
 </tr>
 <tr>
-<td><code>categoryId</code></td>
+<td><code>categoryId</code> (alias <code>category</code>)</td>
 <td>string</td>
 <td>Filter by shop category</td>
 </tr>
@@ -2601,6 +2624,11 @@
 <td>number</td>
 <td>Offset pagination (or <code>page</code>/<code>perPage</code>)</td>
 </tr>
+<tr>
+<td><code>status</code></td>
+<td>string</td>
+<td>Optional; only <code>APPROVED</code> is accepted because public discovery filters approved shops only</td>
+</tr>
 </tbody>
 </table>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>curl<span class="w"> </span>-X<span class="w"> </span><span class="s1">'GET'</span><span class="w"> </span><span class="se">\</span>
@@ -2608,6 +2636,10 @@
 </span></code></pre></div>
 <p>Only shops with <code>status = APPROVED</code> are returned. Pending/suspended shops return <code>404</code> from the
 public detail endpoint and are excluded from all public lists.</p>
+<p><code>GET /api/v1/shops/featured</code> lists approved shops ranked by reputation (rating descending, then
+review count descending, then newest). There is no manual shop <code>featured</code> flag in the schema; the
+endpoint is a computed "featured" ordering. All public shop responses include a deterministic
+<code>slug</code> (name + id) for SEO/canonical URLs.</p>
 <h2 id="endpoint-details">Endpoint Details</h2>
 <h3 id="1-retrieve-detailed-information-about-a-specific-shop">1. Retrieve detailed information about a specific shop</h3>
 <div class="endpoint-header">

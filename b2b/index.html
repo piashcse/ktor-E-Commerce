@@ -1485,6 +1485,29 @@
   
   
     <li class="md-nav__item">
+      <a href="../stock-alerts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    Stock Alerts
+    
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../warehouse/" class="md-nav__link">
         
   
@@ -2503,8 +2526,11 @@
 </span></code></pre></div>
 <ul>
 <li>Requires an <code>APPROVED</code> B2B account.</li>
-<li>All items must belong to one seller/shop.</li>
-<li>Initial prices use the product price/discount price.</li>
+<li>All items must belong to one seller/shop; duplicate product lines in a quote request are rejected.</li>
+<li>Initial prices use the product price/discount price converted with the FX rate when <code>currency</code>
+  is not USD (supported currency codes are validated; unsupported/stale FX fails closed).</li>
+<li><code>validDays</code> sets <code>validUntil</code>; overdue quotes are marked <code>EXPIRED</code> by the expiry sweep or when an
+  accept attempt finds the quote expired (the expiry status is committed before returning <code>400</code>).</li>
 </ul>
 <p>Seller response:</p>
 <div class="endpoint-header">
@@ -2521,7 +2547,9 @@
 </span><span id="__span-3-7"><a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="w">  </span><span class="nt">"validUntil"</span><span class="p">:</span><span class="w"> </span><span class="s2">"2026-06-15T00:00:00"</span>
 </span><span id="__span-3-8"><a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a><span class="p">}</span>
 </span></code></pre></div>
-<p><code>status</code> may be <code>SENT</code> or <code>REJECTED</code>. Only the quote's seller can respond.</p>
+<p><code>status</code> may be <code>SENT</code> or <code>REJECTED</code>. Only the quote's seller can respond. Duplicate product lines
+are rejected. An optional <code>taxRate</code> (0-1) is applied to the re-priced subtotal and stored as
+<code>taxAmount</code>; <code>total = subtotal + taxAmount</code>.</p>
 <p>Other endpoints:</p>
 <ul>
 <li><code>GET /api/v1/b2b/quotes</code></li>
@@ -2535,10 +2563,11 @@
 </div>
 
 <ul>
-<li>Available credit = <code>creditLimit - open purchase orders</code>.</li>
+<li>Available credit = <code>creditLimit - open purchase orders - unpaid (PENDING/OVERDUE) invoices</code>.
+  Accounts with a non-positive credit limit cannot accept quotes.</li>
 <li>Creates an <code>OPEN</code> purchase order with a unique PO number.</li>
 <li>Sets <code>dueDate = now + paymentTermsDays</code>.</li>
-<li>Marks the quote <code>ACCEPTED</code>.</li>
+<li>Marks the quote <code>ACCEPTED</code>; repeating accept on an already accepted quote returns the existing PO.</li>
 </ul>
 <p>Buyer:</p>
 <ul>
@@ -2557,8 +2586,10 @@
 <li><code>PUT /api/v1/admin/b2b/accounts/{userId}</code></li>
 <li><code>GET /api/v1/admin/b2b/purchase-orders</code></li>
 </ul>
-<p>PO statuses: <code>OPEN</code> → <code>FULFILLED</code>; <code>CANCELED</code> is reserved for future cancellation flows.
-The PO response includes the generated <code>orderId</code> after fulfillment.</p>
+<p>PO statuses: <code>OPEN</code> → <code>FULFILLED</code>; sellers may cancel an <code>OPEN</code> PO (<code>CANCELED</code>), which returns
+the accepted quote to <code>SENT</code> so the buyer can accept it again. The PO response includes the
+generated <code>orderId</code> and <code>invoiceId</code> after fulfillment. Fulfillment carries the quote tax amount into
+the generated order.</p>
 <h2 id="invoices-and-dunning">Invoices and dunning</h2>
 <p>Fulfilling a PO creates a net-terms invoice (<code>PENDING</code>) with a unique invoice number and the PO
 due date.</p>
@@ -2576,8 +2607,11 @@ due date.</p>
   marks the invoice <code>PAID</code>, and marks the linked order payment <code>COMPLETED</code> (and <code>PAID</code> while it is
   still <code>PENDING</code>/<code>CONFIRMED</code>).</li>
 </ul>
-<p>Invoice statuses: <code>PENDING</code> → <code>OVERDUE</code> → <code>PAID</code>; <code>VOID</code> is reserved for cancellation/credit-note
-flows.</p>
+<p>Invoice statuses: <code>PENDING</code> → <code>OVERDUE</code> → <code>PAID</code> with <code>VOID</code> for unpaid cancellation/credit
+flows. A background <code>B2bWorker</code> runs dunning reminders and quote-expiry sweeps every few hours; the
+admin endpoints remain available for manual runs (<code>POST /api/v1/admin/b2b/quotes/expire</code>).
+Credit, currency and tax notes: <code>amount</code>/<code>taxAmount</code> are stored in the quote currency; net-terms
+orders use the quote currency and no FX conversion is re-applied at fulfillment.</p>
 <h2 id="limits">Limits</h2>
 <ul>
 <li>Quote items must be positive quantities.</li>
